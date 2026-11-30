@@ -1,7 +1,7 @@
 # Report style: Japanese (report_lang ja)
 
 Read this file only when `report_lang` is `ja` (mode 3 step 5, gate G5; `references/modes/mode3-report.md`). For `en`, read `references/modes/report-style-en.md` instead, not this file.
-The rules below are the Japanese-specific writing and presentation rules that were in the templates and in `mode3-html.md` before the English edition. They are kept verbatim (in Japanese) because they govern Japanese text. Apply them to all report prose (Arbiter prose in the JSON of prose, WRITER fields, CVSS rationale, SYNTH notes quoted in the report) and to the HTML version. The writing-style supplement for the finding fields is `references/pipeline/finding-final.md` 5d supplement (style).
+The rules below are the Japanese-specific writing and presentation rules that were in the templates and in `mode3-html.md` before the English edition. They are kept verbatim (in Japanese) because they govern Japanese text. Apply them to all report prose (Arbiter prose in the JSON of prose, WRITER fields, CVSS rationale, SYNTH notes quoted in the report) and to the HTML version. The writing-style supplement for the finding fields is `references/pipeline/finding-5d-notes.md` 5d supplement (style).
 
 ## 1. Report as a whole (from assets/templates/ja/report_template.md)
 
@@ -15,7 +15,7 @@ The rules below are the Japanese-specific writing and presentation rules that we
 > 体裁（表紙情報・目次・番号体系・罫線ベースの表組み、装飾を排した文体）を前提にする。
 > 文体は「である調」で統一する。
 
-## 3. Plain-language explanation (from assets/templates/ja/report_template.md, section 5)
+## 3. Plain-language explanation (from assets/templates/ja/report_template_details.md, section 5)
 
 > 専門用語・エンジニア経験を前提とせず、「何が起こりうるか」「なぜ問題か」をビジネス上の
 > 影響（情報漏えい、改ざん、なりすまし等）の言葉で説明する。1〜3文程度。平易に書くが文末は

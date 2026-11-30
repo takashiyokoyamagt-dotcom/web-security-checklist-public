@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mechanical parts of 5c supplement 3 (finding-arbiter.md): selecting the groups to pass to SYNTH, their input packets,
+"""Mechanical parts of 5c supplement 3 (finding-5c.md): selecting the groups to pass to SYNTH, their input packets,
 and re-applying the group diffs.
 
 Usage:

@@ -97,7 +97,7 @@ V4M = re.compile(
 def band_of(sev):
     return (
         "Low" if sev == "None" else sev
-    )  # v3.1 class None (0.0) maps to band Low by rule (cvss-scoring.md)
+    )  # v3.1 class None (0.0) maps to band Low by rule (cvss-checks.md)
 
 
 def canon_row(o):
@@ -158,7 +158,7 @@ def basepart(s):  # the vector without environmental metrics (CR/IR/AR/MAV etc.)
 BANDS = ("Critical", "High", "Medium", "Low")
 REVST = {"final": "final-row rev <= memo-row rev", "memo": "working-memo-row rev <= preceding-row rev"}
 RECHK = ("reason", "body", "sections", "rank", "flags")
-# Preconditions check (cvss-scoring.md, preconditions check). yes = a precondition that constrains the assessment exists
+# Preconditions check (cvss-checks.md, preconditions check). yes = a precondition that constrains the assessment exists
 PREM = {
     "a": "dev dependency / build time only",
     "b": "existing mechanism that acts as a defense",
@@ -566,7 +566,7 @@ END7 = re.compile(  # known section-7 headings (end of the item); en: report_i18
     r"^(?:#{2,3} |\*\*(?:Blue Team|参照0件|判定に迷い|7\.\d|Findings scored on code or settings with zero references))",
     re.MULTILINE,
 )
-UNVERIFIED = re.compile(r"未検証|not verified|unverified", re.I)  # section 12 (en: assets/templates/en/report_template.md)
+UNVERIFIED = re.compile(r"未検証|not verified|unverified", re.I)  # section 12 (en: assets/templates/en/report_template_appendix.md)
 PC_RE = re.compile(r"陽性対照|positive control", re.I)
 
 
@@ -878,7 +878,7 @@ def sev_word(c, w, where, ng):
     if c and w and c.group(2) and c.group(2) != w:
         ng.append(
             f"{where}: class {c.group(2)} does not match the calculated {w}"
-            " (score cells follow the calculation; None->Low only in headings, the severity column and the count table; cvss-scoring.md)"
+            " (score cells follow the calculation; None->Low only in headings, the severity column and the count table; cvss-checks.md)"
         )
 
 
@@ -968,13 +968,13 @@ def report_scores(txt, eff, rawmain, strict, ng, warn):
                     )
     s1 = re.search(r"^## 1\..*?(?=^## |\Z)", txt, re.M | re.S)
     note = f"CVSS v3.1のスコアが0.0（None）の{zero}件はLowに数えている"
-    # en: "The n finding(s) with a CVSS v3.1 score of 0.0 (None) are counted as Low" (cvss-scoring.md, report_i18n) or
+    # en: "The n finding(s) with a CVSS v3.1 score of 0.0 (None) are counted as Low" (cvss-checks.md, report_i18n) or
     # "The n finding(s) with ..." (report_i18n.py asm.count_zero)
     note_en = re.compile(
         rf"(?<![\d.]){zero} finding(?:s|\(s\))? with a CVSS v3\.1 score of 0\.0 \(None\) (?:are|is) counted as Low", re.I
     )
     if zero and s1 and note not in s1.group(0) and not note_en.search(s1.group(0)):
-        ng.append(f'section 1 lacks "{note}。" below the count table (cvss-scoring.md)')
+        ng.append(f'section 1 lacks "{note}。" below the count table (cvss-checks.md)')
 
 
 def prem_problems(p):
@@ -1005,7 +1005,7 @@ def prem_problems(p):
 
 # For a "yes" precondition: metric values that may contradict it, and the section-6 rows where the reason is written (per version).
 # (a) applies when v3.1 is AV:N and AC:L (v4.0: AV:N and AT:N). In every case, when the rationale of the matching row contains "前提(x)",
-# it counts as reflected and is not WARNed (cvss-scoring.md, preconditions check)
+# it counts as reflected and is not WARNed (cvss-checks.md, preconditions check)
 PREM_CONTRA = {
     "a": (
         (3, {"AV": "N", "AC": "L"}, ("AV", "AC")),

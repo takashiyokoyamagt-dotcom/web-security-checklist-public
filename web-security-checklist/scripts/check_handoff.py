@@ -70,7 +70,7 @@ SCHEMA = {
                 "fix_expl", "residual", "intent", "behavior", "compat", "compat_note", "design_conflict",
                 "design_refs", "review", "alts", "alts_note", "audit_method", "audit_verdict", "audit_evidence")],
     "judge_memo": [("tmp", 1, ""), ("v3", 1, ""), ("v4", 1, ""), ("m3", 1, ""), ("st", 1, "\"memo\""),
-                   ("(others)", 0, "keys of the memo line in cvss-scoring.md \"Decision record\" (cat, cwe, type, v4map, "
+                   ("(others)", 0, "keys of the memo line in cvss-checks.md \"Decision record\" (cat, cwe, type, v4map, "
                     "dev, borderline, by:\"sub\", rev, prem, etc.)")],
     "judge_reasons": [("tmp", 1, "same as the memo line; no st or rev"),
                       ("r3", 1, "{metric name: rationale (the text of section 6)}; the 8 metrics AV, AC, PR, UI, S, C, I, A"),

@@ -95,7 +95,7 @@ def mode3_lines(skip_read=None, token_before=False, drop_token=None, read_after_
     # read the G6/G7 files too, up front (before any Agent)
     for f in reads:
         L.append(A(read(f, win)))
-    toks = {"G1-7c41d9", "G2-0092ba", "G3A-9e018b", "G3B-d3e31e", "G3F-4b7e2c", "G5-12e8fa", "G6-a54483", "G7-c0eee4"}
+    toks = {"G1-7c41d9", "G2-0092ba", "G3A-9e018b", "G3B-d3e31e", "G3C-28026a", "G3D-da4ea5", "G3E-ddea44", "G3F-4b7e2c", "G5-12e8fa", "G5B-749fb5", "G6-a54483", "G7-c0eee4"}
     if drop_token:
         toks.discard(drop_token)
     L.append(A(text("GATE-TOKEN:" + " GATE-TOKEN:".join(sorted(toks))))) if not token_before else None
@@ -456,7 +456,8 @@ class Mode2(Base):
     def test_report_given_placeholder_style_satisfied_by_en(self):
         L = mode2_lines()
         k = next(i for i, x in enumerate(L) if '"Agent"' in x)
-        L[k:k] = [A(read("references/modes/mode3-report.md")), A(read("references/modes/report-style-en.md"))]
+        L[k:k] = [A(read("references/modes/mode3-report.md")), A(read("references/modes/mode3-report-checks.md")),
+                  A(read("references/modes/report-style-en.md"))]
         rc, out = self.run_main(["--mode", "2", "--transcript", self.tr(L), "--report", self.p("r.md", report(lang="en"))])
         self.assertNotIn("not read (condition met", out)
         self.assertNotIn("NG [", out)

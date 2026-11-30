@@ -24,7 +24,7 @@ the strictness of the proposed-fix audit review (if the user gives no particular
   `M`.
 - **Other (free text)**: if none of the above fits, the Arbiter judges each of the confidentiality, integrity and availability
   requirements as H/M/L from the user's free text (e.g. "confidentiality matters more than availability", "internal-only tool,
-  low availability requirement"). Record the reason for the judgement in a few words and use it as-is in the risk analysis chapter (`references/cvss/cvss-scoring.md`, section "Reflecting in the risk analysis chapter").
+  low availability requirement"). Record the reason for the judgement in a few words and use it as-is in the risk analysis chapter (`references/cvss/cvss-checks.md`, section "Reflecting in the risk analysis chapter").
 
 When environmental metrics are applied, add the same CR/IR/AR values to both the CVSS v3.1 and the v4.0 vector
 (v3.1: `CR`/`IR`/`AR`, plus Modified Base such as `MAV` if needed; v4.0 also uses the same notation `CR`/`IR`/`AR`).

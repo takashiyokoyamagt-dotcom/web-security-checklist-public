@@ -50,52 +50,52 @@ CHAPTERS = [  # (number, heading (en), heading (ja), mode2, mode3, source)
     (3, "Status by Category", "カテゴリ別実施状況", "R", "R",
      "references/modes/mode2-audit-review.md (written in simplified form) / assets/templates/<report_lang>/report_template.md"),
     (4, "Findings Summary", "指摘サマリー", "R", "R", "assets/templates/<report_lang>/report_template.md heading 4"),
-    (5, "Finding Details", "指摘詳細", "R", "R", "assets/templates/<report_lang>/report_template.md heading 5"),
+    (5, "Finding Details", "指摘詳細", "R", "R", "assets/templates/<report_lang>/report_template_details.md heading 5"),
     (6, "Risk Analysis", "リスク分析", "R", "R",
      "references/modes/mode2-audit-review.md \"for the rationale per metric, see the risk analysis chapter\" / "
-     "assets/templates/<report_lang>/report_template.md"),
+     "assets/templates/<report_lang>/report_template_details.md"),
     (7, "Items Requiring Confirmation", "要確認事項", "C", "C",
-     "assets/templates/<report_lang>/report_template.md heading 7 (when there are PLAUSIBLE verdicts)"),
+     "assets/templates/<report_lang>/report_template_appendix.md heading 7 (when there are PLAUSIBLE verdicts)"),
     (8, "SCA", "SCA", "C", "C",
-     "references/modes/mode2-audit-review.md \"Only if SCA was run ... section 8\" / assets/templates/<report_lang>/report_template.md"),
+     "references/modes/mode2-audit-review.md \"Only if SCA was run ... section 8\" / assets/templates/<report_lang>/report_template_appendix.md"),
     (9, "Self-Review", "自己レビュー", "O", "R",
      "references/modes/mode2-audit-review.md (mode 2 may omit the section itself) / references/modes/mode3-report.md"),
-    (10, "Next Actions", "次のアクション", "R", "R", "assets/templates/<report_lang>/report_template.md heading 10"),
+    (10, "Next Actions", "次のアクション", "R", "R", "assets/templates/<report_lang>/report_template_appendix.md heading 10"),
     (11, "By-Source Reports", "出典別レポート", "C", "C",
-     "assets/templates/<report_lang>/report_template.md heading 11 (when by-source files are saved; "
+     "assets/templates/<report_lang>/report_template_appendix.md heading 11 (when by-source files are saved; "
      "references/modes/mode3-by-source.md)"),
-    (12, "Notes on This Report", "留意事項", "R", "R", "assets/templates/<report_lang>/report_template.md heading 12"),
+    (12, "Notes on This Report", "留意事項", "R", "R", "assets/templates/<report_lang>/report_template_appendix.md heading 12"),
 ]
 NOT_CALC = ("未算出", "not calculated")  # "not calculated (reason)" is a note, not a missing score
 _SCORE = r"(\d{1,2}\.\d|未算出|[Nn]ot calculated)"
 FINDING_CHECKS = [  # (key, description, regex, source)
     ("cvss31", "CVSS v3.1 score (a number; 'not calculated (reason)' counts as a note)",
      r"^[ \t]*(?:\|[ \t]*CVSS v3\.1[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[ \t]*v3\.1[ \t]+)" + _SCORE,
-     "assets/templates/<report_lang>/report_template.md section 5 table row 'CVSS v3.1' / "
+     "assets/templates/<report_lang>/report_template_details.md section 5 table row 'CVSS v3.1' / "
      "references/modes/mode2-audit-review.md '- CVSS: v3.1 ...'"),
     ("cvss40", "CVSS v4.0 score (as above)",
      r"^[ \t]*(?:\|[ \t]*CVSS v4\.0[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[^\n]*?/[ \t]*v4\.0[ \t]+)" + _SCORE,
-     "assets/templates/<report_lang>/report_template.md section 5 table row 'CVSS v4.0' / references/modes/mode2-audit-review.md"),
+     "assets/templates/<report_lang>/report_template_details.md section 5 table row 'CVSS v4.0' / references/modes/mode2-audit-review.md"),
     ("sources", "References (line built from the sources tags)",
      r"根拠|^[ \t]*\|[ \t]*References[ \t]*\||^[ \t]*[-*][ \t]*References[ \t]*:",
-     "assets/templates/<report_lang>/report_template.md section 5 table row 'References' (ja: 根拠) / "
+     "assets/templates/<report_lang>/report_template_details.md section 5 table row 'References' (ja: 根拠) / "
      "references/modes/mode2-audit-review.md '- References: <string built from sources>' (ja: 根拠)"),
     ("5d-plain", "5d: plain-language explanation", r"わかりやすい解説|Plain-language explanation",
-     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template.md"),
+     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template_details.md"),
     ("5d-tech", "5d: technical details", r"技術的詳細解説|Technical details",
      "references/modes/mode2-audit-review.md 5d ('Technical details') / "
-     "assets/templates/<report_lang>/report_template.md ('Technical details')"),
+     "assets/templates/<report_lang>/report_template_details.md ('Technical details')"),
     ("5d-annot", "5d: problems in the affected code", r"該当コードの問題点|Problems in the affected code",
      "references/modes/mode2-audit-review.md 5d ('Problems in the affected code') / "
-     "assets/templates/<report_lang>/report_template.md ('Problems in the affected code')"),
+     "assets/templates/<report_lang>/report_template_details.md ('Problems in the affected code')"),
     ("5d-fix", "5d: explanation of the fix", r"修正内容の解説|Explanation of the fix",
-     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template.md"),
+     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template_details.md"),
     ("5e", "5e: audit review of the proposed fix", r"修正案の監査レビュー|Audit review of the proposed fix",
-     "references/modes/mode2-audit-review.md 5e / assets/templates/<report_lang>/report_template.md"),
+     "references/modes/mode2-audit-review.md 5e / assets/templates/<report_lang>/report_template_details.md"),
 ]
 EVIDENCE = [  # (file, verdict when absent in mode 2, verdict when absent in mode 3, source)
     ("cvss-raw-output.jsonl", UND, NG, "references/modes/mode3-report.md (precondition: the raw CVSS JSON Lines are at hand)"),
-    ("cvss-decisions.jsonl", UND, NG, "references/modes/mode3-report.md (check_cvss_decisions.py --decisions / copied to the output location)"),
+    ("cvss-decisions.jsonl", UND, NG, "references/modes/mode3-report-checks.md (check_cvss_decisions.py --decisions / copied to the output location)"),
 ]
 
 

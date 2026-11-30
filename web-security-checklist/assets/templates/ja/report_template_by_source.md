@@ -42,7 +42,7 @@ CVSS v3.1/v4.0のスコア・重大度・ベクター文字列を省略しない
 「設計方針に従えない場合の代替案」のブロック）も、統合レポート5.Nと同じ内容・同じ書式で載せる（書式と書き方の注記は
 assets/templates/ja/report_template.md参照。ここには複製しない）。代替案のブロックは`design_conflict`が有り、または`alternatives`が
 書かれた指摘にだけ置く。「利用者判断事項」もそのブロックに載せる。「修正後に残るリスクと別経路」のブロックも、統合レポート5.Nと同じ内容・同じ書式で「修正内容の解説」の直後に載せる（統合レポートで省いた指摘は省く）。
-未執筆項目（references/pipeline/finding-final.md 5d補足）は出典別レポートに含めない。
+未執筆項目（references/pipeline/finding-5d-notes.md 5d補足）は出典別レポートに含めない。
 -->
 # セキュリティ監査報告書（{{source_display_name}}観点）
 

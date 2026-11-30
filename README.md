@@ -276,7 +276,7 @@ DVNA の正解表は、DVNA に付属する解説文書から作りました。�
 ```text
 web-security-checklist/
 ├── SKILL.md                 入口。モードの判定と、モードごとに読む文書
-├── manifest.json            版、手順、役割ごとの読込ファイルと予算
+├── manifest.json            版、手順、役割ごとの読込ファイル
 ├── references/
 │   ├── checklists/          チェックリスト本体（principles.md、database/、dependency-sca.md）
 │   ├── modes/               モード2・3の手順と報告書の作り方

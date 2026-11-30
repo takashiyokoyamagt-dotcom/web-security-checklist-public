@@ -38,7 +38,7 @@ The new design-intent items (the rows "Compatibility class" and "Consistency wit
 and the block "Alternatives when the design policy cannot be followed") are also included with the same content and the same format as 5.N of the integrated report (for the format and the writing notes see
 assets/templates/en/report_template.md; they are not duplicated here). The alternatives block is placed only for findings where `design_conflict` is yes or `alternatives` are
 written. "Items for the client's decision" also go in that block. The block "Residual risk and other paths after the fix" is also included right after "Explanation of the fix", with the same content and the same format as 5.N of the integrated report (omitted for findings where the integrated report omitted it).
-Unwritten items (references/pipeline/finding-final.md 5d supplement) are not included in the by-source reports.
+Unwritten items (references/pipeline/finding-5d-notes.md 5d supplement) are not included in the by-source reports.
 -->
 # Security Audit Report ({{source_display_name}} perspective)
 

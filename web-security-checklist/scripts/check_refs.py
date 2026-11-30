@@ -3,7 +3,7 @@
 target repository (standard library only). Addresses cases where line numbers in the finding text drift
 or point at a different function (docs/HISTORY.md section 47, run6 NodeGoat). locate_snippet.py only
 checks the "該当コード" (affected code) fragments, so references in the text (table cells, explanation
-sentences) are checked by this script (references/pipeline/finding-final.md 5d supplement, checking the
+sentences) are checked by this script (references/pipeline/finding-5d-notes.md 5d supplement, checking the
 references in the text).
 
 Usage:

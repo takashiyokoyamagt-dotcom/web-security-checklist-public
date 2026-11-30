@@ -177,6 +177,10 @@
               "condition_id": "M2-B"
             },
             {
+              "file": "references/modes/mode3-report-checks.md",
+              "condition_id": "M2-B"
+            },
+            {
               "file": "references/modes/report-style-<report_lang>.md",
               "condition_id": "M2-B"
             },
@@ -204,8 +208,11 @@
           "name": "M4",
           "required": [
             "references/pipeline/finding-arbiter.md",
+            "references/pipeline/finding-5c.md",
             "references/pipeline/finding-final.md",
-            "references/cvss/cvss-scoring.md"
+            "references/pipeline/finding-5d-notes.md",
+            "references/cvss/cvss-scoring.md",
+            "references/cvss/cvss-checks.md"
           ],
           "conditional": [],
           "gate": "M4",
@@ -216,14 +223,29 @@
               "value": "G3A-9e018b"
             },
             {
+              "id": "G3C",
+              "file": "references/pipeline/finding-5c.md",
+              "value": "G3C-28026a"
+            },
+            {
               "id": "G3F",
               "file": "references/pipeline/finding-final.md",
               "value": "G3F-4b7e2c"
             },
             {
+              "id": "G3E",
+              "file": "references/pipeline/finding-5d-notes.md",
+              "value": "G3E-ddea44"
+            },
+            {
               "id": "G3B",
               "file": "references/cvss/cvss-scoring.md",
               "value": "G3B-d3e31e"
+            },
+            {
+              "id": "G3D",
+              "file": "references/cvss/cvss-checks.md",
+              "value": "G3D-da4ea5"
             }
           ]
         }
@@ -290,8 +312,11 @@
           "name": "G3",
           "required": [
             "references/pipeline/finding-arbiter.md",
+            "references/pipeline/finding-5c.md",
             "references/pipeline/finding-final.md",
+            "references/pipeline/finding-5d-notes.md",
             "references/cvss/cvss-scoring.md",
+            "references/cvss/cvss-checks.md",
             "references/checklists/principles.md",
             "references/sources/ipa-secure-website.md",
             "references/sources/cwe-top25.md",
@@ -307,14 +332,29 @@
               "value": "G3A-9e018b"
             },
             {
+              "id": "G3C",
+              "file": "references/pipeline/finding-5c.md",
+              "value": "G3C-28026a"
+            },
+            {
               "id": "G3F",
               "file": "references/pipeline/finding-final.md",
               "value": "G3F-4b7e2c"
             },
             {
+              "id": "G3E",
+              "file": "references/pipeline/finding-5d-notes.md",
+              "value": "G3E-ddea44"
+            },
+            {
               "id": "G3B",
               "file": "references/cvss/cvss-scoring.md",
               "value": "G3B-d3e31e"
+            },
+            {
+              "id": "G3D",
+              "file": "references/cvss/cvss-checks.md",
+              "value": "G3D-da4ea5"
             }
           ]
         },
@@ -322,7 +362,10 @@
           "name": "G5",
           "required": [
             "references/modes/mode3-report.md",
+            "references/modes/mode3-report-checks.md",
             "assets/templates/<report_lang>/report_template.md",
+            "assets/templates/<report_lang>/report_template_details.md",
+            "assets/templates/<report_lang>/report_template_appendix.md",
             "references/modes/report-style-<report_lang>.md"
           ],
           "conditional": [],
@@ -332,6 +375,11 @@
               "id": "G5",
               "file": "references/modes/mode3-report.md",
               "value": "G5-12e8fa"
+            },
+            {
+              "id": "G5B",
+              "file": "references/modes/mode3-report-checks.md",
+              "value": "G5B-749fb5"
             }
           ]
         },
@@ -434,7 +482,7 @@
           "scope": "full"
         }
       ],
-      "source": "references/pipeline/finding-pipeline.md Red skeleton (reference standards line); references/modes/mode3-full-audit.md R1 (paths passed, subagent reads them); design-fields.md per finding-final.md. principles.md is a section read, whole file budgeted"
+      "source": "references/pipeline/finding-pipeline.md Red skeleton (reference standards line); references/modes/mode3-full-audit.md R1 (paths passed, subagent reads them); design-fields.md per finding-final.md. principles.md is a section read, whole file counted"
     },
     "BLUE": {
       "reads": [
@@ -500,7 +548,7 @@
           "scope": "full"
         }
       ],
-      "source": "references/pipeline/finding-pipeline.md Red skeleton (reference standards line); references/modes/mode3-full-audit.md R1 (paths passed, subagent reads them); design-fields.md per finding-final.md. principles.md is a section read, whole file budgeted"
+      "source": "references/pipeline/finding-pipeline.md Red skeleton (reference standards line); references/modes/mode3-full-audit.md R1 (paths passed, subagent reads them); design-fields.md per finding-final.md. principles.md is a section read, whole file counted"
     },
     "AUDIT5E": {
       "reads": [
@@ -537,19 +585,29 @@
           "scope": "full"
         },
         {
+          "file": "references/pipeline/finding-5d-notes.md",
+          "condition_id": null,
+          "scope": "full"
+        },
+        {
           "file": "references/cvss/cvss-scoring.md",
           "condition_id": null,
           "scope": "full"
         },
         {
-          "file": "assets/templates/<report_lang>/report_template.md",
+          "file": "references/cvss/cvss-checks.md",
+          "condition_id": null,
+          "scope": "full"
+        },
+        {
+          "file": "assets/templates/<report_lang>/report_template_details.md",
           "condition_id": null,
           "scope": "full"
         }
       ],
       "source": "references/modes/mode3-full-audit.md (5d/6 and vector delegation sentence)",
       "unverified": true,
-      "reason": "agent-roles.md gives no reads for either role; mode3-full-audit.md says once that when 5d/6 writing or vector judgement is delegated the prompt gets the finding-final.md 5d, cvss-scoring.md and report_template.md section 6 paths, and finding-final.md 5d supplement names WRITER and CVSS-JUDGE together. No per-role split is stated, so the union is an upper bound for each. finding-final.md holds 5d-5f (split from finding-arbiter.md in P6 pass 2)"
+      "reason": "agent-roles.md gives no reads for either role; mode3-full-audit.md says once that when 5d/6 writing or vector judgement is delegated the prompt gets the finding-final.md 5d, cvss-scoring.md and report_template.md section 6 paths, and finding-5d-notes.md 5d supplement names WRITER and CVSS-JUDGE together. No per-role split is stated, so the union is an upper bound for each. finding-final.md holds 5d-5f (split from finding-arbiter.md in P6 pass 2)"
     },
     "CVSS-JUDGE": {
       "reads": [
@@ -559,19 +617,29 @@
           "scope": "full"
         },
         {
+          "file": "references/pipeline/finding-5d-notes.md",
+          "condition_id": null,
+          "scope": "full"
+        },
+        {
           "file": "references/cvss/cvss-scoring.md",
           "condition_id": null,
           "scope": "full"
         },
         {
-          "file": "assets/templates/<report_lang>/report_template.md",
+          "file": "references/cvss/cvss-checks.md",
+          "condition_id": null,
+          "scope": "full"
+        },
+        {
+          "file": "assets/templates/<report_lang>/report_template_details.md",
           "condition_id": null,
           "scope": "full"
         }
       ],
       "source": "references/modes/mode3-full-audit.md (5d/6 and vector delegation sentence)",
       "unverified": true,
-      "reason": "agent-roles.md gives no reads for either role; mode3-full-audit.md says once that when 5d/6 writing or vector judgement is delegated the prompt gets the finding-final.md 5d, cvss-scoring.md and report_template.md section 6 paths, and finding-final.md 5d supplement names WRITER and CVSS-JUDGE together. No per-role split is stated, so the union is an upper bound for each. finding-final.md holds 5d-5f (split from finding-arbiter.md in P6 pass 2)"
+      "reason": "agent-roles.md gives no reads for either role; mode3-full-audit.md says once that when 5d/6 writing or vector judgement is delegated the prompt gets the finding-final.md 5d, cvss-scoring.md and report_template.md section 6 paths, and finding-5d-notes.md 5d supplement names WRITER and CVSS-JUDGE together. No per-role split is stated, so the union is an upper bound for each. finding-final.md holds 5d-5f (split from finding-arbiter.md in P6 pass 2)"
     },
     "DESIGN": {
       "reads": [],
@@ -632,105 +700,6 @@
       "reason": "agent-roles.md and finding-pipeline.md state no reference-file reads for this role; nothing inferred"
     }
   },
-  "budgets": {
-    "orchestrator": {
-      "mode1": {
-        "basis": "required",
-        "bytes": 29623
-      },
-      "mode2": {
-        "basis": "required",
-        "bytes": 86079
-      },
-      "mode2:M4": {
-        "basis": "required",
-        "bytes": 173888
-      },
-      "mode3:G0": {
-        "basis": "required",
-        "bytes": 61592
-      },
-      "mode3:R1": {
-        "basis": "required",
-        "bytes": 61592
-      },
-      "mode3:G1": {
-        "basis": "required",
-        "bytes": 87135
-      },
-      "mode3:G2": {
-        "basis": "required",
-        "bytes": 87135
-      },
-      "mode3:G3": {
-        "basis": "required",
-        "bytes": 211729
-      },
-      "mode3:G5": {
-        "basis": "required",
-        "bytes": 275695
-      },
-      "mode3:G6": {
-        "basis": "required",
-        "bytes": 289076
-      },
-      "mode3:G7": {
-        "basis": "required",
-        "bytes": 311350
-      }
-    },
-    "roles": {
-      "RED": {
-        "basis": "worst",
-        "bytes": 57222
-      },
-      "BLUE": {
-        "basis": "worst",
-        "bytes": 57222
-      },
-      "AUDIT5E": {
-        "basis": "worst",
-        "bytes": 17382
-      },
-      "P7-AUDIT": {
-        "basis": "worst",
-        "bytes": 9936
-      },
-      "WRITER": {
-        "basis": "worst",
-        "bytes": 92390
-      },
-      "CVSS-JUDGE": {
-        "basis": "worst",
-        "bytes": 92390
-      },
-      "DESIGN": {
-        "basis": "worst",
-        "bytes": 0
-      },
-      "BUILDER": {
-        "basis": "worst",
-        "bytes": 9936
-      },
-      "SYNTH": {
-        "basis": "worst",
-        "bytes": 40437
-      },
-      "SCA-SYNTH": {
-        "basis": "worst",
-        "bytes": 16452
-      },
-      "MECH": {
-        "basis": "worst",
-        "bytes": 0
-      },
-      "SCA-RUN": {
-        "basis": "worst",
-        "bytes": 0
-      }
-    }
-  },
-  "budget_policy": "Each budget equals the measured value within MARGIN bytes (check_read_budget.py, 16) and must not exceed scripts/read-budget-baseline.json; a larger value needs raised_reason {date, approver, text} and prints a WARN. Role budgets are worst case (required + conditional files, whole files; lang/*.md counts the largest file).",
   "environments": {
     "claude-code": {
       "adapter": "adapters/claude-code/",

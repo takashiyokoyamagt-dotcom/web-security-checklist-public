@@ -1,7 +1,7 @@
 # Report style: English (report_lang en)
 
 Read this file only when `report_lang` is `en` (mode 3 step 5, gate G5; `references/modes/mode3-report.md`). For `ja`, read `references/modes/report-style-ja.md` instead, not this file.
-Apply these conventions to all report prose (Arbiter prose in the JSON of prose, WRITER fields, CVSS rationale, SYNTH notes quoted in the report) and to the HTML version. The writing-style supplement for the finding fields is `references/pipeline/finding-final.md` 5d supplement (style).
+Apply these conventions to all report prose (Arbiter prose in the JSON of prose, WRITER fields, CVSS rationale, SYNTH notes quoted in the report) and to the HTML version. The writing-style supplement for the finding fields is `references/pipeline/finding-5d-notes.md` 5d supplement (style).
 
 ## 1. Standard of the document
 
@@ -11,7 +11,7 @@ Apply these conventions to all report prose (Arbiter prose in the JSON of prose,
 
 ## 2. Structure (NIST SP 800-115, section 8 "Reporting")
 
-The report follows the reporting structure of NIST SP 800-115 (Technical Guide to Information Security Testing and Assessment), section 8: an executive summary for management, a description of scope and method, findings with a risk rating, recommendations, and appendices. The sections of `assets/templates/en/report_template.md` map to it as follows; keep the section numbers of the template.
+The report follows the reporting structure of NIST SP 800-115 (Technical Guide to Information Security Testing and Assessment), section 8: an executive summary for management, a description of scope and method, findings with a risk rating, recommendations, and appendices. The sections of `assets/templates/en/report_template.md` (continued in `report_template_details.md` and `report_template_appendix.md`) map to it as follows; keep the section numbers of the template.
 
 | SP 800-115 section 8 element | Report sections |
 | --- | --- |
@@ -37,4 +37,4 @@ The report follows the reporting structure of NIST SP 800-115 (Technical Guide t
 
 ## 4. Classification and handling
 
-- The cover shows "Classification: Confidential". The report contains no secret values (they are masked as `<masked>`; `references/modes/mode3-report.md` "Check for leaked secret values").
+- The cover shows "Classification: Confidential". The report contains no secret values (they are masked as `<masked>`; `references/modes/mode3-report-checks.md` "Check for leaked secret values").

@@ -28,9 +28,9 @@ The final judgement is made by the Arbiter (you yourself, running this SKILL).
    run metadata described later, record the date and time at this point as the "analysis start date and time".
    The report language is `report_lang` from SKILL.md step 0; if the report will be saved, record it in `work/run-config.json` as in mode 3.
 <!--split:add-->
-3–5. **Red Team/Blue Team launch, Arbiter aggregation, proposed fixes (5a–5f)**: step 3 has moved to `references/pipeline/finding-pipeline.md`, steps 4 and 5 to `references/pipeline/finding-arbiter.md` (5a–5c) and `references/pipeline/finding-final.md` (5d–5f) (formerly steps 3–5; step numbers unchanged). Read finding-pipeline.md before going to step 3, and read finding-arbiter.md, finding-final.md and `references/cvss/cvss-scoring.md` at gate M4 (SKILL.md; before step 4).
-Note: in the "Output format" below, "step 3" = finding-pipeline.md step 3, and "risk analysis chapter" = the "Reflecting in the risk analysis chapter" section of references/cvss/cvss-scoring.md (around line 160).
-Note 2: write `cvss-decisions.jsonl` in 5f only if the report is planned to be saved to a file (include whether to save in the confirmation of step 2. If saving is requested afterwards, reconstruct it with `by:"post"`). Completion check: `references/modes/mode3-report.md`. Mode 2 results that are not saved have no judgement record.
+3–5. **Red Team/Blue Team launch, Arbiter aggregation, proposed fixes (5a–5f)**: step 3 has moved to `references/pipeline/finding-pipeline.md`, steps 4 and 5 to `references/pipeline/finding-arbiter.md` (5a, 5b), `references/pipeline/finding-5c.md` (5c) and `references/pipeline/finding-final.md` (5d–5f) (formerly steps 3–5; step numbers unchanged). Read finding-pipeline.md before going to step 3, and read finding-arbiter.md, finding-final.md and `references/cvss/cvss-scoring.md` at gate M4 (SKILL.md; before step 4).
+Note: in the "Output format" below, "step 3" = finding-pipeline.md step 3, and "risk analysis chapter" = the "Reflecting in the risk analysis chapter" section of references/cvss/cvss-checks.md.
+Note 2: write `cvss-decisions.jsonl` in 5f only if the report is planned to be saved to a file (include whether to save in the confirmation of step 2. If saving is requested afterwards, reconstruct it with `by:"post"`). Completion check: `references/modes/mode3-report-checks.md`. Mode 2 results that are not saved have no judgement record.
 <!--split:end-->
 6. **Presentation**: present the findings + proposed fixes to the user. Only when the user explicitly asks for automatic application (an instruction equivalent to `--fix`,
    for example: "fix the problems you found directly") edit the files on the spot.
@@ -42,7 +42,7 @@ besides `vulnerable_code` and `sources`, also add the content of `plain_explanat
 `code_issue_annotation` and `fix_explanation` generated in 5d, `fix_audit_*` from 5e and `cvss_v3_*`/`cvss_v4_*` from 5f
 inside the tool's fixed fields (`summary` etc.) so that nothing is lost). If the user
 asks to save to a file, save it with
-the same heading words and the same structure as `assets/templates/<report_lang>/report_template.md`. However, mode 2 differs from mode 3 in the following points,
+the same heading words and the same structure as `assets/templates/<report_lang>/report_template.md` (continued in `report_template_details.md` and `report_template_appendix.md`). However, mode 2 differs from mode 3 in the following points,
 so simplify as follows:
 - "3. Status by category" records not the coverage check of all 11 categories but only, for the relevant categories narrowed down in step 2,
   whether they were launched and the number of Confirmed findings.
@@ -55,7 +55,7 @@ so simplify as follows:
   were reflected, record the settings confirmed in step 2; for the tools used, record whether an SCA scan was run on the scope (only when the dependency management
   category is in the scope) and whether `scripts/calculate_cvss.py` was run.
   Do not fill in any of them from memory or an estimate.
-- Only if SCA was run, use the EPSS/KEV table of section 8 and the "Exploitation status (EPSS/KEV)" row of section 5 in the same form as `assets/templates/<report_lang>/report_template.md`.
+- Only if SCA was run, use the EPSS/KEV table of section 8 and the "Exploitation status (EPSS/KEV)" row of section 5 in the same form as `assets/templates/<report_lang>/report_template_appendix.md` and `assets/templates/<report_lang>/report_template_details.md`.
 
 Write the labels in `report_lang`. For `ja`, use the Japanese labels in order: 重大度, 該当コード, 該当コードの問題点, わかりやすい解説（専門知識を前提としない説明）, 技術的詳細解説, 攻撃シナリオ, 根拠, 修正案, 修正内容の解説, 修正案の監査レビュー (and 出典別まとめ, 出典, 該当した指摘, 不採用（REFUTED）, CVSS整合性確認, メトリクス別の判定根拠はリスク分析章を参照).
 

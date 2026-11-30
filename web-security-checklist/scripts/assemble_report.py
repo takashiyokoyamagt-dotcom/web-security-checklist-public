@@ -117,7 +117,7 @@ def epss_rows(ek, lang="ja"):
 
 def null_cell(ek, key, lang="ja"):
     """Cell for a null catalog_version (key="kev") or score_date ("epss"): "not retrieved (reason)" when retrieval
-    failed, "none (reason)" when there is nothing to look up (report_template.md section 8; same rule as
+    failed, "none (reason)" when there is nothing to look up (report_template_appendix.md section 8; same rule as
     fetch_epss_kev.py --check-report)"""
     ents = ek.get("entries") or []
     items = [i for e in ents for i in e.get("items") or []]
@@ -181,7 +181,7 @@ def assemble(work, prose, by_source_dir=None, sca_raw=None, lang="ja"):
     L += ["| %s | %d |" % (s, cnt[s]) for s in SEVS]
     A(T("asm.plausible_row", lang, n=npl))
     A("")
-    nz = sum(1 for r in recs if r["cvss_v3"]["score"] == 0)  # omit the note when there are none (cvss-scoring.md)
+    nz = sum(1 for r in recs if r["cvss_v3"]["score"] == 0)  # omit the note when there are none (cvss-checks.md)
     A(T("asm.count_note", lang, n=len(recs), p=npl, zero=T("asm.count_zero", lang, n=nz) if nz else ""))
     unused = [r["n"] for r in recs if r.get("unused")]
     if unused:

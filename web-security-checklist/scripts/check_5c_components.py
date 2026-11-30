@@ -20,7 +20,7 @@ Input:
 - --target: the audit target directory. Used to locate diff fragments without `@@` (the form allowed in
   finding-pipeline.md step 3) in the target files, the same way as `locate_snippet.py`.
 
-Decision (finding-arbiter.md 5c, 5c supplement 3):
+Decision (finding-5c.md 5c, 5c supplement 3):
 - Location: for a hunk with `@@`, the hunk range is the minimum to maximum of the changed lines (old line
   numbers of removed lines; for additions without removals, the old lines before and after the insertion
   point). A new file (`/dev/null`) is line 0. For a fragment without `@@`, the old side (context lines and
@@ -36,7 +36,7 @@ Decision (finding-arbiter.md 5c, 5c supplement 3):
   pairs are presented individually). No judgement involved. The Arbiter follows this output and, for
   `synth`, writes it in report section 9 as the prescribed procedure.
 
---integrated (5c supplement 2; finding-arbiter.md): every change block (a run of `-`/`+` lines) of BUILDER's integrated
+--integrated (5c supplement 2; finding-5c.md): every change block (a run of `-`/`+` lines) of BUILDER's integrated
 diff must be tied to a finding: its old-side lines are within NEAR lines of a changed range of a finding's diff (the
 `diff` of the members in WORK/findings-log.jsonl, the `group.diff` files under WORK/synth/) or of a member's
 `file_line`, in the same file. Untied blocks are NG (rc1): BUILDER lists such changes as suggestions in NOTES.md

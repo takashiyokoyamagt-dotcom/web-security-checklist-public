@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check manifest.json against the skill documents and measure read load per reader.
+"""Check manifest.json against the skill documents and report the read load per reader (information only;
+there are no read budgets: oversized files are split instead, check_docs_integrity.py MAX_FILE_BYTES).
 
 Stdlib only (Python 3.9+). Deterministic. Exit 0 = no problems, 1 = problems.
 Sources compared with the manifest, in both directions:
   SKILL.md (mode 2 list, mode 2 gate M4, G0 list, gate list, mode 2 conditional reads),
   references/modes/mode3-full-audit.md (gate markers), scripts/check_docs_integrity.py
-  (GATE_FILES, G0_FILES, G0_BUDGET, MODE2_FILES, MODE2_GATE_FILES, CONDITIONAL_GATES, TOKEN_FILES),
+  (GATE_FILES, G0_FILES, MODE2_FILES, MODE2_GATE_FILES, CONDITIONAL_GATES, TOKEN_FILES),
   references/core/agent-roles.md (role table).
 Bytes are raw file bytes with CRLF normalised to LF. A glob entry (references/lang/*.md)
 is a class: the largest matching file is counted. So is a `<report_lang>` entry
@@ -25,9 +26,6 @@ LANG_KEY = "<report_lang>"
 LANGS = ("en", "ja")
 MARKER_RE = re.compile(r"<!--gate:(\w+)(.*?)-->")
 TOKEN_RE = re.compile(r"GATE-TOKEN:((G\d[A-Z]?)-[0-9a-f]{6})")
-MARGIN = 16  # bytes a budget may sit above the measured value without a raised_reason
-BASELINE = "scripts/read-budget-baseline.json"
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ROLE_RE = re.compile(r"^\|\s*([A-Z][A-Z0-9-]+)[\s（(|]")
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -67,7 +65,7 @@ def size_of(root, rel):
 
 def load_integrity(root):
     p = os.path.join(root, "scripts", "check_docs_integrity.py")
-    spec = importlib.util.spec_from_file_location("_cdi_for_budget", p)
+    spec = importlib.util.spec_from_file_location("_cdi_for_manifest", p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -116,7 +114,7 @@ def validate_structure(m, ng):
 
     if not need(isinstance(m, dict), "manifest is not an object"):
         return False
-    for k in ("schema_version", "skill", "conditions", "modes", "roles", "budgets", "environments"):
+    for k in ("schema_version", "skill", "conditions", "modes", "roles", "environments"):
         need(k in m, "missing key " + k)
     if ng:
         return False
@@ -144,13 +142,8 @@ def validate_structure(m, ng):
     for e, ev in sorted(m["environments"].items()):
         if ev.get("unverified"):
             need(bool(ev.get("reason")), "environment %s: unverified without reason" % e)
-    for grp in ("orchestrator", "roles"):
-        for n, v in sorted(m["budgets"].get(grp, {}).items()):
-            need(isinstance(v.get("bytes"), int) and v.get("basis") in ("required", "worst"), "budget %s/%s malformed" % (grp, n))
-            rr = v.get("raised_reason")
-            if rr is not None:
-                need(isinstance(rr, dict) and DATE_RE.match(str(rr.get("date", ""))) and rr.get("approver") and rr.get("text"),
-                     "budget %s/%s: raised_reason needs date (YYYY-MM-DD), approver, text" % (grp, n))
+    for k in ("budgets", "budget_policy"):
+        need(k not in m, "%s is no longer used (read budgets were removed; split oversized files instead)" % k)
     return not ng
 
 
@@ -228,9 +221,6 @@ def check(root, m):
     g0 = step("3", "G0")
     diff("g0-list-skill", g0["required"][1:] if g0 else [], numbered_list(skill, "Required files (G0"))
     diff("g0-files", g0["required"] if g0 else [], cdi.G0_FILES)
-    got = m["budgets"]["orchestrator"].get("mode3:G0", {}).get("bytes")
-    if got != cdi.G0_BUDGET:
-        ng.append("[g0-budget] manifest mode3:G0 budget %s != G0_BUDGET %s" % (got, cdi.G0_BUDGET))
 
     # gates
     gsteps = [s for s in m["modes"]["3"]["steps"] if s["name"] != "G0"]
@@ -314,12 +304,6 @@ def check(root, m):
         rows.append(("mode3:" + s["name"], "orchestrator", "required", list(acc)))
     for n in sorted(m["roles"]):
         rows.append((n, "roles", "worst", [x["file"] for x in m["roles"][n]["reads"]]))
-    try:
-        base = json.loads(read_bytes(os.path.join(root, BASELINE)).decode("utf-8"))["budgets"]
-    except (OSError, ValueError, KeyError):
-        base = None
-        ng.append("[baseline] %s missing or unreadable" % BASELINE)
-    warns = []
     out = []
     for name, grp, basis, files in rows:
         total, nts = 0, []
@@ -328,45 +312,16 @@ def check(root, m):
             total += n or 0
             if nt:
                 nts.append("%s (%s)" % (f, nt))
-        b = m["budgets"].get(grp, {}).get(name)
-        budget = b["bytes"] if b else None
-        if b is None:
-            ng.append("[budget-missing] no budget for %s/%s" % (grp, name))
-        elif b["basis"] != basis:
-            ng.append("[budget-basis] %s/%s basis %s != %s" % (grp, name, b["basis"], basis))
         if grp == "roles":
             for x in m["roles"][name]["reads"]:
                 if x["scope"] == "section" and x.get("section_bytes") is None:
                     nts.append("%s (section read: whole file counted; section estimate null)" % x["file"])
-        status = "ok"
-        if b is not None:
-            bb = (base or {}).get(grp, {}).get(name)
-            if base is not None and bb is None:
-                ng.append("[baseline] %s/%s absent from %s" % (grp, name, BASELINE))
-            over_margin = budget > total + MARGIN
-            over_base = bb is not None and budget > bb["bytes"]
-            if over_margin or over_base:
-                if b.get("raised_reason"):
-                    rr = b["raised_reason"]
-                    warns.append("%s/%s budget %s (measured %s, baseline %s): %s, %s, %s" % (
-                        grp, name, format(budget, ","), format(total, ","), "n/a" if bb is None else format(bb["bytes"], ","), rr["date"], rr["approver"], rr["text"]))
-                else:
-                    ng.append("[budget-raised] %s/%s budget %s exceeds %s without raised_reason" % (
-                        grp, name, format(budget, ","), "measured+%d (%s)" % (MARGIN, format(total + MARGIN, ",")) if over_margin else "baseline %s" % format(bb["bytes"], ",")))
-        if budget is not None and total > budget:
-            status = "OVER"
-            ng.append("[budget] %s/%s %s bytes > budget %s" % (grp, name, format(total, ","), format(budget, ",")))
-        out.append({"reader": name, "group": grp, "basis": basis, "bytes": total, "budget": budget,
-                    "status": status, "files": len(set(files)), "notes": nts})
-    extra = set(m["budgets"].get("orchestrator", {})) - {r["reader"] for r in out if r["group"] == "orchestrator"}
-    extra |= set(m["budgets"].get("roles", {})) - set(m["roles"])
-    if extra:
-        ng.append("[budget-extra] budgets for unknown readers %s" % sorted(extra))
-    return ng, info, out, {"unverified": count_unverified(m), "warnings": warns}
+        out.append({"reader": name, "group": grp, "basis": basis, "bytes": total, "files": len(set(files)), "notes": nts})
+    return ng, info, out, {"unverified": count_unverified(m)}
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Validate manifest.json and measure read load per reader.")
+    ap = argparse.ArgumentParser(description="Validate manifest.json against the documents and report the read load per reader.")
     ap.add_argument("--root", default=SKILL_DIR)
     ap.add_argument("--manifest", default=None)
     ap.add_argument("--json", action="store_true")
@@ -385,14 +340,11 @@ def main(argv=None):
         print(json.dumps({"ok": not ng, "problems": ng, "readers": rows, **extra}, ensure_ascii=False, indent=2, sort_keys=True))
         return 1 if ng else 0
     if not a.brief:
-        print("%-14s %-12s %-8s %10s %10s %9s  %s" % ("reader", "group", "basis", "bytes", "budget", "margin", "status"))
+        print("%-14s %-12s %-8s %10s %6s" % ("reader", "group", "basis", "bytes", "files"))
         for r in rows:
-            bd, mg = ("", "") if r["budget"] is None else (format(r["budget"], ","), format(r["budget"] - r["bytes"], ","))
-            print("%-14s %-12s %-8s %10s %10s %9s  %s" % (r["reader"], r["group"], r["basis"], format(r["bytes"], ","), bd, mg, r["status"]))
+            print("%-14s %-12s %-8s %10s %6d" % (r["reader"], r["group"], r["basis"], format(r["bytes"], ","), r["files"]))
             for n in r["notes"]:
                 print("    note: " + n)
-    for w in extra.get("warnings", []):
-        print("WARN raised budget: " + w)
     for p in ng:
         print("NG " + p)
     by = {r["reader"]: r["bytes"] for r in rows if r["group"] == "orchestrator"}

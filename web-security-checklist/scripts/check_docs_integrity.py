@@ -2,12 +2,11 @@
 """Integrity check of the skill documents (SKILL.md, references/**/*.md, assets/**/*.md,
 adapters/**/*.md). Standard library only.
 Successor of the reproducible checks of the lost out-of-repo verify_phase2.py (as of HEAD 1a4d17d).
-[1] Files: lower and upper size bounds (SIZE_RANGE; files not in the table use DEFAULT_SIZE_RANGE,
-    and references/assets files not in the table are a WARN), an even number of code fences (```),
-    BOM and CRLF are a WARN.
-[2] G0 read budget (SKILL.md + the 5 required files must total at most G0_BUDGET).
-[3] split:add/split:end: count, nesting, own line, spelling variants; line cap of the add blocks
-    (total per file, marker lines included; ADD_LINE_CAPS); body text duplicated into an add block.
+[1] Files: every checked file is at most MAX_FILE_BYTES (a larger file is split by topic into files that are
+    read where they are needed; there are no read budgets), an even number of code fences (```), BOM and CRLF
+    are a WARN.
+[2] G0 files: SKILL.md + the 5 required files exist (their total is shown for information).
+[3] split:add/split:end: count, nesting, own line, spelling variants; body text duplicated into an add block.
 [4] SKILL.md frontmatter (---, name, description, closing ---).
 [5] Gates: in SKILL.md the G0 list, the mode 2 required list and the gate list (compared with
     GATE_FILES); in mode3-full-audit.md the gate markers' set, order, mode3-only, files (compared
@@ -54,62 +53,10 @@ import tempfile
 import unicodedata
 
 ADD, END = "<!--split:add-->", "<!--split:end-->"
-# Size (lower, upper) bounds in bytes. The lower bound only catches a large loss of content.
-# Ranges re-measured for the English edition on 2026-11-27 (user approved): upper = measured +~10% rounded up to 100 B, lower = about half. Earlier per-file history: docs/HISTORY.md and git history of this file.
-SIZE_RANGE = {
-    "SKILL.md": (7700, 17100),  # 15501
-    "references/core/agent-roles.md": (9200, 20400),  # 18478
-    "references/core/handoff-files.md": (3500, 7800),  # 7082
-    "references/modes/category-map.md": (1000, 2400),  # 2153
-    "references/core/common-principles.md": (3100, 7000),  # 6353
-    "references/cvss/cvss-scoring.md": (16700, 36900),  # 33525
-    "references/cvss/cvss.md": (1400, 3200),  # 2878
-    "references/sources/cwe-top25.md": (3100, 6900),  # 6237
-    "references/sources/owasp-top10-2025.md": (2000, 4500),  # 4034
-    "references/sources/owasp-api-top10-2023.md": (1500, 3500),  # 3124
-    "references/sources/nist-sp800-63b-4.md": (3500, 7900),  # 7172
-    "references/checklists/database/_index.md": (1400, 3200),  # 2862
-    "references/checklists/database/sqli.md": (1200, 2700),  # 2411
-    "references/checklists/database/access.md": (1000, 2400),  # 2172
-    "references/checklists/database/data-protection.md": (1400, 3100),  # 2804
-    "references/checklists/database/network-tls.md": (1400, 3200),  # 2904
-    "references/checklists/database/logging.md": (1000, 2400),  # 2162
-    "references/checklists/database/ops-requests.md": (1500, 3400),  # 3027
-    "references/checklists/dependency-sca.md": (5000, 11100),  # 10072
-    "references/design/design-intent.md": (2600, 5800),  # 5259
-    "references/design/design-fields.md": (3100, 7100),  # 6380
-    "references/design/design-audit.md": (5500, 12200),  # 11002
-    "references/design/design-integrated.md": (4900, 11000),  # 9939
-    "references/pipeline/finding-arbiter.md": (17000, 37500),  # 34087
-    "references/pipeline/finding-final.md": (10100, 22300),  # 20227
-    "references/pipeline/finding-pipeline.md": (6900, 15400),  # 13976
-    "references/pipeline/fix-audit-strictness.md": (2800, 6300),  # 5670
-    "references/sources/ipa-secure-website.md": (2400, 5400),  # 4836
-    "references/modes/mode2-audit-review.md": (4500, 10100),  # 9164
-    "references/modes/mode3-by-source.md": (4300, 9700),  # 8793
-    "references/modes/mode3-full-audit.md": (8600, 19000),  # 17223
-    "references/modes/mode3-html.md": (6600, 14800),  # 13381
-    "references/modes/mode3-report.md": (10000, 22100),  # 20027
-    "references/modes/report-style-ja.md": (1700, 3800),  # 3452
-    "references/modes/report-style-en.md": (2600, 5900),  # 5314
-    "references/sources/owasp-cheatsheets.md": (700, 1700),  # 1518
-    "references/checklists/principles.md": (7000, 15600),  # 14122
-    "references/sources/source-versions.md": (5600, 12400),  # 11236
-    "assets/templates/ja/report_template.md": (19200, 42500),  # 38598
-    "assets/templates/en/report_template.md": (19300, 42600),  # 38638
-    "assets/templates/ja/report_template_by_source.md": (6700, 14900),  # 13481
-    "assets/templates/en/report_template_by_source.md": (6300, 14000),  # 12720
-    "adapters/README.md": (700, 1800),  # 1597
-    "adapters/claude-code/README.md": (200, 700),  # 558
-    "adapters/copilot/README.md": (1700, 4000),  # 3595
-    "adapters/copilot/github-com/instructions.md": (2000, 4500),  # 4087
-    "adapters/copilot/vscode/SKILL-copilot.md": (2800, 6200),  # 5608
-    "adapters/gh-aw/README.md": (2000, 4500),  # 4044
-    "adapters/gh-aw/workflows/wsc-full-audit.md": (2000, 4500),  # 4085
-    "adapters/gh-aw/workflows/wsc-pr-review.md": (2000, 4500),  # 4054
-}
-DEFAULT_SIZE_RANGE = (0, 20000)  # files not in the table (the old verify's "others 20,000 B")
-UNLISTED_OK = "references/lang/"  # no WARN when missing from the table (the default range is enough)
+# Upper size of one checked file (SKILL.md, references/, assets/, adapters/). A file over it is split by topic
+# into separate files read only where they are needed, rather than raising a limit (user decision 2026-12-01:
+# read budgets removed, oversized files split instead). Content loss is caught by dev/p0/rule-ledger.jsonl.
+MAX_FILE_BYTES = 20000
 # G0 (read at mode 3 start): SKILL.md + the 5 required files. Upper bound as in the old verify
 G0_FILES = (
     "SKILL.md",
@@ -119,11 +66,6 @@ G0_FILES = (
     "references/cvss/cvss.md",
     "references/core/common-principles.md",
 )
-# 66,000 -> 67,800: pointers for S1 gate G2 (SKILL.md, mode3-full-audit.md, finding-pipeline.md;
-# the total before the change was 65,601 and G2 added about 1,870 B). The rule bodies live outside
-# G0 in references/design/design-intent.md and design-fields.md. Measured 67,472 + about 330 B margin.
-# Shortening existing sentences to fit was rejected because it drops rules or reasons (R0 findings).
-G0_BUDGET = 61592  # measured G0 total (English edition, API Top 10, 800-63B-4: 2026-11-27; fixes-3: 2026-11-30)
 MODE2_FILES = (
     "references/modes/mode2-audit-review.md",
     "references/pipeline/finding-pipeline.md",
@@ -136,8 +78,11 @@ MODE2_FILES = (
 # "Deferred load (gate M4" line of SKILL.md
 MODE2_GATE_FILES = (
     "references/pipeline/finding-arbiter.md",
+    "references/pipeline/finding-5c.md",  # 2026-12-01: 5b supplement 4 and 5c split off (file size cap)
     "references/pipeline/finding-final.md",  # P6 part 2: 5d-5f split off from finding-arbiter.md
+    "references/pipeline/finding-5d-notes.md",  # 2026-12-01: 5d supplements split off
     "references/cvss/cvss-scoring.md",
+    "references/cvss/cvss-checks.md",  # 2026-12-01: preconditions .. decision record split off
 )
 MODE2_GATE_KEY = "Deferred load (gate M4"
 # Gates and their files (in marker order; R1 has no files). Compared with both SKILL.md and the
@@ -148,8 +93,11 @@ GATE_FILES = {
     "G2": ("references/design/design-intent.md",),  # conditional (CONDITIONAL_GATES)
     "G3": (
         "references/pipeline/finding-arbiter.md",
+        "references/pipeline/finding-5c.md",
         "references/pipeline/finding-final.md",
+        "references/pipeline/finding-5d-notes.md",
         "references/cvss/cvss-scoring.md",
+        "references/cvss/cvss-checks.md",
         "references/checklists/principles.md",
         "references/sources/ipa-secure-website.md",
         "references/sources/cwe-top25.md",
@@ -158,7 +106,10 @@ GATE_FILES = {
     ),
     "G5": (
         "references/modes/mode3-report.md",
+        "references/modes/mode3-report-checks.md",
         "assets/templates/<report_lang>/report_template.md",
+        "assets/templates/<report_lang>/report_template_details.md",  # 2026-12-01: sections 5-6 split off
+        "assets/templates/<report_lang>/report_template_appendix.md",  # 2026-12-01: sections 7-12 split off
         "references/modes/report-style-<report_lang>.md",
     ),
     "G6": ("references/modes/mode3-html.md",),
@@ -175,40 +126,24 @@ NONE_PHRASE = (
 )
 FILE_GATES = GATE_ORDER[1:]  # gates that have a file list in SKILL.md
 GATE_DOC = "references/modes/mode3-full-audit.md"
-# Line caps of the add blocks (total per file, marker lines included; counted as in the old
-# verify's CAP). Measured on 2026-10-09 + 4 lines. Files not in the table have no add blocks (0)
-ADD_LINE_CAPS = {
-    "SKILL.md": 73,  # 69
-    "references/core/agent-roles.md": 9,  # 5
-    "references/design/design-intent.md": 9,  # 5
-    "references/core/common-principles.md": 8,  # 4 (P6: term table made one line; measured + 4)
-    "references/cvss/cvss-scoring.md": 24,  # 20 (P6: term table made one line; measured + 4)
-    "references/cvss/cvss.md": 9,  # 5 (P6; measured + 4)
-    "references/pipeline/finding-arbiter.md": 44,  # 40 (P6 part 2: add blocks moved to finding-final.md; measured + 4)
-    "references/pipeline/finding-pipeline.md": 10,  # 6 (P6 part 2: term table made one line; measured + 4)
-    "references/pipeline/fix-audit-strictness.md": 9,  # 5 (P6; measured + 4)
-    "references/checklists/dependency-sca.md": 8,  # 4 (finding-precision; measured + 4)
-    "references/modes/mode2-audit-review.md": 13,  # 9 (P6; measured + 4)
-    "references/modes/mode3-by-source.md": 10,  # 6 (P6; measured + 4)
-    "references/modes/mode3-full-audit.md": 35,  # 31 (P6 part 2: term table made one line; measured + 4)
-    "references/pipeline/finding-final.md": 36,  # 32 (new in P6 part 2; measured + 4)
-    "references/modes/mode3-html.md": 11,  # 7 (P6; measured + 4)
-    "references/modes/mode3-report.md": 24,  # 20 (P6: term table made one line; measured + 4; finding-precision measured 25 kept within cap)
-}
-DEFAULT_ADD_LINE_CAP = 0
 DUP_MIN = 20  # an add-block line of at least this many characters identical to a body line is a duplicate
-# Files with a GATE-TOKEN line and their gate (G3: finding-arbiter has G3A, finding-final G3F, cvss-scoring G3B)
+# Files with a GATE-TOKEN line and their gate (G3: finding-arbiter G3A, finding-5c G3C, finding-final G3F,
+# finding-5d-notes G3E, cvss-scoring G3B, cvss-checks G3D; G5: mode3-report G5, mode3-report-checks G5B)
 TOKEN_FILES = {
     "references/core/agent-roles.md": "G1",
     "references/design/design-intent.md": "G2",
     "references/pipeline/finding-arbiter.md": "G3",
+    "references/pipeline/finding-5c.md": "G3",
     "references/pipeline/finding-final.md": "G3",
+    "references/pipeline/finding-5d-notes.md": "G3",
     "references/cvss/cvss-scoring.md": "G3",
+    "references/cvss/cvss-checks.md": "G3",
     "references/modes/mode3-report.md": "G5",
+    "references/modes/mode3-report-checks.md": "G5",
     "references/modes/mode3-html.md": "G6",
     "references/modes/mode3-by-source.md": "G7",
 }
-GATE_TOKEN_LINES = 14  # number of lines containing GATE-TOKEN under references/ (sum of grep -rc)
+GATE_TOKEN_LINES = 18  # number of lines containing GATE-TOKEN under references/ (sum of grep -rc)
 SKILL_NAME = "web-security-checklist"
 TOKEN_RE = re.compile(r"GATE-TOKEN:(G\d)([A-Z]?)-([0-9a-f]{6})")
 GATE_RE = re.compile(r"<!--gate:(\S+)((?: \S+)*?)-->")
@@ -227,7 +162,7 @@ BARE_SKIP = "references/lang/"  # documents with code examples of the target app
 # Artifacts created at run time (need not exist in the skill; NOTES.md is BUILDER's notes: S1-4)
 RUNTIME_RE = re.compile(r"security-audit-report[\w-]*\.md|5b-pair-table\.md|NOTES\.md")
 # Codes reported as WARN (all others are NG)
-WARN_CODES = ("size-unlisted", "size-gone", "bom", "crlf", "tok-total", "ref-bare")
+WARN_CODES = ("bom", "crlf", "tok-total", "ref-bare")
 # Gate list line of SKILL.md: "- G1 (before step 1): ..." (the parenthesis may nest one level)
 GATE_LINE_RE = re.compile(r"- (G\d) \(((?:[^()]|\([^()]*\))*)\): (.+)$")
 
@@ -327,18 +262,10 @@ def norm(s: str) -> str:
 
 def file_check(sizes, texts, root, ng, warn, info):
     for rel, n in sizes.items():
-        lo, hi = SIZE_RANGE.get(rel, DEFAULT_SIZE_RANGE)
-        mark = "  <- out of range" if not lo <= n <= hi else ""
-        info.append(f"  {rel}: {n:,} / {lo:,}-{hi:,} (margin {hi - n:,}){mark}")
-        if n > hi:
-            ng.append(f"[size-max] {rel} is {n:,} B (exceeds the upper bound {hi:,} B by {n - hi:,} B)")
-        if n < lo:
-            ng.append(f"[size-min] {rel} is {n:,} B (below the lower bound {lo:,} B; content lost?)")
-        if rel not in SIZE_RANGE and not rel.startswith(UNLISTED_OK):
-            warn.append(f"[size-unlisted] {rel} is not in the size table (table not updated)")
-    for rel in SIZE_RANGE:
-        if rel not in sizes:
-            warn.append(f"[size-gone] {rel} in the size table does not exist (table not updated, or file lost)")
+        mark = "  <- split this file" if n > MAX_FILE_BYTES else ""
+        info.append(f"  {rel}: {n:,} / {MAX_FILE_BYTES:,}{mark}")
+        if n > MAX_FILE_BYTES:
+            ng.append(f"[size-max] {rel} is {n:,} B, over {MAX_FILE_BYTES:,} B: split it by topic into files read where needed")
     for rel, lines in texts.items():
         k = sum(1 for ln in lines if ln.lstrip().startswith("```"))
         if k % 2:
@@ -349,16 +276,14 @@ def g0_check(sizes, texts, root, ng, warn, info):
     tot = 0
     for rel in G0_FILES:
         if rel not in sizes:
-            ng.append(f"[g0-missing] {rel} does not exist (cannot compute the budget)")
+            ng.append(f"[g0-missing] {rel} does not exist")
         tot += sizes.get(rel, 0)
-    info.append(f"  total {tot:,} / limit {G0_BUDGET:,} (margin {G0_BUDGET - tot:,})")
+    info.append(f"  total {tot:,} (information only; no limit)")
     parts = [f"{os.path.basename(r)} {sizes.get(r, 0):,}" for r in G0_FILES]
     info.append("  breakdown: " + ", ".join(parts))
     m2 = sum(sizes.get(r, 0) for r in MODE2_FILES)
     m4 = sum(sizes.get(r, 0) for r in MODE2_GATE_FILES)
     info.append(f"  for reference: mode 2 required {len(MODE2_FILES)} files {m2:,}, gate M4 {m4:,} (no limit)")
-    if tot > G0_BUDGET:
-        ng.append(f"[g0-budget] read budget exceeded {tot:,} B > {G0_BUDGET:,} B")
 
 
 def marker_check(sizes, texts, root, ng, warn, info):
@@ -368,12 +293,8 @@ def marker_check(sizes, texts, root, ng, warn, info):
         bl, err = blocks(lines)
         for m in err:
             ng.append(m.replace("] ", f"] {rel} ", 1))
-        tot = sum(e - s + 1 for s, e in bl)
-        cap = ADD_LINE_CAPS.get(rel, DEFAULT_ADD_LINE_CAP)
-        if bl or rel in ADD_LINE_CAPS:
-            info.append(f"  {rel}: blocks {len(bl)} lines {tot} / cap {cap}")
-        if tot > cap:
-            ng.append(f"[add-cap] {rel} add blocks have {tot} lines, over the cap {cap}")
+        if bl:
+            info.append(f"  {rel}: blocks {len(bl)} lines {sum(e - s + 1 for s, e in bl)}")
         for i, ln in enumerate(lines, 1):
             s = norm(ln)
             if s in (ADD, END) or not s:
@@ -788,7 +709,7 @@ def versions_check(sizes, texts, root, ng, warn, info):
 
 STEPS = (
     ("[1] Files (size range, fences)", file_check),
-    ("[2] G0 read budget", g0_check),
+    ("[2] G0 files", g0_check),
     ("[3] Markers and add blocks", marker_check),
     ("[4] SKILL.md frontmatter", front_check),
     ("[5] Gates", gate_check),

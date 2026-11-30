@@ -100,25 +100,10 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def g0_over(d):  # spread additions over the G0 files within their upper bounds until the budget is exceeded by 1 B
-        sizes, _ = load(d, [], [])
-        need = G0_BUDGET - sum(sizes[r] for r in G0_FILES) + 1
-        for r in sorted(G0_FILES, key=lambda r: sizes[r] - SIZE_RANGE[r][1]):
-            k = min(need, SIZE_RANGE[r][1] - sizes[r])
-            if k > 0:
-                append(r, "x" * k)(d)
-                need -= k
-        assert need <= 0, "broken precondition: cannot exceed the G0 budget within the upper bounds"
-
     def size_over(d):
         rel = "references/checklists/principles.md"
         n = len(text(d, rel).encode("utf-8"))
-        append(rel, "x" * (SIZE_RANGE[rel][1] - n + 1))(d)
-
-    def shrink(d):  # most of the content is gone (truncate to half the lower bound)
-        rel = "references/checklists/principles.md"
-        b = text(d, rel).encode("utf-8")[: SIZE_RANGE[rel][0] // 2]
-        put(d, rel, b.decode("utf-8", "ignore"))
+        append(rel, "x" * (MAX_FILE_BYTES - n + 1))(d)
 
     def dup_body(d):  # copy a body line into the first add block
         rel = "references/pipeline/fix-audit-strictness.md"
@@ -173,17 +158,13 @@ def selftest(src: str) -> bool:
     g3_line = r"^(- G3 \([^\n]*?), `references/checklists/principles\.md`"
     tok = r"^GATE-TOKEN:.*"
     none_skill = '. For G2 with no design document: "G2: no design document (searched: …)"'
-    # (name, break, expected code). WARN_CODES are detected as WARN (all but size-gone also require no NG)
+    # (name, break, expected code). WARN_CODES are detected as WARN (and require no NG)
     cases = [
         ("size over the upper bound", size_over, "size-max"),
-        ("size under the lower bound (most content gone)", shrink, "size-min"),
-        ("file not in the table", create("references/new-doc.md", "x\n"), "size-unlisted"),
-        ("table file missing", remove("references/modes/category-map.md"), "size-gone"),
         ("odd number of code fences", append(pr, "```\n"), "fence"),
         ("BOM", raw(pr, lambda b: b"\xef\xbb\xbf" + b), "bom"),
         ("CRLF", raw(pr, lambda b: b.replace(b"\n", b"\r\n")), "crlf"),
         ("not UTF-8", raw(pr, lambda b: b + b"\xff\xfe\n"), "utf8"),
-        ("G0 budget exceeded (each file within its bound)", g0_over, "g0-budget"),
         ("G0 file missing", remove(cv), "g0-missing"),
         ("split:end missing", sub(fa, END + "\n", ""), "marker-count"),
         ("nested split:add", sub(cv, "\n", f"\n{ADD}\nx\n{END}\n"), "marker-nest"),
@@ -199,11 +180,6 @@ def selftest(src: str) -> bool:
             "spelling variant (uppercase, full-width)",
             sub(cv, END, "<！--Split:End-->"),
             "marker-variant",
-        ),
-        (
-            "add block over the line cap",
-            sub(cv, ADD + "\n", ADD + "\nx" * 6 + "\n"),
-            "add-cap",
         ),
         ("body copied into an add block", dup_body, "add-dup"),
         ("frontmatter does not start with ---", rsub(sk, r"\A", "\n"), "fm-open"),
@@ -249,7 +225,7 @@ def selftest(src: str) -> bool:
         ),
         (
             "split structure count mismatch",
-            sub(sk, "- 13 files (", "- 14 files ("),
+            sub(sk, "- 17 files (", "- 18 files ("),
             "split-count",
         ),
         ("gate file missing", remove("references/modes/mode3-by-source.md"), "gate-exist"),
@@ -365,7 +341,7 @@ def selftest(src: str) -> bool:
         ),
         (
             "remove cvss-scoring from mode 2 gate M4",
-            sub(sk, "and `references/cvss/cvss-scoring.md` (5f criteria", "and (5f criteria"),
+            sub(sk, "and `references/cvss/cvss-checks.md` (preconditions", "and (preconditions"),
             "m2-gate",
         ),
         (
@@ -588,7 +564,7 @@ def selftest(src: str) -> bool:
             print("[OK] normal case (no NG, no WARN)")
         for i, (name, mutate, code) in enumerate(cases):
             kind = "warn" if code in WARN_CODES else "ng"
-            clean = kind == "warn" and code != "size-gone"
+            clean = kind == "warn"
             d = fresh(td, f"c{i}")
             try:  # a substitution that matched nothing etc. is recorded as a failure; the rest continues
                 mutate(d)
@@ -610,11 +586,6 @@ def selftest(src: str) -> bool:
                 print(f"[failed] {name}: expected only a WARN but there is also an NG {ng[:2]}")
             else:
                 print(f"[{'NG' if kind == 'ng' else 'WARN'} detected] {name} -> {hit[0]}")
-            if code == "g0-budget" and any(m.startswith("[size-max]") for m in ng):
-                fails += 1
-                print(
-                    f"[failed] {name}: size-max is reported too (G0 not detected on its own)"
-                )
     if fails:
         print(f"self-test NG ({fails} failures)")
         return False

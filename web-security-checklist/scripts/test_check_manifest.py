@@ -10,7 +10,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import check_read_budget as crb  # noqa: E402
+import check_manifest as crb  # noqa: E402
 
 
 def copy_tree():
@@ -50,18 +50,19 @@ class Fixture(unittest.TestCase):
     def step(self, m, mode, name):
         return next(s for s in m["modes"][mode]["steps"] if s["name"] == name)
 
-    def test_real_manifest_passes_with_exact_totals(self):
-        r = subprocess.run([sys.executable, os.path.join(HERE, "check_read_budget.py"), "--json"], capture_output=True)
+    def test_real_manifest_passes(self):
+        r = subprocess.run([sys.executable, os.path.join(HERE, "check_manifest.py"), "--json"], capture_output=True)
         out = json.loads(r.stdout.decode("utf-8"))
         self.assertEqual(r.returncode, 0, out["problems"])
         self.assertEqual(out["problems"], [])
         by = {x["reader"]: x["bytes"] for x in out["readers"]}
         self.assertEqual(by["mode3:R1"] - by["mode3:G0"], 0)
-        self.assertEqual(by["mode3:G0"], 61592)  # fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 61,333)
-        self.assertEqual(by["mode2"], 86079)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 84,656). Up to step 4 (before gate M4)
-        self.assertEqual(by["mode2:M4"], 173888)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 172,438). Cumulative after gate M4
-        self.assertEqual(by["mode3:G7"], 311350)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 306,896). G5 adds report-style-<report_lang>.md
-        self.assertEqual(os.path.getsize(os.path.join(ROOT, "SKILL.md")), 15501)  # English edition (2026-11-27; before: 15,274)
+        self.assertTrue(all("budget" not in x for x in out["readers"]))
+
+    def test_budgets_rejected(self):
+        m = self.manifest()
+        m["budgets"] = {"orchestrator": {}, "roles": {}}
+        self.has(self.run_check(m)[0], "structure")
 
     def test_file_in_skill_md_missing_from_manifest(self):
         m = self.manifest()
@@ -82,7 +83,7 @@ class Fixture(unittest.TestCase):
         ng = self.run_check(m)[0]
         self.has(ng, "mode2-gate")
         self.has(ng, "mode2-gate-token")
-        self.edit("SKILL.md", "and `references/cvss/cvss-scoring.md` (5f criteria", "and (5f criteria")
+        self.edit("SKILL.md", "and `references/cvss/cvss-checks.md` (preconditions", "and (preconditions")
         self.has(self.run_check()[0], "mode2-gate")
         m = self.manifest()
         self.step(m, "2", "M4")["gate_token"][0]["value"] = "G3A-000000"
@@ -91,20 +92,6 @@ class Fixture(unittest.TestCase):
     def test_missing_file(self):
         os.remove(os.path.join(self.d, "references", "sources", "cwe-top25.md"))
         self.has(self.run_check()[0], "missing-file")
-
-    def test_budget_exceeded(self):
-        m = self.manifest()
-        m["budgets"]["orchestrator"]["mode2"]["bytes"] -= 1
-        ng, _ = self.run_check(m)
-        self.has(ng, "budget")
-        m = self.manifest()
-        m["budgets"]["roles"]["SYNTH"]["bytes"] -= 1
-        self.has(self.run_check(m)[0], "budget")
-
-    def test_g0_budget_must_equal_checker(self):
-        m = self.manifest()
-        m["budgets"]["orchestrator"]["mode3:G0"]["bytes"] = 70000
-        self.has(self.run_check(m)[0], "g0-budget")
 
     def test_gate_token_mismatch(self):
         m = self.manifest()
@@ -130,11 +117,9 @@ class Fixture(unittest.TestCase):
     def test_unknown_role(self):
         m = self.manifest()
         m["roles"]["GHOST"] = {"reads": [], "source": "x"}
-        m["budgets"]["roles"]["GHOST"] = {"basis": "worst", "bytes": 0}
         self.has(self.run_check(m)[0], "role")
         m = self.manifest()
         del m["roles"]["MECH"]
-        del m["budgets"]["roles"]["MECH"]
         self.has(self.run_check(m)[0], "role")
 
     def test_structure_errors(self):
@@ -149,40 +134,6 @@ class Fixture(unittest.TestCase):
     def test_skill_md_list_change_detected(self):
         self.edit("SKILL.md", "- G6 (before step 6): `references/modes/mode3-html.md`", "- G6 (before step 6): `references/modes/mode3-html.md`, `references/checklists/database/sqli.md`")
         self.has(self.run_check()[0], "gate-files-skill")
-
-    def test_raised_budget_needs_reason(self):
-        m = self.manifest()
-        m["budgets"]["roles"]["SYNTH"]["bytes"] += 100
-        self.has(self.run_check(m)[0], "budget-raised")
-        m["budgets"]["roles"]["SYNTH"]["raised_reason"] = {"date": "2026-11-07", "approver": "reviewer", "text": "test"}
-        ng, _, _, extra = crb.check(self.d, m)
-        self.assertEqual(ng, [])
-        self.assertEqual(len(extra["warnings"]), 1)
-        self.assertIn("roles/SYNTH", extra["warnings"][0])
-        m["budgets"]["roles"]["SYNTH"]["raised_reason"] = {"date": "soon", "approver": "", "text": "x"}
-        self.has(self.run_check(m)[0], "structure")
-
-    def test_budget_above_baseline_needs_reason(self):
-        p = os.path.join(self.d, "scripts", "read-budget-baseline.json")
-        with open(p, encoding="utf-8") as f:
-            b = json.load(f)
-        b["budgets"]["orchestrator"]["mode2"]["bytes"] -= 5  # manifest is within margin but above baseline
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(b, f)
-        self.has(self.run_check()[0], "budget-raised")
-        m = self.manifest()
-        m["budgets"]["orchestrator"]["mode2"]["raised_reason"] = {"date": "2026-11-07", "approver": "reviewer", "text": "t"}
-        ng, _, _, extra = crb.check(self.d, m)
-        self.assertEqual((ng, len(extra["warnings"])), ([], 1))
-
-    def test_baseline_missing_reader(self):
-        p = os.path.join(self.d, "scripts", "read-budget-baseline.json")
-        with open(p, encoding="utf-8") as f:
-            b = json.load(f)
-        del b["budgets"]["roles"]["RED"]
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(b, f)
-        self.has(self.run_check()[0], "baseline")
 
     def test_gate_token_value_mismatch(self):
         m = self.manifest()
@@ -214,7 +165,7 @@ class Fixture(unittest.TestCase):
     def test_determinism(self):
         outs = []
         for _ in range(2):
-            r = subprocess.run([sys.executable, os.path.join(HERE, "check_read_budget.py")], capture_output=True)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "check_manifest.py")], capture_output=True)
             outs.append(hashlib.sha256(r.stdout).hexdigest())
         self.assertEqual(outs[0], outs[1])
 

@@ -28,7 +28,7 @@ ALIASES = {
     "pass": ("合格",),
     "fail": ("不合格",),
     "verified": ("検証済み",),
-    # CVSS decision records (references/cvss/cvss-scoring.md): record values and rule-tag prefixes
+    # CVSS decision records (references/cvss/cvss-checks.md): record values and rule-tag prefixes
     "off-table": ("表外",),
     "not-computed": ("未算出",),
     "table:": ("表:",),

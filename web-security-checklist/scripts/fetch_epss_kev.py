@@ -879,8 +879,8 @@ def status_line(doc: dict, lang: str = "ja") -> str:
     return "EPSS/KEV: " + t["ok"].format(c=len(cves), k=len(kev))
 
 
-# --check-report: check the report (the section 8 and section 5 notation of assets/templates/ja/report_template.md
-# and assets/templates/en/report_template.md) against the JSON. RL holds the labels and cell values of each report
+# --check-report: check the report (the section 8 and section 5 notation of assets/templates/ja/report_template_appendix.md and _details.md
+# and their en counterparts) against the JSON. RL holds the labels and cell values of each report
 # language (en strings as in scripts/report_i18n.py); the module constants below are the ja ones
 # Only linear regular expressions are used; splitting on labels uses str.find (no slowdown on long input)
 ROUND_PLACES = 3  # rounding tolerance: half a unit of the last digit written; values written coarser than the 3rd decimal place (0, 0.03 etc.) get half a unit of the 3rd place (0.0005)

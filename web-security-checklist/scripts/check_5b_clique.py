@@ -9,7 +9,7 @@ With --report REPORT.md, additionally checks, for each chain-cut pair between di
 that the "修正内容の解説" (fix explanation) block of both 5.N sections contains the other final number
 (missing = NG; a missing 5.N heading or explanation block = rc2).
 --unwritten ID1,ID2 suppresses the "temp ID not in mapping" WARNs for the temp IDs of unwritten items
-(finding-final.md 5d supplement) and prints the count on one line (only pairs whose IDs missing from the
+(finding-5d-notes.md 5d supplement) and prints the count on one line (only pairs whose IDs missing from the
 mapping are all in the given list. Excluded chain-cut pairs are listed and their mutual mentions are not
 checked. IDs not in the pair table, and IDs present in the mapping, are WARN. Requires the mapping TSV).
 --report also checks the 5c(c) note: in the "推奨される修正" (recommended fix) of every 5.N other than the
@@ -69,8 +69,8 @@ DASH = "-‐‑–—－ー―"
 NOTAIL = r"(?![0-9A-Za-z]|\.\d)"  # 5.1 is not part of 5.12, 5.1a or 5.1.2
 JUDGE = ("merge", "no-merge", "chain-cut")  # canonical pair-table judgements (enums.py)
 # Report-format patterns: Japanese and English report text (English labels from scripts/report_i18n.py s5.*).
-# End of the fix-explanation block (5.N sub-headings of assets/templates/ja/report_template.md and
-# assets/templates/en/report_template.md; not every bold-only line ends it)
+# End of the fix-explanation block (5.N sub-headings of assets/templates/ja/report_template_details.md and
+# assets/templates/en/report_template_details.md; not every bold-only line ends it)
 LABELS = (
     "概要|実害の有無|わかりやすい解説|技術的詳細解説|該当コード|攻撃シナリオ"
     "|推奨される修正|修正案の監査レビュー|CVSS|判定記録"
@@ -208,7 +208,7 @@ def mentions(report, cuts, label="chain-cut"):
 # Report text (the 5c(c) note is written in the report's Japanese wording)
 NOTE5C = re.compile(
     r"\((5\.\d+)の修正案に統合済み。本diffは単独で適用する場合の参考\)"
-    # English report (report_i18n bf.note; the same wording as references/pipeline/finding-arbiter.md 5c(c))
+    # English report (report_i18n bf.note; the same wording as references/pipeline/finding-5c.md 5c(c))
     r"|\(Merged into the proposed fix of (5\.\d+)\. This diff is "
     r"for reference when applied on its own\)"
 )

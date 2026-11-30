@@ -16,6 +16,7 @@
 - **日本語の報告書の表示**: 判定や要検討の決まった文言、マスクの表示、SCAの状況行が英語のまま出ていたのを直した。未使用の指摘の採番順も直した。
 - **REDのモデル**: REDのモデルの段階を「strong」にした（DVNAで下位のモデルだと候補が約3〜4割少なかった）。
 - **5bの統合**: CWE-94（コードインジェクション）とCWE-330（弱い乱数）だけを共有する、別のファイルの指摘を統合しないようにした。
+- **読込予算の撤廃とファイルの分割**: 読み手ごとの読込予算をやめ、エージェントが読むファイルは1本 20,000 B までとした。超えていた次のファイルを話題ごとに分けた: `finding-arbiter.md`（5cを`finding-5c.md`へ）、`finding-final.md`（5d補足を`finding-5d-notes.md`へ）、`cvss-scoring.md`（前提の確認から判定記録までを`cvss-checks.md`へ）、`mode3-report.md`（保存後の検査を`mode3-report-checks.md`へ）、報告書テンプレート（5〜6節を`report_template_details.md`、7〜12節を`report_template_appendix.md`へ）。移した本文は変えていない。`check_read_budget.py`は`check_manifest.py`に改名した。
 - **日本語の報告書の文章**: エージェントが日本語の文章の中に書いた英語の判定値（pass、fail、unknown、not performed、verified）を、組み立てのときに日本語にする（コードの中と、日本語に接しない引用は変えない）。
 
 ## v2.0.0（2026-11-23）

@@ -84,4 +84,4 @@ the supplementary table lists CWEs that are not in the Top 25 but that this skil
   in the `category` field, but it does not get the `CWE` tag (it is not included in the CWE tab/file of the by-source
   report). This is because "it is a valid CWE number" and "it appears in this table" are different claims,
   and the only primary information supporting the latter is this table. The CWEs of the supplementary table are also used for the CWE-number groups of the by-source report.
-- Places that say "listed in the Top 25" (tie-break ② of `finding-arbiter.md` 5c(a), etc.) refer only to the Top 25 table.
+- Places that say "listed in the Top 25" (tie-break ② of `finding-5c.md` 5c(a), etc.) refer only to the Top 25 table.

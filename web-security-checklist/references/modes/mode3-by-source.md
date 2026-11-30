@@ -49,4 +49,4 @@ Report language: the by-source reports are in `report_lang`, like the integrated
    integrated report side, and repeating the same content once per source would make the text response excessive).
    Instead, show only a pointer to the integrated report and a list of the affected locations, such as "The save of the by-source report (<source name>) was refused and is omitted. For the affected findings, see the
    file:line list of the integrated report: <list of file:line>". Finally, append a "By-source reports" section at the end of the integrated report saved in step 5,
-   and list the paths of the by-source files that could actually be generated. After saving the by-source reports (after step 7), run `scripts/check_secret_leak.py` as in `references/modes/mode3-report.md` "Check for leaked secret values" and confirm `RESULT: OK`.
+   and list the paths of the by-source files that could actually be generated. After saving the by-source reports (after step 7), run `scripts/check_secret_leak.py` as in `references/modes/mode3-report-checks.md` "Check for leaked secret values" and confirm `RESULT: OK`.

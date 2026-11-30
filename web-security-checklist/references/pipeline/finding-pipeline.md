@@ -1,7 +1,7 @@
 <!--split:add-->
 # Finding-processing pipeline (step 3)
 This file holds a part moved out of SKILL.md. For the files that the text's references point to ("mode 2 step N", "5a–5f", "mode 3 step N", "the ... section" etc.), look them up in SKILL.md's required-reading lists and gate lists for mode 2 and mode 3 (which file covers what).
-- Steps 4 and 5 are in references/pipeline/finding-arbiter.md (5a–5c) and references/pipeline/finding-final.md (5d–5f) (mode 3 reads them at G3; mode 2 reads them at gate M4 [before step 4])
+- Steps 4 and 5 are in references/pipeline/finding-arbiter.md (5a, 5b), references/pipeline/finding-5c.md (5c) and references/pipeline/finding-final.md (5d–5f) (mode 3 reads them at G3; mode 2 reads them at gate M4 [before step 4])
 - Agent type, model, execution constraints and delegation records at Agent launch → references/core/agent-roles.md
 - Machine values: write the canonical English values (`needs-decision`, `none`, `pass` …; see `scripts/enums.py`). Legacy Japanese values (`要検討`, `なし`, `合格` …) are still accepted.
 <!--split:end-->

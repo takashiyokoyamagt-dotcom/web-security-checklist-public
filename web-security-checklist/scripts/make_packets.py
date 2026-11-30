@@ -21,7 +21,7 @@ Keys of an item:
   representative member ID: CONFIRMED first, then RED's severity from high to low, then `members.json` order),
   `representative_diff` (the representative's BLUE final diff), `chain`, `same` (`{"n":"5.M","summary":...}` of the
   partners in `chain-cut` / `same-location` rows of 5b-pair-table.md; the legacy values 連鎖切断 / 同一箇所 are also
-  read), `code` (the affected code of finding-final.md 5d supplement: each member's RED `vulnerable_code` is matched in
+  read), `code` (the affected code of finding-5d-notes.md 5d supplement: each member's RED `vulnerable_code` is matched in
   the files of `file_line` the same way as `locate_snippet.py`, and the matched range is given as
   `{"file","start_line","end_line","chunks","code"}`. Unmatched ones are `{"file","matched":false,"hint":...}`; WRITER
   reads the actual file and writes it), `synth` (when `synth-out.jsonl` exists: that item's row without `work_id` and

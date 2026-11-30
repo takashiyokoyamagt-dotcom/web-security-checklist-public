@@ -2,7 +2,7 @@
 
 This folder holds only the differences needed to use this skill in environments other than Claude Code. The body of the criteria (`references/`, `assets/`, `scripts/`) is not duplicated; each environment refers to it as is.
 
-**Modes 1, 2 and 3 in Claude Code do not read this folder.** It is not counted in the read budget (`budgets` in `manifest.json`) either.
+**Modes 1, 2 and 3 in Claude Code do not read this folder**, and no mode in `manifest.json` lists it.
 
 | Folder | Environment | Scope provided | Status |
 | --- | --- | --- | --- |

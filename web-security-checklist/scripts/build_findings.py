@@ -374,7 +374,7 @@ def self_test():
         assert sum("is a string" in x for x in warn_s) == 3, warn_s
         os.remove(J("out/writer-2.jsonl"))
         r1, r2 = recs
-        # 0.0: severity (band) is Low, the rating in the score field stays None as calculated (cvss-scoring.md)
+        # 0.0: severity (band) is Low, the rating in the score field stays None as calculated (cvss-checks.md)
         assert r2["severity"] == "Low" and r2["cvss_v3"]["severity"] == "None" and r2["cvss_v4"]["severity"] == "None", r2
         assert r1["verdict"] == "CONFIRMED" and r1["fix"]["diff"].endswith("+q") and r1["fix"]["note"] == "", r1["fix"]
         # 5c supplement 3: a SYNTH group diff becomes the group's recommended diff (synth/auto/ of prepare is not read)
