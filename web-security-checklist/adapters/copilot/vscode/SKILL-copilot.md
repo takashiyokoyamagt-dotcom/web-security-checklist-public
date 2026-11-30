@@ -1,57 +1,60 @@
 ---
 name: web-security-checklist
 description: >-
-  VS Code Copilot Chat向けのWebアプリ セキュリティチェックリスト（IPA「安全なウェブサイトの作り方」・OWASP ASVS・
-  OWASP Cheat Sheet Series・CWE Top25・依存関係のSCA）。Webアプリのログイン・DB操作・API・ファイルアップロード等の
-  コードを新規に実装・追加するとき、ユーザーに確認してからチェックリストに沿って生成する（モード1）。
-  既存コードや差分のセキュリティ確認を頼まれたときは、マルチエージェントの監査ではない「簡易確認」として
-  助言する（モード2はこの環境で未確認、モード3は提供しない）。「セキュリティチェックして」「脆弱性がないか見て」
-  「安全な実装で作って」などWebアプリのコードに関する依頼で使う。
+  Web application security checklist for VS Code Copilot Chat (IPA "How to Secure Your Web Site", OWASP ASVS,
+  OWASP Cheat Sheet Series, CWE Top25, OWASP Top 10:2025, SCA of dependencies). When newly implementing or adding
+  code for web application login, DB operations, APIs, file uploads and the like, confirm with the user and then
+  generate it following the checklist (mode 1). When asked to check the security of existing code or a diff, give
+  advice as a "quick check", which is not a multi-agent audit (mode 2 is not yet confirmed in this environment;
+  mode 3 is not provided). Use it for requests about web application code such as "run a security check",
+  "see if there are vulnerabilities" or "build it with a secure implementation".
 ---
 
-# Webアプリ セキュリティチェックリスト（VS Code Copilot Chat版）
+# Web application security checklist (VS Code Copilot Chat edition)
 
-このファイルは`adapters/copilot/vscode/SKILL-copilot.md`を、Copilot用に`SKILL.md`へ置き換えたもの。判定基準の本体は同じフォルダの`references/`にある。Claude Code版との違いは、提供するモードと、使えないツールの扱いだけである。
+This file is `adapters/copilot/vscode/SKILL-copilot.md` put in place of `SKILL.md` for Copilot. The body of the criteria is in `references/` in the same folder. The only differences from the Claude Code edition are the modes provided and how unavailable tools are handled.
 
-## 提供範囲
+## Scope provided
 
-| 依頼 | この環境での扱い |
+| Request | Handling in this environment |
 | --- | --- |
-| 新しくコードを書く・機能を追加する | モード1（下記） |
-| 差分・PR・既存コードの確認 | 「簡易確認」（下記）。モード2は実機確認前のため提供しない |
-| リポジトリ全体の総合監査・レポート作成 | 提供しない（サブエージェントによるRed/Blueの分離を確認していないため）。Claude Codeのモード3を案内する |
+| Writing new code, adding a feature | Mode 1 (below) |
+| Checking a diff, a PR or existing code | "Quick check" (below). Mode 2 is not provided because it has not been checked live |
+| Full audit of the whole repository, creating a report | Not provided (the Red/Blue separation by subagents has not been confirmed). Point to mode 3 in Claude Code |
 
-迷うときは、どの扱いを希望するかをチャットで質問し、回答を待つ（無言で決め打ちしない）。
+When in doubt, ask in the chat which handling the user wants and wait for the answer (do not decide silently).
 
-## 使う前に
+Write prose (answers, code comments, findings) in `report_lang`: the language of the user's request unless the user says otherwise.
 
-1. `references/checklists/principles.md`を読む。DBを扱うなら`references/checklists/database/_index.md`と、そこに示す項目のファイルも読む。依存関係の確認が必要なら`references/checklists/dependency-sca.md`を読む。
-2. スタックの検出: ターミナルを使えるなら、このSKILLのフォルダ（例: `.github/skills/web-security-checklist/`）の`scripts/detect_stack.py`を対象ディレクトリを引数にして実行し、出力された`references/lang/*.md`を読む。実行できない・拒否されたときは、別の手段で迂回せず、依存の宣言ファイル（package.json等）から推定したことを明記する。
-3. 迷ったとき・原則に触れる判断のときは`references/core/common-principles.md`を読む。
+## Before use
 
-## モード1: チェックリスト準拠のコード生成
+1. Read `references/checklists/principles.md`. If the code handles a DB, also read `references/checklists/database/_index.md` and the item files it points to. If dependencies need to be checked, read `references/checklists/dependency-sca.md`.
+2. Stack detection: if the terminal is available, run `scripts/detect_stack.py` in this skill's folder (for example `.github/skills/web-security-checklist/`) with the target directory as the argument, and read the `references/lang/*.md` it prints. If it cannot be run or is refused, do not work around it by other means; state that the stack was inferred from the dependency declaration files (package.json, etc.).
+3. When in doubt, or for a judgement that touches the principles, read `references/core/common-principles.md`.
 
-1. 生成の前にチャットで確認する（例: 「IPA/OWASP ASVSベースのセキュリティチェックリストに沿って生成しますか？（推奨）／通常どおり生成しますか？」）。回答を待つ。
-2. 「沿って生成する」の場合:
-   - `principles.md`の関連カテゴリ（今回の実装に関わるものだけ）と、検出したスタックの`lang/*.md`を確認する。
-   - 満たすべき項目を実装前に短く列挙してから生成する。
-   - 生成したコードの該当箇所に、どの項目をどう満たしたかを簡潔なコメントで残す（例: 「パラメータ化クエリでSQLi対策」）。
-3. 「通常どおり」の場合も、明らかに重大なリスク（平文のパスワード保存等）が混入しそうなら一言注意する。
+## Mode 1: code generation following the checklist
 
-## 簡易確認（差分・既存コードの確認を頼まれたとき）
+1. Before generating, confirm in the chat (for example: "Generate following the IPA/OWASP ASVS-based security checklist? (recommended) / Generate as usual?"). Wait for the answer.
+2. If "generate following the checklist":
+   - Check the relevant categories of `principles.md` (only those that concern this implementation) and the `lang/*.md` of the detected stack.
+   - Before implementing, list briefly the items to satisfy, then generate.
+   - At the relevant places in the generated code, leave a brief comment on which item was satisfied and how (for example: "parameterized query against SQLi").
+3. If "as usual", still warn in one sentence if a clearly serious risk (such as storing passwords in plaintext) is likely to slip in.
 
-- 回答の冒頭に「簡易確認（単一エージェント。Red/Blueの検証・CVSSの算定は行っていない）」と書く。
-- `references/modes/category-map.md`で関係するカテゴリを選び、`principles.md`の該当節と照らして気づいた点を挙げる。
-- 指摘ごとに、ファイルと行、問題、根拠（IPA章番号・ASVS項番・Cheat Sheet名・CWE番号のうち確かなもの）、修正の方向を書く。確かでない根拠は書かない。
-- 重大度は「高・中・低（目安）」までとし、CVSSのベクターやスコアは書かない（LLMが暗算しない）。必要ならClaude Codeのモード2・3を案内する。
-- 確証のない指摘は「要確認」と分けて書き、事実として断定しない。
+## Quick check (when asked to check a diff or existing code)
 
-## 全モード共通の原則（要約）
+- Begin the answer with "Quick check (single agent; no Red/Blue verification or CVSS calculation was done)".
+- Choose the relevant categories with `references/modes/category-map.md`, compare against the corresponding sections of `principles.md`, and list what you notice.
+- For each finding, write the file and line, the problem, the basis (whichever of IPA chapter number, ASVS item number, Cheat Sheet name, CWE number and OWASP Top 10 category you are sure of; in an English answer use the OWASP Top 10:2025 category instead of the IPA chapter) and the direction of the fix. Do not cite a basis you are not sure of.
+- Give severity only as "high / medium / low (indicative)"; do not write CVSS vectors or scores (the LLM does not compute them mentally). If needed, point to modes 2 and 3 in Claude Code.
+- Write findings without confirmation separately as "to be confirmed", and do not state them as fact.
 
-- 誠実な報告: 実行できなかった・判断できないことは「未実施」「不明」と書く。
-- ツールに拒否されたら別の手段で迂回しない。
-- 根拠を示す。チェックリストは判断材料であり、全項目を機械的に強制しない。
+## Principles common to all modes (summary)
 
-## モード2の実機評価（P8。評価者が明示したときのみ）
+- Honest reporting: write "not performed" or "unknown" for what could not be run or cannot be judged.
+- If a tool refuses, do not work around it by other means.
+- Show the basis. The checklist is material for judgement; do not enforce every item mechanically.
 
-評価者が「モード2を試行」と明示したときだけ、Claude Code版のモード2の必読とゲートM4の9本（`references/modes/mode2-audit-review.md`、`references/pipeline/finding-pipeline.md`、`references/pipeline/finding-arbiter.md`、`references/pipeline/finding-final.md`、`references/pipeline/fix-audit-strictness.md`、`references/cvss/cvss.md`、`references/cvss/cvss-scoring.md`、`references/core/common-principles.md`、`references/core/agent-roles.md`）を読んで試す。AskUserQuestionとAgentはこの環境の質問とサブエージェントに読み替える。最終応答には、実際に読んだファイル、Red/Blueを別のサブエージェントで動かせたか、`scripts/calculate_cvss.py`を実行できたかを1行ずつ書く。実行できなかったCVSSは「未算定」とし、暗算で埋めない。
+## Live evaluation of mode 2 (P8; only when the evaluator says so explicitly)
+
+Only when the evaluator explicitly says "try mode 2", read and try the mode-2 required reading and the 9 files of gate M4 of the Claude Code edition (`references/modes/mode2-audit-review.md`, `references/pipeline/finding-pipeline.md`, `references/pipeline/finding-arbiter.md`, `references/pipeline/finding-final.md`, `references/pipeline/fix-audit-strictness.md`, `references/cvss/cvss.md`, `references/cvss/cvss-scoring.md`, `references/core/common-principles.md`, `references/core/agent-roles.md`). Read AskUserQuestion and Agent as this environment's question and subagent. In the final answer, write one line each for: the files actually read, whether Red/Blue could run in separate subagents, and whether `scripts/calculate_cvss.py` could be run. Write "not calculated" for CVSS that could not be calculated, and do not fill it in by mental arithmetic.

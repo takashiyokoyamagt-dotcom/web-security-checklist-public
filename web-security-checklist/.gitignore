@@ -1,10 +1,10 @@
-# 依存関係(evals配下のサンプルアプリで生成されうるもの)
+# Dependencies (may be generated in the sample apps under evals)
 node_modules/
 package-lock.json
-# 例外: sample-vulnerable-app の lockfile は追跡する(SCAの期待値がこの版に依存する。evals/README.md 参照)
+# Exception: track the sample-vulnerable-app lockfile (the SCA expectations depend on these versions; see evals/README.md)
 !evals/sample-vulnerable-app/package-lock.json
 
-# 実行時に生成されるDB・ログ
+# DBs and logs generated at runtime
 *.db
 *.sqlite
 *.sqlite3
@@ -12,11 +12,11 @@ data/
 *.log
 npm-debug.log*
 
-# 実際の秘密情報を含みうる.env(evals配下は.env.exampleのみ追跡)
+# .env files that may contain real secrets (under evals only .env.example is tracked)
 .env
 .env.local
 
-# OS/エディタ
+# OS/editor
 .DS_Store
 
 # Python

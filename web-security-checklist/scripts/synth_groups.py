@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""5c補足3（finding-arbiter.md）の機械的な部分: SYNTHへ渡す群の選別と入力パケット、群diffの当て直し。
+"""Mechanical parts of 5c supplement 3 (finding-arbiter.md): selecting the groups to pass to SYNTH, their input packets,
+and re-applying the group diffs.
 
 Usage:
   python3 synth_groups.py prepare --work WORK --target TARGET --mask-file FILE [--force]
@@ -7,33 +8,45 @@ Usage:
   python3 synth_groups.py apply   --work WORK --target TARGET [--force]
   python3 synth_groups.py --self-test
 
-prepare: `members.json`・`findings-log.jsonl`・`out/red-NN.jsonl`・`out/blue-NN.jsonl`から、
-- 単独項目（構成IDが1件）で、確定diffが対象に当たり、どの欄にも「要検討」が無く、当てた後のJS・JSONが壊れない
-  （`node --check`。nodeとgitがあるとき）ものは、SYNTHに渡さない。
-  diffの各hunkを対象の同じ内容の行に当て（文脈行が省かれたdiffも、変更前の行の並びが一致すれば当たる。
-  複数あれば見出しの行番号に近い方）、`a/`・`b/`接頭辞付きの厳密なdiffを作り直して
-  `synth/auto/<work_id>/group.diff`に保存し、SYNTHの戻り値と同じキーの行を`synth-auto.jsonl`に書く。
-- それ以外（群、要検討、diffが無い・当たらない単独項目）は`synth-in/<work_id>.json`（SYNTHの入力パケット。
-  `members`・`base`〔代表の構成ID〕・`tree`・`pre_applied`・`finish`〔SYNTHが実行するコマンド〕・`return`〔SYNTHが
-  戻り値を書くパス〕・`items`）を書く。秘密値は`<マスク>`にする
-  （`make_packets.py`と同じ。BLUEの`fix_suggestion_check.diff`が確定diffと同じなら省略の印）。
-  群ごとにSYNTHの作業ツリー`synth-work/<work_id>/`（対象の複製を基準コミットしたgitリポジトリ）を作り、
-  代表の確定diffが当たれば未コミットで当てておく（`pre_applied`＝代表の構成ID。当たらなければnull）。
-finish: SYNTHが作業ツリーを編集した後に実行する。基準コミットとの差分を`a/`・`b/`接頭辞付きの`group.diff`
-  （既定は`synth/<work_id>/`）に書き、
-  対象の新しい複製で`git apply --check`・適用・`node --check`・JSONの読込を確かめる。変更が無い・失敗なら rc1。
-最後に、自動で作った件数とSYNTHに渡す群の一覧（変更するファイル）を表示する。
-apply: 全項目の`group.diff`（`synth/`以下の`<work_id>/group.diff`。SYNTHもこの形で保存する）を、対象の新しい複製
-（`.git`・`node_modules`を除く）ごとに`git apply --check`して適用し、変更したJavaScriptを`node --check`、
-JSONを読み込みで確かめる。SYNTHが要検討としてdiffを作らなかった群は、`group.diff`の代わりに理由（「要検討」を含む）を
-`no-diff.txt`に置けば欠けにしない（NODIFF）。SYNTH・SCA-SYNTHの戻り値（JSON1行。UTF-8）は`group.diff`と同じ
-ディレクトリの`return.json`から読み（JSON・`work_id`・キーを検査。欠け・不正はRETURN_NG）、`synth-auto.jsonl`の行と
-合わせて`members.json`の順に`synth-out.jsonl`へ書く（手で連結しない）。戻り値の`fix_suggestion`が`@group.diff`なら、
-同じディレクトリの`group.diff`の内容（prepareの`--mask-file`と対象の設定ファイルの秘密値は`<マスク>`。戻り値に
-`fix_note`があればその文をdiffの前に置き、`fix_note`のキーは除く）で埋める（SYNTHがdiffを書き写さなくてよい）。
-作業ツリーの代表diffは、末尾に改行が無いファイルにも改行の無いまま当てる（単独項目の自動化の条件は変えない）。
-結果を`synth-apply/apply-log.txt`に書き、欠け・失敗があれば rc1。
-判断を含まない。既存の出力があれば`--force`が無い限り rc2。Stdlib only, Python 3.9+（applyはgitを使う）.
+prepare: from `members.json`, `findings-log.jsonl`, `out/red-NN.jsonl` and `out/blue-NN.jsonl`:
+- A single item (one member ID) whose final diff applies to the target, with no needs-decision (`needs-decision`,
+  "needs decision" or the legacy `要検討`) in any field, and whose JS/JSON is not broken after applying (`node --check`,
+  when node and git are available) is not passed to SYNTH.
+  Each hunk of the diff is applied to the lines of the target with the same content (a diff with omitted context lines
+  also applies when the sequence of old lines matches; if there are several matches, the one nearer the header line
+  number), a strict diff with `a/`/`b/` prefixes is rebuilt and saved to `synth/auto/<work_id>/group.diff`, and a row
+  with the same keys as SYNTH's return value is written to `synth-auto.jsonl`.
+- Everything else (groups, needs-decision, single items without a diff or whose diff does not apply) gets
+  `synth-in/<work_id>.json` (SYNTH's input packet: `members`, `base` [the representative member ID], `tree`,
+  `pre_applied`, `finish` [the command SYNTH runs], `return` [the path where SYNTH writes its return value], `items`).
+  Secret values become `<masked>` (the same as `make_packets.py`; if BLUE's `fix_suggestion_check.diff` equals the final
+  diff, it is replaced by the omission marker).
+  For each group a SYNTH work tree `synth-work/<work_id>/` (a git repository with a copy of the target committed as the
+  base) is created, and the representative's final diff is applied uncommitted if it applies (`pre_applied` = the
+  representative member ID; null if it does not apply).
+finish: run after SYNTH has edited the work tree. Write the difference from the base commit as `group.diff` with `a/`/`b/`
+  prefixes (default `synth/<work_id>/`), and check `git apply --check`, applying, `node --check` and JSON loading on a
+  fresh copy of the target. rc1 if there is no change or a check fails.
+Finally print the number of automatically made items and the list of groups passed to SYNTH (with the files they change).
+apply: for every item's `group.diff` (`<work_id>/group.diff` under `synth/`; SYNTH saves in this form too), run
+`git apply --check` and apply it on a fresh copy of the target (excluding `.git` and `node_modules`), run `node --check`
+on changed JavaScript, and check JSON by loading it. A group for which SYNTH made no diff as needs-decision is not counted
+as missing when a reason (containing needs-decision; "needs decision" or the legacy `要検討` are accepted) is placed in
+`no-diff.txt` instead of `group.diff` (NODIFF). The SYNTH/SCA-SYNTH return value (one JSON line, UTF-8) is read from
+`return.json` in the same directory as `group.diff` (JSON, `work_id` and keys are checked; missing or invalid is
+RETURN_NG), combined with the rows of `synth-auto.jsonl`, and written to `synth-out.jsonl` in `members.json` order (do not
+concatenate by hand). If the returned `fix_suggestion` is `@group.diff`, it is filled with the content of `group.diff` in
+the same directory (secret values from prepare's `--mask-file` and the target's configuration files become `<masked>`;
+if the return value has `fix_note`, that text is put before the diff and the `fix_note` key is removed), so SYNTH does
+not have to copy the diff.
+The representative diff in the work tree is applied to files without a final newline without adding one (the conditions
+for automating single items are unchanged).
+Masked diffs (the handoff files are masked on ingest): a mask token (`<masked>`, legacy `<マスク>`) in a context or
+removed line matches any text there, context lines keep the target's text, and a token in an added line gets the value
+it stood for when the hunk's matched lines held exactly one. apply masks every return row, as `@group.diff` is, and
+masks `return.json` in place (`group.diff` and the trees stay byte-exact: check_secret_leak.WORK_EXEMPT).
+The results are written to `synth-apply/apply-log.txt`; rc1 if anything is missing or fails.
+No judgement involved. If outputs already exist, rc2 unless `--force`. Stdlib only, Python 3.9+ (apply uses git).
 """
 import argparse
 import difflib
@@ -51,25 +64,34 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import check_5c_components as c5c  # noqa: E402
+import check_secret_leak as csl  # noqa: E402
 import make_packets as mp  # noqa: E402
+from enums import contains_value  # noqa: E402
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-REVIEW = "要検討"
-NODIFF = "no-diff.txt"  # SYNTHが要検討としてdiffを作らなかった群の理由（group.diffの代わりに置く）
-RETURN = "return.json"  # SYNTH・SCA-SYNTHの戻り値のJSON1行（UTF-8。group.diffと同じディレクトリ）。applyがsynth-out.jsonlに連結
-FILL = "@group.diff"  # 戻り値の fix_suggestion をこの値にすると、applyが group.diff の内容（マスク済み）で埋める
-PREP = "_prepare.json"  # prepareの設定（マスク用ファイルのパス）。synth/auto/ に置く
+REVIEW = "needs-decision"  # canonical value (enums.py); the legacy "要検討" and the prose "needs decision" are accepted
+NODIFF = "no-diff.txt"  # reason of a group for which SYNTH made no diff as needs-decision (placed instead of group.diff)
+RETURN = "return.json"  # SYNTH/SCA-SYNTH return value, one JSON line (UTF-8; same directory as group.diff); apply joins it into synth-out.jsonl
+FILL = "@group.diff"  # with this value as the returned fix_suggestion, apply fills in the content of group.diff (masked)
+PREP = "_prepare.json"  # prepare settings (path of the mask file, report_lang); placed in synth/auto/
 _COMMON_K = ("fix_suggestion", "intent", "design_refs", "behavior_change", "compat_class", "design_conflict",
              "alternatives", "unmerged_notes", "open_points")
 SYNTH_RET_K = ("work_id", "members", "fold_log") + _COMMON_K + ("applied_files", "checks")  # agent-roles.md SYNTH
 SCA_RET_K = ("work_id", "category", "file_line", "severity_prov", "summary", "vulnerable_code", "root_cause",
-             "failure_scenario") + _COMMON_K + ("reach", "pkg_table", "checks")  # 同 SCA-SYNTH
-AUTO_NOTE ="単独項目。BLUEの確定diffを対象に当て、厳密なdiffに作り直した（synth_groups.py。SYNTHには渡していない）"
+             "failure_scenario") + _COMMON_K + ("reach", "pkg_table", "checks")  # ditto, SCA-SYNTH
+AUTO_NOTE = ("single item. BLUE's final diff was applied to the target and rebuilt as a strict diff (synth_groups.py; "
+             "not passed to SYNTH)")
+
+
+def has_review(text):
+    """True when text contains needs-decision in any accepted form (needs-decision / needs decision / 要検討)"""
+    t = str(text or "")
+    return contains_value(t, REVIEW) or contains_value(t.lower(), REVIEW)
 SKIP_DIRS = {".git", "node_modules"}
 
 
 def rmtree(p):
-    """読み取り専用のファイル（Windowsのgitのオブジェクト等）も消す"""
+    """Also remove read-only files (git objects on Windows, etc.)"""
     def onexc(func, path, _exc):
         os.chmod(path, stat.S_IWRITE)
         func(path)
@@ -88,11 +110,11 @@ class NoApply(Exception):
 
 
 def parse_diff(text):
-    """[(old_path|None, new_path|None, [(old_start, [hunk lines])])]。ファイル見出しの無いdiffは空"""
+    """[(old_path|None, new_path|None, [(old_start, [hunk lines])])]. Empty for a diff without file headers"""
     files, cur, hunk = [], None, None
     lines = c5c.strip_fence(text.replace("\r\n", "\n"))
     while lines and not lines[-1].strip():
-        lines.pop()  # 末尾の空行は空の文脈行と区別できないので捨てる
+        lines.pop()  # trailing empty lines cannot be told from empty context lines, so drop them
     i = 0
     while i < len(lines):
         ln = lines[i]
@@ -120,23 +142,52 @@ def parse_diff(text):
     return files
 
 
+def _same(real, line, strip=False):
+    """A target line equals a diff line (the diff line may hold mask tokens that stand for any text)"""
+    if strip:
+        real, line = real.rstrip(), line.rstrip()
+    if real == line:
+        return True
+    p = csl.mask_pattern(line)
+    return bool(p and p.fullmatch(real))
+
+
 def apply_hunks(cur, hunks, path):
-    """行のリスト（改行なし）にhunkを順に当てる。当たらなければ NoApply"""
+    """Apply the hunks in order to a list of lines (without newlines). NoApply if one does not apply"""
     out, pos, offset = list(cur), 0, 0
     for start, body in hunks:
         old = [l[1:] for l in body if l[:1] in (" ", "-")]
-        new = [l[1:] for l in body if l[:1] in (" ", "+")]
         want = max(start - 1 + offset, 0)
         if not old:
             at = min(want, len(out)) if start else 0
         else:
-            hits = [i for i in range(pos, len(out) - len(old) + 1) if out[i:i + len(old)] == old]
+            hits = [i for i in range(pos, len(out) - len(old) + 1)
+                    if all(_same(a, b) for a, b in zip(out[i:i + len(old)], old))]
             if not hits:
                 hits = [i for i in range(pos, len(out) - len(old) + 1)
-                        if [s.rstrip() for s in out[i:i + len(old)]] == [s.rstrip() for s in old]]
+                        if all(_same(a, b, True) for a, b in zip(out[i:i + len(old)], old))]
             if not hits:
-                raise NoApply("%s: hunk @@ -%d に一致する行が無い" % (path, start))
+                raise NoApply("%s: no lines match hunk @@ -%d" % (path, start))
             at = min(hits, key=lambda i: (abs(i - want), i))
+        real = out[at:at + len(old)]
+        vals = set()  # the values the masked context/removed lines stood for
+        for r, o in zip(real, old):
+            p = csl.mask_pattern(o)
+            m = p and (p.fullmatch(r) or csl.mask_pattern(o.rstrip()).fullmatch(r.rstrip()))
+            if m:
+                vals.update(m.groups())
+        new, k = [], 0
+        for l in body:
+            if l[:1] in (" ", "-"):
+                if l[:1] == " ":
+                    new.append(real[k] if csl.mask_pattern(l[1:]) else l[1:])  # masked context: the target's text
+                k += 1
+            elif l[:1] == "+":
+                t = l[1:]
+                if len(vals) == 1:
+                    for tok in csl.MASK_TOKENS:
+                        t = t.replace(tok, next(iter(vals)))
+                new.append(t)
         out[at:at + len(old)] = new
         pos = at + len(new)
         offset += len(new) - len(old)
@@ -144,24 +195,24 @@ def apply_hunks(cur, hunks, path):
 
 
 def read_text(target, rel):
-    """(行のリスト〔改行なし〕, 末尾に改行が無いか)"""
+    """(list of lines [without newlines], whether the final newline is missing)"""
     root = os.path.realpath(target)
     p = os.path.realpath(os.path.join(root, rel))
     if os.path.commonpath([root, p]) != root:
-        raise NoApply("%s: 対象の外" % rel)
+        raise NoApply("%s: outside the target" % rel)
     with open(p, "rb") as f:
         raw = f.read()
     text = raw.decode("utf-8")
     if text.startswith("﻿"):
-        raise NoApply("%s: BOM付き" % rel)
+        raise NoApply("%s: has a BOM" % rel)
     if "\r\n" in text:
         raise NoApply("%s: CRLF" % rel)
-    noeol = bool(text) and not text.endswith("\n")  # 末尾の改行の有無は変えずに保つ
+    noeol = bool(text) and not text.endswith("\n")  # keep the presence/absence of the final newline
     return (text + "\n" if noeol else text).split("\n")[:-1] if text else [], noeol
 
 
 def with_eol(lines, noeol):
-    """行に改行を付ける。noeolなら最後の行だけ付けない"""
+    """Add newlines to the lines; with noeol, not to the last line"""
     out = [s + "\n" for s in lines]
     if noeol and out:
         out[-1] = out[-1][:-1]
@@ -169,22 +220,22 @@ def with_eol(lines, noeol):
 
 
 def strict_diff(target, diff):
-    """(厳密なdiff, 変更したファイル)。当たらなければ NoApply"""
+    """(strict diff, changed files). NoApply if it does not apply"""
     files = parse_diff(diff)
     if not files or not any(h for _, _, h in files):
-        raise NoApply("diffが無い")
+        raise NoApply("no diff")
     chunks, touched = [], []
     for old, new, hunks in files:
         if new is None or (old is not None and old != new):
-            raise NoApply("削除・改名のdiff")
+            raise NoApply("deletion/rename diff")
         if old is None:
             if os.path.exists(os.path.join(target, new)):
-                raise NoApply("%s: 新規作成のdiffだが既に有る" % new)
+                raise NoApply("%s: diff creates the file but it already exists" % new)
             a = []
         else:
             a, noeol = read_text(target, old)
-            if noeol:  # 単独項目でも自動にせずSYNTHへ回す（従来どおり。作業ツリーには改行の無いまま当てる）
-                raise NoApply("%s: 末尾に改行が無い" % old)
+            if noeol:  # even a single item is not automated but sent to SYNTH (as before; the work tree gets it without the newline)
+                raise NoApply("%s: no newline at end of file" % old)
         b = apply_hunks(a, hunks, new)
         if a == b:
             continue
@@ -194,7 +245,7 @@ def strict_diff(target, diff):
         chunks.append(head + "".join(body))
         touched.append(new)
     if not chunks:
-        raise NoApply("変更が無い")
+        raise NoApply("no change")
     return "".join(chunks), touched
 
 
@@ -221,7 +272,8 @@ def item_of(t, log, red, blue):
 
 
 def syntax_ng(target, diff):
-    """自動で作るdiffを対象の複製に当て、JS・JSONが壊れれば理由（SYNTHへ回す）。node・gitが無ければ確かめない"""
+    """Apply an automatically made diff to a copy of the target; if JS/JSON breaks, return the reason (send to SYNTH).
+    Not checked without node and git"""
     node = shutil.which("node")
     if not node or not shutil.which("git"):
         return None
@@ -230,17 +282,18 @@ def syntax_ng(target, diff):
         with open(p, "w", encoding="utf-8", newline="\n") as f:
             f.write(diff)
         status, note, bad = check_one(target, p, os.path.join(td, "t"), node)
-    return None if status == "APPLIED" and not bad else "構文NG（%s）" % note
+    return None if status == "APPLIED" and not bad else "syntax NG (%s)" % note
 
 
 def prepare(work, target, mask_file, force=False):
     outs = [os.path.join(work, p) for p in ("synth-auto.jsonl", "synth-in", os.path.join("synth", "auto"),
                                             "synth-work")]
     if not force and any(os.path.exists(p) for p in outs):
-        print("NG: 出力が既に有る（--forceで上書き）: " + ", ".join(p for p in outs if os.path.exists(p)))
+        print("NG: output already exists (overwrite with --force): " + ", ".join(p for p in outs if os.path.exists(p)))
         return 2
     members, log, red, blue = load_inputs(work)
-    mask = mp.Masker(target, mask_file)
+    lang = mp.work_lang(work)
+    mask = mp.Masker(target, mask_file, lang)
     for p in outs[1:]:
         rmtree(p)
     os.makedirs(outs[1], exist_ok=True)
@@ -249,16 +302,16 @@ def prepare(work, target, mask_file, force=False):
         items = [item_of(t, log, red, blue) for t in ids]
         reason = None
         if len(ids) > 1:
-            reason = "群"
-        elif REVIEW in json.dumps(items, ensure_ascii=False):
-            reason = "要検討"
+            reason = "group"
+        elif has_review(json.dumps(items, ensure_ascii=False)):
+            reason = REVIEW
         else:
             try:
                 diff, touched = strict_diff(target, items[0]["fix_final"] or "")
             except NoApply as e:
-                reason = "当たらない（%s）" % e
+                reason = "does not apply (%s)" % e
             except (OSError, UnicodeDecodeError) as e:
-                reason = "当たらない（%s）" % type(e).__name__
+                reason = "does not apply (%s)" % type(e).__name__
             else:
                 reason = syntax_ng(target, diff)
         if reason is None:
@@ -270,7 +323,7 @@ def prepare(work, target, mask_file, force=False):
             row = {"work_id": wid, "members": ids, "fix_suggestion": diff, "fold_log": AUTO_NOTE}
             row.update({k: it.get(k) for k in mp.DESIGN_K})
             row.update({"unmerged_notes": [], "open_points": [], "applied_files": touched,
-                        "checks": "厳密なdiffを生成（適用の確認は synth_groups.py apply）"})
+                        "checks": "strict diff generated (application is checked by synth_groups.py apply)"})
             auto.append(mask(row))
             continue
         why[wid] = reason
@@ -280,8 +333,8 @@ def prepare(work, target, mask_file, force=False):
         tree = os.path.join(outs[3], wid)
         try:
             pre = make_tree(target, tree, next(it["fix_final"] for it in items if it["tmp_id"] == base))
-        except OSError as e:  # gitが無い等
-            print("NG: %s の作業ツリーを作れない: %s" % (wid, e))
+        except OSError as e:  # no git, etc.
+            print("NG: cannot create the work tree of %s: %s" % (wid, e))
             rmtree(tree)
             tree_fail += 1
             pre = False
@@ -297,11 +350,11 @@ def prepare(work, target, mask_file, force=False):
     with open(outs[0], "w", encoding="utf-8", newline="\n") as f:
         f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in auto))
     os.makedirs(outs[2], exist_ok=True)
-    with open(os.path.join(outs[2], PREP), "w", encoding="utf-8", newline="\n") as f:  # applyが埋めるdiffのマスク用
-        json.dump({"mask_file": os.path.abspath(mask_file)}, f, ensure_ascii=False)
+    with open(os.path.join(outs[2], PREP), "w", encoding="utf-8", newline="\n") as f:  # for masking diffs filled in by apply
+        json.dump({"mask_file": os.path.abspath(mask_file), "lang": lang}, f, ensure_ascii=False)
     kinds = {}
     for _, _, r, _ in packets:
-        k = r.split("（")[0]
+        k = r.split(" (")[0]
         kinds[k] = kinds.get(k, 0) + 1
     print("prepare: %d item(s): auto %d (synth/auto/, synth-auto.jsonl) / SYNTH %d (synth-in/: %s)"
           % (len(members), len(auto), len(packets), ", ".join("%s %d" % kv for kv in kinds.items()) or "-"))
@@ -317,8 +370,8 @@ def copy_target(target, dst):
 
 
 def check_one(target, diff, dst, node):
-    """対象の新しい複製dstにdiffを`git apply --check`してから当て、変更したJS・JSONを確かめる。
-    (状態 APPLIED|CHECK_FAIL, 注記, 問題の数)"""
+    """Run `git apply --check` and then apply the diff to a fresh copy dst of the target, and check the changed JS/JSON.
+    (status APPLIED|CHECK_FAIL, note, number of problems)"""
     copy_target(target, dst)
     diff = os.path.abspath(diff)
     git = ["git", "-c", "core.autocrlf=false", "apply"]
@@ -335,7 +388,7 @@ def check_one(target, diff, dst, node):
         fp = os.path.join(dst, p)
         if p.endswith((".js", ".mjs", ".cjs")):
             if not node:
-                notes.append(p + ":node無し")
+                notes.append(p + ":no node")
                 continue
             c = subprocess.run([node, "--check", fp], capture_output=True, text=True, encoding="utf-8",
                                errors="replace")
@@ -361,8 +414,8 @@ def git(tree, *args):
 
 
 def make_tree(target, tree, base_diff):
-    """SYNTHの作業ツリー: 対象の複製を基準コミットし、代表の確定diffが当たれば未コミットで当てておく。
-    当てたら True"""
+    """SYNTH's work tree: commit a copy of the target as the base, and apply the representative's final diff uncommitted
+    if it applies. True if applied"""
     copy_target(target, tree)
     for a in (("init", "-q"), ("add", "-A"), ("commit", "-q", "--allow-empty", "-m", "base")):
         r = git(tree, *a)
@@ -392,20 +445,20 @@ def make_tree(target, tree, base_diff):
 
 
 def finish(work, target, wid, out_dir):
-    """作業ツリーの変更を厳密な`group.diff`にして out_dir に書き、対象の新しい複製で確かめる"""
+    """Write the work tree changes as a strict `group.diff` to out_dir and check it on a fresh copy of the target"""
     tree = os.path.join(work, "synth-work", wid)
     if not os.path.isdir(os.path.join(tree, ".git")):
-        print("NG: 作業ツリーが無い（prepareで作る）: " + tree)
+        print("NG: no work tree (created by prepare): " + tree)
         return 2
     git(tree, "add", "-A")
     r = git(tree, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/",
             "--dst-prefix=b/", "HEAD")
     if r.returncode or not r.stdout.strip():
-        print("NG: %s 変更が無い（diffを作らない要検討なら、理由を %s に書く）" % (wid, NODIFF))
+        print("NG: %s no change (if this is needs-decision without a diff, write the reason to %s)" % (wid, NODIFF))
         return 1
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "group.diff")
-    with open(path, "wb") as f:  # gitの出力のまま（CRLFのファイルの行末も保つ）
+    with open(path, "wb") as f:  # git's output as is (keeps the line endings of CRLF files too)
         f.write(r.stdout)
     with tempfile.TemporaryDirectory() as td:
         status, note, bad = check_one(target, path, os.path.join(td, "t"), shutil.which("node"))
@@ -414,33 +467,42 @@ def finish(work, target, wid, out_dir):
 
 
 def read_return(wid, paths):
-    """SYNTH・SCA-SYNTHが書いた`return.json`（戻り値のJSON1行。UTF-8）を読み、(行, 問題)を返す"""
+    """Read `return.json` written by SYNTH/SCA-SYNTH (the return value, one JSON line, UTF-8); return (row, problem)"""
     if len(paths) != 1:
-        return None, ("%s が無い" % RETURN) if not paths else ("%s が複数: %s" % (RETURN, ", ".join(paths)))
+        return None, ("%s is missing" % RETURN) if not paths else ("multiple %s: %s" % (RETURN, ", ".join(paths)))
     try:
         with open(paths[0], "rb") as f:
             obj = json.loads(f.read().decode("utf-8-sig"))
     except UnicodeDecodeError:
-        return None, "%s がUTF-8でない（Writeで書き直す）" % RETURN
+        return None, "%s is not UTF-8 (rewrite it with Write)" % RETURN
     except ValueError as e:
-        return None, "%s がJSONでない（%s）" % (RETURN, e)
+        return None, "%s is not JSON (%s)" % (RETURN, e)
     if not isinstance(obj, dict) or obj.get("work_id") != wid:
-        return None, "%s がJSONオブジェクトでない、またはwork_idが%sでない" % (RETURN, wid)
+        return None, "%s is not a JSON object, or its work_id is not %s" % (RETURN, wid)
     miss = [k for k in (SCA_RET_K if "pkg_table" in obj else SYNTH_RET_K) if k not in obj]
-    return obj, ("%s のキーが無い: %s" % (RETURN, ",".join(miss))) if miss else None
+    return obj, ("%s is missing keys: %s" % (RETURN, ",".join(miss))) if miss else None
 
 
-def fill_diff(work, target, row, paths, masker):
-    """戻り値の`fix_suggestion`が`@group.diff`なら、group.diffの内容（秘密値は<マスク>。`fix_note`があれば前に置く）
-    で置き換える。(行, 問題)"""
-    if len(paths) != 1:
-        return None, "fix_suggestion が %s だが group.diff が無い、または複数" % FILL
+def load_masker(work, target, masker):
+    """Fill the list masker with the Masker of prepare's settings (once). Problem text, or None"""
     if not masker:
         try:
             with open(os.path.join(work, "synth", "auto", PREP), encoding="utf-8") as f:
-                masker.append(mp.Masker(target, json.load(f)["mask_file"]))
+                prep = json.load(f)
+            masker.append(mp.Masker(target, prep["mask_file"], prep.get("lang") or mp.work_lang(work)))
         except (OSError, ValueError, KeyError) as e:
-            return None, "fix_suggestion を埋めるマスクの設定が読めない（prepareの %s）: %s" % (PREP, e)
+            return "cannot read the mask settings (prepare's %s): %s" % (PREP, e)
+    return None
+
+
+def fill_diff(work, target, row, paths, masker):
+    """If the returned `fix_suggestion` is `@group.diff`, replace it with the content of group.diff (secret values become
+    <masked>; `fix_note`, if any, goes in front). (row, problem)"""
+    if len(paths) != 1:
+        return None, "fix_suggestion is %s but group.diff is missing or there are several" % FILL
+    why = load_masker(work, target, masker)
+    if why:
+        return None, why
     with open(paths[0], encoding="utf-8", newline="") as f:
         diff = f.read()
     row = dict(row)
@@ -453,7 +515,7 @@ def apply(work, target, force=False):
     out = os.path.join(work, "synth-apply")
     if os.path.exists(out):
         if not force:
-            print("NG: 出力が既に有る（--forceで上書き）: " + out)
+            print("NG: output already exists (overwrite with --force): " + out)
             return 2
         rmtree(out)
     os.makedirs(out)
@@ -469,9 +531,14 @@ def apply(work, target, force=False):
     for wid in members:
         row, why = autos.get(wid), None
         if row is None:
+            msk = not load_masker(work, target, masker)  # prepare's mask settings (absent: nothing to mask with)
+            for p in rets.get(wid, []) if msk else ():  # SYNTH output is masked on ingest (only diffs and trees stay)
+                csl.mask_file(p, masker[0].vals)
             row, why = read_return(wid, rets.get(wid, []))
             if not why and row.get("fix_suggestion") == FILL:
                 row, why = fill_diff(work, target, row, found.get(wid, []), masker)
+            if not why and msk:
+                row = masker[0](row)
         if why:
             log.append("%s\tRETURN_NG\t%s" % (wid, why))
             bad += 1
@@ -485,16 +552,16 @@ def apply(work, target, force=False):
         if not ps and len(nd) == 1:
             with open(nd[0], encoding="utf-8") as f:
                 why = " ".join(f.read().split())
-            if REVIEW in why:  # SYNTHが要検討としてdiffを作らなかった群。欠けではない
+            if has_review(why):  # a group for which SYNTH made no diff as needs-decision; not missing
                 log.append("%s\tNODIFF\t%s" % (wid, why[:120]))
                 continue
         if len(ps) != 1 or nd:
             if nd and ps:
-                why = "group.diff と %s が両方ある" % NODIFF
+                why = "both group.diff and %s exist" % NODIFF
             elif nd:
-                why = "%s に「%s」が無い、または複数" % (NODIFF, REVIEW)
+                why = "%s has no \"%s\" (or 要検討), or there are several" % (NODIFF, REVIEW)
             else:
-                why = "group.diff が無い" if not ps else "group.diff が複数: " + ", ".join(ps)
+                why = "group.diff is missing" if not ps else "multiple group.diff: " + ", ".join(ps)
             log.append("%s\tMISSING\t%s" % (wid, why))
             bad += 1
             continue
@@ -516,6 +583,17 @@ def apply(work, target, force=False):
 
 
 def self_test():
+    # masked diffs (the handoff files are masked on ingest) apply to the target's lines
+    cur = ["a", "  secret: 'kb cat',", "b"]
+    got = apply_hunks(cur, [(1, [" a", "-  secret: '<masked>',", "+  secret: process.env.S || '<masked>',", " b"])], "x")
+    assert got == ["a", "  secret: process.env.S || 'kb cat',", "b"], got
+    got = apply_hunks(cur, [(2, ["   secret: '<マスク>',", "+c"])], "x")
+    assert got == ["a", "  secret: 'kb cat',", "c", "b"], got  # a masked context line keeps the target's text
+    try:
+        apply_hunks(cur, [(2, ["-  secret: '<masked>';"])], "x")
+        raise AssertionError("the rest of a masked line is still compared")
+    except NoApply:
+        pass
     with tempfile.TemporaryDirectory() as d:
         tgt, work = os.path.join(d, "app"), os.path.join(d, "work")
         os.makedirs(os.path.join(tgt, "routes"))
@@ -527,12 +605,12 @@ def self_test():
         mf = os.path.join(d, "mask.txt")
         with open(mf, "w", encoding="utf-8") as f:
             f.write("Sup3rS3cretValue\n")
-        # 末尾の文脈行が無いdiff（gitは当てない）。見出しの行番号もずれている
+        # a diff without trailing context lines (git would not apply it); the header line numbers are off too
         loose = "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -9,3 +9,4 @@\n l10\n-l11\n+L11\n+L11b\n"
         far = "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -20,2 +20,2 @@\n-nothing\n+x\n"
         rows = [("R0101", loose, "CONFIRMED"), ("R0102", "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -20,1 +20,1 @@\n-l20\n+L20\n", "CONFIRMED"),
                 ("R0103", "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -21,1 +21,1 @@\n-l21\n+L21\n", "PLAUSIBLE"),
-                ("R0104", far, "CONFIRMED"), ("R0105", loose.replace("L11b", "要検討の暫定"), "CONFIRMED"),
+                ("R0104", far, "CONFIRMED"), ("R0105", loose.replace("L11b", "needs decision: provisional"), "CONFIRMED"),
                 ("R0106", "--- /dev/null\n+++ b/.gitignore\n@@ -0,0 +1,1 @@\n+node_modules/\n", "CONFIRMED"),
                 ("R0107", "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -25,1 +25,1 @@\n-l25\n+function x( {\n", "CONFIRMED")]
         with open(os.path.join(work, "findings-log.jsonl"), "w", encoding="utf-8") as f:
@@ -549,7 +627,7 @@ def self_test():
                 f.write(json.dumps({"n": "R01-" + t[-2:], "verdict": v, "evidence": "e"}, ensure_ascii=False) + "\n")
         mem = {"F1": ["R0102", "R0103"], "F2": ["R0101"], "F3": ["R0104"], "F4": ["R0105"], "F5": ["R0106"],
                "F6": ["R0107"]}
-        chk = bool(shutil.which("node") and shutil.which("git"))  # F6は構文の壊れたdiff（確かめられればSYNTHへ）
+        chk = bool(shutil.which("node") and shutil.which("git"))  # F6 is a diff with broken syntax (sent to SYNTH when it can be checked)
         with open(os.path.join(work, "members.json"), "w", encoding="utf-8") as f:
             json.dump(mem, f)
         buf = io.StringIO()
@@ -562,29 +640,29 @@ def self_test():
         out = buf.getvalue()
         assert rc == 0 and rc2 == 2, out
         assert ("auto 2" if chk else "auto 3") in out and ("SYNTH 4" if chk else "SYNTH 3") in out, out
-        assert "群 1" in out and "要検討 1" in out and (not chk or "構文NG 1" in out), out
+        assert "group 1" in out and "needs-decision 1" in out and (not chk or "syntax NG 1" in out), out
         g = open(os.path.join(work, "synth", "auto", "F2", "group.diff"), encoding="utf-8").read()
         assert g.startswith("diff --git a/routes/a.js b/routes/a.js\n--- a/routes/a.js\n+++ b/routes/a.js\n@@ -8,7 +8,8 @@"), g
         assert "+L11b\n l12\n" in g, g
         assert os.path.exists(os.path.join(work, "synth", "auto", "F5", "group.diff"))
         autos = mp.load_jsonl(os.path.join(work, "synth-auto.jsonl"))
         assert [r["work_id"] for r in autos] == ["F2", "F5"] + ([] if chk else ["F6"]) and autos[0]["intent"] == "i", autos
-        assert set(autos[0]) == set(SYNTH_RET_K), set(autos[0]) ^ set(SYNTH_RET_K)  # SYNTHの戻り値と同じキー
+        assert set(autos[0]) == set(SYNTH_RET_K), set(autos[0]) ^ set(SYNTH_RET_K)  # same keys as SYNTH's return value
         pk = json.load(open(os.path.join(work, "synth-in", "F1.json"), encoding="utf-8"))
         assert pk["base"] == "R0102" and len(pk["items"]) == 2, pk
-        assert "Sup3rS3cretValue" not in json.dumps(pk, ensure_ascii=False) and "<マスク>" in json.dumps(pk, ensure_ascii=False)
+        assert "Sup3rS3cretValue" not in json.dumps(pk, ensure_ascii=False) and "<masked>" in json.dumps(pk, ensure_ascii=False)
         assert sorted(os.listdir(os.path.join(work, "synth-in"))) == ["F1.json", "F3.json", "F4.json"] + (["F6.json"] if chk else [])
         assert pk["tree"].endswith("/synth-work/F1") and pk["finish"].endswith(" --wid F1"), pk
         assert pk["return"].endswith("/synth/F1/return.json"), pk
         if shutil.which("git"):
-            # 作業ツリー: 基準コミット済み。代表（R0102）のdiffが未コミットで当ててある。当たらない群はnull
+            # work tree: base committed; the representative's (R0102) diff is applied uncommitted; null for groups where it does not apply
             t1 = os.path.join(work, "synth-work", "F1")
             assert pk["pre_applied"] == "R0102" and os.path.isdir(os.path.join(t1, ".git")), pk
             a1 = os.path.join(t1, "routes", "a.js")
             assert "L20\n" in open(a1, encoding="utf-8").read()
             pk3 = json.load(open(os.path.join(work, "synth-in", "F3.json"), encoding="utf-8"))
             assert pk3["pre_applied"] is None, pk3
-            # finish: SYNTHが残りのメンバー（R0103）を足した後、厳密なdiffを書いて確かめる
+            # finish: after SYNTH adds the remaining member (R0103), write and check the strict diff
             with open(a1, encoding="utf-8") as f:
                 s1 = f.read().replace("l21\n", "L21\n")
             with open(a1, "w", encoding="utf-8", newline="\n") as f:
@@ -601,9 +679,9 @@ def self_test():
             gd = open(os.path.join(fo, "group.diff"), encoding="utf-8").read()
             assert rc_f == 0 and "finish: F1 APPLIED routes/a.js:" in out, out
             assert gd.startswith("diff --git a/routes/a.js b/routes/a.js") and "+L20\n" in gd and "+L21\n" in gd, gd
-            assert rc_n == 1 and "F3 変更が無い" in out and rc_m == 2, out
-            assert not os.path.exists(os.path.join(d, "fin", "F3")), "変更が無ければ書かない"
-            # --force: gitの読み取り専用のオブジェクトがあっても作り直せる
+            assert rc_n == 1 and "F3 no change" in out and rc_m == 2, out
+            assert not os.path.exists(os.path.join(d, "fin", "F3")), "nothing is written when there is no change"
+            # --force: can rebuild even with git's read-only objects
             sys.stdout = io.StringIO()
             try:
                 rc_r = prepare(work, tgt, mf, force=True)
@@ -611,7 +689,7 @@ def self_test():
             finally:
                 sys.stdout = old
             assert rc_r == 0 and "WARN" not in out and "L21\n" not in open(a1, encoding="utf-8").read(), out
-            # SYNTHの戻り値の代わりに、F1・F3・F4の group.diff を置く（F4は壊れたdiff）
+            # in place of SYNTH's return, put group.diff for F1, F3 and F4 (F4 is a broken diff)
             for wid, dfx in (("F1", "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -19,3 +19,3 @@\n l19\n-l20\n+L20\n l21\n"),
                              ("F3", None), ("F4", "--- a/routes/a.js\n+++ b/routes/a.js\n@@ -1,1 +1,1 @@\n-nope\n+x\n")):
                 p = os.path.join(work, "synth", "K1", wid)
@@ -619,21 +697,21 @@ def self_test():
                 if dfx:
                     with open(os.path.join(p, "group.diff"), "w", encoding="utf-8", newline="\n") as f:
                         f.write(dfx)
-            if chk:  # SYNTHが直したF6
+            if chk:  # F6 as fixed by SYNTH
                 p = os.path.join(work, "synth", "K1", "F6")
                 os.makedirs(p)
                 with open(os.path.join(p, "group.diff"), "w", encoding="utf-8", newline="\n") as f:
                     f.write("--- a/routes/a.js\n+++ b/routes/a.js\n@@ -24,3 +24,3 @@\n l24\n-l25\n+L25\n l26\n")
 
-            def ret(wid, enc="utf-8", **kw):  # SYNTHの戻り値（return.json）
+            def ret(wid, enc="utf-8", **kw):  # SYNTH's return value (return.json)
                 row = {k: [] for k in SYNTH_RET_K}
-                row.update(work_id=wid, fold_log="取り込み 説明")
+                row.update(work_id=wid, fold_log="folded in: 説明")  # non-ASCII, so cp932 differs from UTF-8
                 row.update(kw)
                 with open(os.path.join(work, "synth", "K1", wid, RETURN), "wb") as f:
                     f.write(json.dumps(row, ensure_ascii=False).encode(enc))
 
             ret("F1")
-            ret("F3", enc="cp932")  # Windowsの標準出力経由で書かれた形
+            ret("F3", enc="cp932")  # as written via Windows standard output
             ret("F4", work_id="F9")
             if chk:
                 ret("F6")
@@ -650,8 +728,8 @@ def self_test():
             assert "F3\tMISSING" in lg and "F4\tCHECK_FAIL" in lg, lg
             assert not os.path.exists(os.path.join(work, "synth-apply", "F2", ".git"))
             assert "L11b" in open(os.path.join(work, "synth-apply", "F2", "routes", "a.js"), encoding="utf-8").read()
-            # return.json: UTF-8でない・work_idが違うものはRETURN_NG。正しいものと自動の行をmembersの順に連結
-            assert "F3\tRETURN_NG\treturn.json がUTF-8でない" in lg and "F4\tRETURN_NG\t" in lg, lg
+            # return.json: non-UTF-8 or a wrong work_id is RETURN_NG; correct ones and the automatic rows are joined in members order
+            assert "F3\tRETURN_NG\treturn.json is not UTF-8" in lg and "F4\tRETURN_NG\t" in lg, lg
             so = os.path.join(work, "synth-out.jsonl")
             assert [r["work_id"] for r in mp.load_jsonl(so)] == ["F1", "F2", "F5", "F6"], open(so, encoding="utf-8").read()
             ret("F3")
@@ -659,7 +737,8 @@ def self_test():
             os.makedirs(os.path.join(work, "synth", "K2", "F4"))
             with open(os.path.join(work, "synth", "K2", "F4", RETURN), "w", encoding="utf-8") as f:
                 f.write('{"work_id": "F4"}\n')
-            # no-diff.txt: 要検討の理由があれば欠けではない。理由に要検討が無い、group.diffと両方、は欠け
+            # no-diff.txt: not missing when it gives a needs-decision reason; missing when the reason lacks needs-decision or
+            # group.diff also exists
             ndp = os.path.join(work, "synth", "K1", "F3", NODIFF)
             f4 = os.path.join(work, "synth", "K1", "F4", "group.diff")
             os.remove(f4)
@@ -674,37 +753,44 @@ def self_test():
                 return r, o, open(os.path.join(work, "synth-apply", "apply-log.txt"), encoding="utf-8").read()
 
             with open(ndp, "w", encoding="utf-8") as f:
-                f.write("方式の判断が要る\n")
+                f.write("an approach decision is required\n")
             with open(os.path.join(work, "synth", "K1", "F4", NODIFF), "w", encoding="utf-8") as f:
-                f.write("要検討（運用判断）\n")
+                f.write("要検討（運用判断）\n")  # legacy Japanese value is still accepted
             rc, out, lg = run_apply()
             assert rc == 1 and "F3\tMISSING" in lg and "F4\tNODIFF\t要検討（運用判断）" in lg, (out, lg)
-            assert "F4\tRETURN_NG\treturn.json のキーが無い: members,fold_log" in lg, lg  # 要検討の群も戻り値は要る
+            assert "F4\tRETURN_NG\treturn.json is missing keys: members,fold_log" in lg, lg  # needs-decision groups need a return too
             ret("F4")
             os.remove(os.path.join(work, "synth", "K2", "F4", RETURN))
             with open(ndp, "w", encoding="utf-8") as f:
-                f.write("要検討（理由: 方式の判断が要る）\n")
+                f.write("Needs decision (reason: an approach decision is required)\n")
             rc, out, lg = run_apply()
             assert rc == 0 and "F3\tNODIFF" in lg and "without diff 2; problems 0" in out, (out, lg)
             assert "6 return(s) -> synth-out.jsonl" in out and len(mp.load_jsonl(so)) == 6, out
             with open(os.path.join(os.path.dirname(ndp), "group.diff"), "w", encoding="utf-8", newline="\n") as f:
                 f.write("--- a/routes/a.js\n+++ b/routes/a.js\n@@ -19,3 +19,3 @@\n l19\n-l20\n+L20\n l21\n")
             rc, out, lg = run_apply()
-            assert rc == 1 and "F3\tMISSING\tgroup.diff と no-diff.txt が両方ある" in lg, (out, lg)
-            # fix_suggestion が @group.diff: applyが group.diff の内容（マスク済み。fix_noteを前に）で埋める
+            assert rc == 1 and "F3\tMISSING\tboth group.diff and no-diff.txt exist" in lg, (out, lg)
+            # fix_suggestion is @group.diff: apply fills in the content of group.diff (masked; fix_note in front)
             os.remove(os.path.join(os.path.dirname(ndp), "group.diff"))
             with open(os.path.join(work, "synth", "K1", "F1", "group.diff"), "a", encoding="utf-8", newline="\n") as f:
                 f.write("+// Sup3rS3cretValue\n")
-            ret("F1", fix_suggestion=FILL, fix_note="要検討（暫定のdiff）。")
+            ret("F1", fix_suggestion=FILL, fix_note="Needs decision (provisional diff).")
             rc, out, lg = run_apply()
             r1 = [r for r in mp.load_jsonl(so) if r["work_id"] == "F1"][0]
-            assert r1["fix_suggestion"].startswith("要検討（暫定のdiff）。\n--- a/routes/a.js\n") and "fix_note" not in r1, r1
-            assert "<マスク>" in r1["fix_suggestion"] and "Sup3rS3cretValue" not in r1["fix_suggestion"], r1
+            assert r1["fix_suggestion"].startswith("Needs decision (provisional diff).\n--- a/routes/a.js\n") and "fix_note" not in r1, r1
+            assert "<masked>" in r1["fix_suggestion"] and "Sup3rS3cretValue" not in r1["fix_suggestion"], r1
+            # a return row written out in full is masked too, in synth-out.jsonl and in return.json
+            ret("F1", open_points=["key Sup3rS3cretValue"])
+            rc, out, lg = run_apply()
+            r1 = [r for r in mp.load_jsonl(so) if r["work_id"] == "F1"][0]
+            with open(os.path.join(work, "synth", "K1", "F1", RETURN), encoding="utf-8") as f:
+                rj = f.read()
+            assert r1["open_points"] == ["key <masked>"] and "Sup3rS3cretValue" not in rj and "<masked>" in rj, (r1, rj)
             ret("F1", fix_suggestion=FILL)
             os.rename(os.path.join(work, "synth", "K1", "F1", "group.diff"), os.path.join(d, "g1.diff"))
             rc, out, lg = run_apply()
-            assert rc == 1 and "F1\tRETURN_NG\tfix_suggestion が @group.diff だが group.diff が無い" in lg, lg
-    with tempfile.TemporaryDirectory() as d:  # 末尾に改行が無いファイル
+            assert rc == 1 and "F1\tRETURN_NG\tfix_suggestion is @group.diff but group.diff is missing" in lg, lg
+    with tempfile.TemporaryDirectory() as d:  # a file without a final newline
         tgt = os.path.join(d, "app")
         os.makedirs(tgt)
         with open(os.path.join(tgt, "b.js"), "w", encoding="utf-8", newline="\n") as f:
@@ -712,12 +798,12 @@ def self_test():
         dfx = "--- a/b.js\n+++ b/b.js\n@@ -2,2 +2,2 @@\n b2\n-b3\n+B3\n"
         try:
             strict_diff(tgt, dfx)
-            raise AssertionError("単独項目の自動化の条件は従来どおり（末尾に改行が無いファイルはSYNTHへ）")
+            raise AssertionError("single-item automation conditions unchanged (a file without a final newline goes to SYNTH)")
         except NoApply as e:
-            assert str(e) == "b.js: 末尾に改行が無い", e
+            assert str(e) == "b.js: no newline at end of file", e
         if shutil.which("git"):
             tree = os.path.join(d, "tree")
-            assert make_tree(tgt, tree, dfx + "@@ -1,1 +1,2 @@\n b1\n+b1x\n") is False  # 当たらない順のhunk
+            assert make_tree(tgt, tree, dfx + "@@ -1,1 +1,2 @@\n b1\n+b1x\n") is False  # hunks in an order that does not apply
             rmtree(tree)
             assert make_tree(tgt, tree, dfx) is True
             assert open(os.path.join(tree, "b.js"), encoding="utf-8", newline="").read() == "b1\nb2\nB3"
@@ -737,8 +823,8 @@ def main(argv=None):
     ap.add_argument("--work", required=True)
     ap.add_argument("--target", required=True)
     ap.add_argument("--mask-file")
-    ap.add_argument("--wid", help="finish: 群のwork_id")
-    ap.add_argument("--out", help="finish: group.diffの出力先（既定: WORK/synth/<work_id>）")
+    ap.add_argument("--wid", help="finish: work_id of the group")
+    ap.add_argument("--out", help="finish: output directory of group.diff (default: WORK/synth/<work_id>)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     if a.step == "prepare":

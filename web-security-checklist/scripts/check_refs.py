@@ -1,61 +1,73 @@
 #!/usr/bin/env python3
-"""報告書の指摘本文の「ファイル:行」参照を、対象リポジトリの実ファイルと照合する
-（標準ライブラリのみ）。指摘本文の行番号がずれる・別の関数の位置を指す事例（docs/HISTORY.md
-47節。run6 NodeGoat）への対応。locate_snippet.py は「該当コード」の断片だけを照合するので、
-本文（表のセル・解説の文）の参照はこのスクリプトで照合する（references/pipeline/finding-final.md
-5d補足（本文の参照の照合））。
+"""Check the "file:line" references in the finding text of a report against the actual files of the
+target repository (standard library only). Addresses cases where line numbers in the finding text drift
+or point at a different function (docs/HISTORY.md section 47, run6 NodeGoat). locate_snippet.py only
+checks the "該当コード" (affected code) fragments, so references in the text (table cells, explanation
+sentences) are checked by this script (references/pipeline/finding-final.md 5d supplement, checking the
+references in the text).
 
-使い方:
-  check_refs.py --report <報告書.md> --repo <対象ディレクトリ> [--extra-root <修正後のツリー>]
+Usage:
+  check_refs.py --report <REPORT.md> --repo <TARGET_DIR> [--extra-root <TREE_AFTER_FIX>]
                 [--section 5] [--window 3] [--search 30] [--verbose]
   check_refs.py --self-test
-対象: 報告書の「## <section>.」の節（既定は5節。モード2で保存する報告書も同じ構成）の、
-  「### <section>.N」の指摘ごとの本文。コードフェンスの中（該当コード・推奨される修正の
-  diffの+/-行）と見出しの行は読まない。--repo はモード3では監査した対象、モード2では差分を
-  適用した後のツリー。
-参照の書式: `path:行`・`path:開始-終了`・`path:行,行`（区切りは , 、 ・。範囲は - – 〜 ~。
-  「:」は全角の「：」も認める）、`path#L行-L行`。path は / を含むか拡張子を持つ語（拡張子の
-  無い名前は、リポジトリに同名のファイルがあるときだけ）。URL（://）・IPアドレスとポート・
-  `localhost:3000` は参照にしない。続きの番号の後ろに助数詞（行・節・章・組・番・箇所等）が
-  続くもの（「、6節を参照」）は行番号にしない。短いパス（`session.js:208`）は、リポジトリの
-  パスの末尾との一致で解決する（複数あれば全候補で調べる）。node_modules・.git 等は自分の
-  ファイルとして数えない。
-読むファイル: realpath が --repo（--extra-root）の中にある通常ファイル（S_ISREG）だけを、
-  MAX_BYTES まで読む（O_NONBLOCK で開き、開いた後にも通常ファイルかを確かめる）。FIFO・
-  デバイス・リポジトリの外へのシンボリックリンクは読まず「未解決」の WARN にする。「..」を
-  含む参照は解決しない。
-検査:
-  (a) ファイルの実在。解決できない参照は、参照のディレクトリ部分がリポジトリに実在する
-      （app/routes/x.js の app/routes/ がある）ときだけ NG。依存の置き場所（直下の node_modules・
-      vendor 等）にあるもの、node_modules/… と書いたもの、Node.js 等の製品名は対象外。どれでも
-      ないもの（依存を導入していない対象での依存の内部・成果物のファイル名・短い名前の誤り）は
-      「未解決」の WARN にし、パスごとに1行で示す。
-  (b) 行がファイルの行数の範囲内（1以上・行数以下・開始<=終了）。外れは NG。
-  修正案の部分（推奨される修正・修正内容の解説・修正後に残るリスクと別経路・修正案の監査
-  レビュー・元の処理の意図と、修正による挙動の変化・設計方針に従えない場合の代替案の小見出しの
-  下）の参照は、--extra-root を渡せば --repo とそのどちらかで (a)〜(c) が成り立てばよい（修正で
-  新設するファイル・修正後の行番号を述べるため）。渡さなければ --repo だけで調べる。
-  (c) 同じ単位（表のセル、または文。文は「。」で区切る）の、同じ節（読点「、」「；」で区切る）
-      にある識別子のうち、参照先のファイルに現れるものを、文字位置が最も近い参照に割り当てる。
-      識別子は、バッククォートで囲んだコード片の語（ルートのパス `/login`、英数字と空白だけの
-      語句・コマンド `npm start` は除く）と、本文中のキャメルケース・スネークケース・呼び出し
-      `f(`・ドット連結の語、ハイフン連結の語（パッケージ名とみなし、依存の宣言ファイル
-      package.json 等の参照にだけ使う）。4文字未満の語・一般的な語（STOP）・参照先のファイルに
-      無い語、直後に否定の語（ず・ない・無い・なし・欠如・未適用等。同じ節の12字以内と、節が
-      「が」「は」等で終わるときは次の節）が続く語は使わない（無いことを述べる語で誤検出しない
-      ため）。区切りだけで並んだ参照（「（a.js:43, b.js:12）」）は1組とし、どれかの近傍にあれば
-      よい。文書（.md・.txt 等）の参照は (c) を調べない。割り当てた識別子が1つもその参照の
-      行の前後 --window 行以内に無く、範囲の上 --search 行以内にその識別子の定義（関数・変数・
-      メソッド・クラス）も無ければ WARN（行番号のずれの疑い）とし、最寄りの出現行（--search
-      行以内。無ければファイル内の最寄り）を示す。
-  前後 --window 行以内には現れるが参照の範囲そのものには無いものは「近接」として件数だけ示す
-  （--verbose で一覧。複数行にまたがる文の参照で普通に起こるので WARN にしない）。
-限界: 識別子を含まない参照（「ファイル」行の参照の列だけ等）は (c) を調べない。識別子が前後
-  --window 行以内にあれば 1〜3 行のずれは検出しない。識別子が使う行と別の行（定義・設定）に
-  ある正しい参照は WARN になりうる（WARN は目で確かめる）。文の意味（その行が述べた挙動を
-  するか）は調べない。
-終了コード 0=OK（WARNのみでも0） / 1=NG（(a)(b)） / 2=入力エラー（報告書・repoを読めない、
-  節が無い）。最終行は RESULT: OK / RESULT: NG (N件) / RESULT: ERROR。Python 3.9以上で動く。"""
+Scope: the text of each "### <section>.N" finding in the report's "## <section>." section (default
+  section 5; reports saved in mode 2 have the same structure). Inside code fences (affected code, the
+  +/- lines of the recommended fix's diff) and heading lines are not read. --repo is the audited target
+  in mode 3, and the tree after applying the diff in mode 2.
+Reference forms: `path:line`, `path:start-end`, `path:line,line` (separators , 、 ・; ranges - – 〜 ~;
+  the full-width "：" is accepted for ":"), `path#Lline-Lline`. path is a word containing / or having
+  an extension (a name without an extension only when the repository has a file of that name). URLs
+  (://), IP addresses with ports and `localhost:3000` are not references. A following number followed
+  by a Japanese counter word (行・節・章・組・番・箇所 etc., as in "、6節を参照") is not a line number.
+  Short paths (`session.js:208`) are resolved by matching the end of repository paths (all candidates
+  are checked if there are several). node_modules, .git etc. are not counted as the repository's own files.
+Files read: only regular files (S_ISREG) whose realpath is inside --repo (--extra-root), up to MAX_BYTES
+  (opened with O_NONBLOCK and checked again for a regular file after opening). FIFOs, devices and
+  symlinks pointing outside the repository are not read and become an "unresolved" WARN. References
+  containing ".." are not resolved.
+Checks:
+  (a) The file exists. An unresolvable reference is NG only when its directory part exists in the
+      repository (app/routes/ exists for app/routes/x.js). References found in the dependency locations
+      (top-level node_modules, vendor etc.), references written as node_modules/..., and product names
+      such as Node.js are out of scope. Anything else (dependency internals in a target without
+      installed dependencies, build-artifact file names, wrong short names) is an "unresolved" WARN,
+      one line per path.
+  (b) The lines are within the file (at least 1, at most the line count, start <= end). Otherwise NG.
+  References in the proposed-fix part (under the sub-headings 推奨される修正, 修正内容の解説,
+  修正後に残るリスクと別経路, 修正案の監査レビュー, 元の処理の意図と、修正による挙動の変化,
+  設計方針に従えない場合の代替案) pass when (a)-(c) hold in either --repo or --extra-root, if given
+  (they may describe files created by the fix or line numbers after the fix). Without it only --repo
+  is checked.
+  (c) Among the identifiers in the same unit (a table cell or a sentence; sentences are split at "。")
+      and the same clause (split at "、" "；"), those that appear in the referenced file are assigned
+      to the reference nearest in character position. Identifiers are the words of backquoted code
+      spans (except route paths `/login` and phrases/commands of only letters, digits and spaces such
+      as `npm start`) and, in the text, camelCase, snake_case, calls `f(`, dotted words, and hyphenated
+      words (taken as package names and used only for references to dependency manifests such as
+      package.json). Words shorter than 4 characters, common words (STOP), words not in the referenced
+      file, and words directly followed by a negation word (ず・ない・無い・なし・欠如・未適用 etc.;
+      within 12 characters in the same clause, and in the next clause when the clause ends with が, は
+      etc.) are not used (so that words stating absence do not cause false positives). References
+      listed with separators only ("（a.js:43, b.js:12）") form one group; being near any of them is
+      enough. References to documents (.md, .txt etc.) are not checked by (c). If none of the assigned
+      identifiers is within --window lines of the referenced lines, and no definition of the
+      identifier (function, variable, method, class) is within --search lines above the range, WARN
+      (suspected line-number drift) with the nearest occurrence (within --search lines, otherwise the
+      nearest in the file).
+  Identifiers within --window lines but not inside the referenced range itself are counted as "near"
+  (listed with --verbose; this is normal for references in sentences spanning several lines, so no WARN).
+Limitations: references without identifiers (e.g. only the reference column of a "file" row) are not
+  checked by (c). A drift of 1-3 lines is not detected when the identifier is within --window lines. A
+  correct reference to a line other than where the identifier is used (definition, configuration) may
+  become WARN (check WARNs by eye). The meaning of the sentence (whether the line behaves as stated) is
+  not checked.
+English reports (the "## <section>." heading has no Japanese characters, e.g. "## 5. Finding Details"):
+  the English labels of assets/templates/en/report_template.md are used for the proposed-fix part, sentences
+  are also split at "." followed by whitespace, negation words are the whole English words of NEG_EN looked
+  for in the same clause after (25 chars) and before (20 chars) the identifier, and English counter words
+  (EN_COUNTER: lines, sections, findings ...) end a following number. Japanese reports are checked as before.
+Exit codes 0=OK (also with WARNs only) / 1=NG ((a)(b)) / 2=input error (report or repo unreadable,
+  section missing). The last line is RESULT: OK / RESULT: NG (N) / RESULT: ERROR. Runs on Python 3.9+."""
 
 from __future__ import annotations
 
@@ -68,18 +80,18 @@ import stat
 import sys
 import tempfile
 
-MAX_BYTES = 5_000_000  # 読むファイルの上限（巨大な生成物で止まらないように）
+MAX_BYTES = 5_000_000  # upper limit of a file to read (so huge generated files do not stall the check)
 SKIP_DIRS = {".git", "node_modules", ".hg", ".svn", "__pycache__"}
-# 依存の内部を指す参照（リポジトリに無いのが普通）は (a) の対象外
+# references to dependency internals (normally absent from the repository) are out of scope for (a)
 DEP_DIRS = set("node_modules vendor site-packages .venv venv bower_components".split())
-# 拡張子つきの語のうち、ファイルでなく製品名として書かれるもの（解決できなくても NG にしない）
+# words with an extension that are written as product names, not files (not NG when unresolved)
 PRODUCTS = set(
     (
         "node.js vue.js express.js next.js nuxt.js react.js angular.js d3.js chart.js "
         "three.js moment.js ember.js backbone.js socket.io asp.net ado.net"
     ).split()
 )
-# 一般的すぎて照合の手がかりにならない語（キーワード・頻出の語）
+# words too common to help matching (keywords, frequent words)
 STOP = set(
     (
         "true false null none undefined function return const this self async await "
@@ -97,31 +109,50 @@ CODE_EXT = (
     "scss|less|lock|txt|gradle|properties|tf|erb|jinja2?|tpl|mustache|graphql|proto"
 )
 NUM = r"\d+(?:\s?[-–〜~]\s?\d+)?"
-# 続きの番号: 「, 16」「、16」「・149-155」。数字の後ろに「行」「節」「組」等の助数詞が
-# 続くもの（「、6節を参照」「、3組」）は行番号でない
+# Following numbers: ", 16", "、16", "・149-155". A number followed by a Japanese counter word such as
+# 行, 節, 組 ("、6節を参照", "、3組") is not a line number (report text)
 COUNTER = "行件個つ目回年月日時分秒%節章項組番本名通種箇点倍人台例部段"
 MORE = rf"(?:\s?[,、・]\s?{NUM}(?!\d|\.\d|[{COUNTER}]))"
 PATHPAT = r"(?:\.{1,2}/)?(?:[\w.\-]+/)*[\w.\-]*[A-Za-z][\w.\-]*"
-# 区切りの「:」は全角の「：」も認める（login.js：2）
+# the full-width "：" is also accepted as the ":" separator (login.js：2)
 REF_RE = re.compile(
     rf"(?<![\w./\-@#:：])({PATHPAT})[:：]({NUM}(?!\d|\.\d){MORE}*)", re.ASCII
+)
+# English reports only: a following number followed by an English counter word ("a.js:2, 3 lines",
+# ", 6 findings") is not a line number
+EN_COUNTER = (
+    r"lines?|sections?|chapters?|findings?|items?|places?|locations?|times?|pairs?|chars?|characters?"
+    r"|rows?|cases?|files?|steps?|points?|days?|hours?|minutes?|seconds?|years?|months?"
+)
+MORE_EN = rf"(?:\s?[,、・]\s?{NUM}(?!\d|\.\d|[{COUNTER}]|\s?(?:{EN_COUNTER})\b))"
+REF_RE_EN = re.compile(
+    rf"(?<![\w./\-@#:：])({PATHPAT})[:：]({NUM}(?!\d|\.\d){MORE_EN}*)", re.ASCII | re.I
 )
 LREF_RE = re.compile(rf"(?<![\w./\-@#:])({PATHPAT})#L(\d+)(?:-L?(\d+))?", re.ASCII)
 URL_RE = re.compile(r"[A-Za-z][\w+.\-]*://\S+|\]\(#[^)]*\)", re.ASCII)
 FILE_RE = re.compile(rf"[\w./\-]+\.(?:{CODE_EXT})(?![\w])", re.ASCII)
 NOISE_RE = re.compile(r"\b(?:CWE|CVE|GHSA|CAPEC)-[\w\-]+|CVSS:[\w./:]+", re.ASCII)
-# 依存の宣言ファイル（パッケージ名はこの行にだけ現れる。コードでは別名の変数で使われる）
+# dependency manifests (package names appear only on these lines; code uses them under other variable names)
 MANIFEST_RE = re.compile(
     r"(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml"
     r"|bower\.json|requirements[\w.\-]*\.txt|Pipfile(?:\.lock)?|pyproject\.toml"
     r"|poetry\.lock|setup\.(?:py|cfg)|Gemfile(?:\.lock)?|go\.(?:mod|sum)"
     r"|composer\.(?:json|lock)|pom\.xml|build\.gradle(?:\.kts)?|Cargo\.(?:toml|lock))$"
 )
-# 否定・不在を述べる語。直後にこれが来る識別子は「その行に無い」ことを述べるので照合に使わない
+# Words stating negation/absence (Japanese report text). An identifier directly followed by one says
+# "not on that line", so it is not used for matching
 NEG_RE = re.compile(
     r"ず|ない|無い|なし|無し|欠如|欠落|不在|未適用|未設定|未導入|未使用|未実装|未指定"
 )
-# 文書のファイル。自然文の行は識別子の位置と対応しないので (c) を調べない
+# English reports only: negation/absence words (whole words), looked for in the same clause both after
+# the identifier ("`helmet` is not used") and before it ("does not call getUserFromToken")
+NEG_EN = re.compile(
+    r"\b(?:not|no|never|none|without|missing|absent|lacks?|lacking|cannot|can't|isn't|aren't|"
+    r"doesn't|don't|didn't|wasn't|weren't|won't)\b",
+    re.I,
+)
+CJK_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uff00-\uffef]")
+# document files: prose lines do not correspond to identifier positions, so (c) is not checked
 DOC_RE = re.compile(r"\.(?:md|markdown|rst|txt|adoc)$", re.I)
 TOKEN_RE = re.compile(r"[A-Za-z_$][\w$]*(?:-[A-Za-z0-9_$]+)*", re.ASCII)
 TICK_RE = re.compile(r"`([^`\n]+)`")
@@ -129,14 +160,14 @@ FENCE = re.compile(r"( {0,3})(`{3,}|~{3,})(.*)$")
 
 
 def fence_step(ln, open_):
-    """CommonMarkに沿ったコードフェンスの開閉（check_5b_clique.py と同じ規則）。
-    (この行がフェンス行か, 次の open_) を返す。open_ は開いているフェンスの(文字, 個数)"""
+    """Code-fence opening/closing per CommonMark (same rules as check_5b_clique.py).
+    Returns (is this a fence line, next open_). open_ is the open fence's (character, count)"""
     m = FENCE.match(ln)
     if not m:
         return False, open_
     ch, n, rest = m.group(2)[0], len(m.group(2)), m.group(3)
     if not open_:
-        if ch == "`" and "`" in rest:  # インラインコード（```x```）は開きでない
+        if ch == "`" and "`" in rest:  # inline code (```x```) does not open a fence
             return False, None
         return True, (ch, n)
     if ch == open_[0] and n >= open_[1] and not rest.strip():
@@ -145,7 +176,7 @@ def fence_step(ln, open_):
 
 
 def split_outside(text: str, seps: str) -> list[tuple[int, str]]:
-    """バッククォートの外にある seps の文字で分け、(元の文字位置, 部分) の列を返す"""
+    """Split at the characters of seps outside backquotes; returns a list of (original position, part)"""
     out, start, tick = [], 0, False
     for i, ch in enumerate(text):
         if ch == "`":
@@ -158,7 +189,7 @@ def split_outside(text: str, seps: str) -> list[tuple[int, str]]:
 
 
 def ranges_of(spec: str) -> list[tuple[int, int]]:
-    """「12-37, 40」→ [(12, 37), (40, 40)]"""
+    """"12-37, 40" -> [(12, 37), (40, 40)]"""
     out = []
     for part in re.split(r"\s?[,、・]\s?", spec):
         m = re.fullmatch(r"(\d+)(?:\s?[-–〜~]\s?(\d+))?", part.strip())
@@ -168,10 +199,10 @@ def ranges_of(spec: str) -> list[tuple[int, int]]:
     return out
 
 
-def find_refs(text: str) -> list[dict]:
-    """単位の文字列から参照を取り出す。{path, ranges, span, raw} の列"""
+def find_refs(text: str, lang: str = "ja") -> list[dict]:
+    """Extract references from a unit string. A list of {path, ranges, span, raw}"""
     refs = []
-    for m in REF_RE.finditer(text):
+    for m in (REF_RE_EN if lang == "en" else REF_RE).finditer(text):
         refs.append(
             {
                 "path": m.group(1),
@@ -195,8 +226,8 @@ def find_refs(text: str) -> list[dict]:
 
 
 def distinctive(tok: str, text: str, end: int, start: int) -> bool:
-    """バッククォートの外の語を識別子とみなすか
-    （キャメルケース・スネークケース・ハイフン連結・呼び出し・ドット連結）"""
+    """Whether a word outside backquotes counts as an identifier
+    (camelCase, snake_case, hyphenated, call, dotted)"""
     if "_" in tok.strip("_$") or "-" in tok:
         return True
     if re.search(r"[a-z][A-Z]", tok) and tok[0].islower():
@@ -208,8 +239,8 @@ def distinctive(tok: str, text: str, end: int, start: int) -> bool:
 
 
 def prose(span: str) -> bool:
-    """バッククォートの中身が識別子でないもの: ルートのパス（/login）、記号の無い語句・
-    コマンド（npm start、POST /upload）"""
+    """Backquoted content that is not an identifier: route paths (/login), phrases/commands without
+    symbols (npm start, POST /upload)"""
     t = span.strip()
     return t.startswith("/") or (" " in t and bool(re.fullmatch(r"[\w\s/@-]+", t)))
 
@@ -219,10 +250,13 @@ def usable(tok: str) -> bool:
     return len(core) >= 4 and tok.lower() not in STOP and not core.isdigit()
 
 
-def negated(text: str, end: int) -> bool:
-    """位置 end の後ろに否定の語があるか。見るのは同じ節（読点まで）の、空白・括弧・引用符を
-    除いた12字と、その節が「が」「は」等の助詞で終わるときは次の節（述語）の20字。
-    例: 「`helmet` が無い」「getUserFromTokenを呼ばず」「Xによる確認が、ここに存在しない」"""
+def negated(text: str, end: int, start: int = 0, lang: str = "ja") -> bool:
+    """Whether a negation word follows position end. Looks at 12 characters of the same clause (up to
+    the comma), ignoring spaces, brackets and quotes, and, when that clause ends with a particle such
+    as が or は, at 20 characters of the next clause (the predicate).
+    E.g. "`helmet` が無い", "getUserFromTokenを呼ばず", "Xによる確認が、ここに存在しない"."""
+    if lang == "en":
+        return negated_en(text, end, start)
     parts = re.split(r"[、，；;:：]", re.split(r"。", text[end:], maxsplit=1)[0])
 
     def squeeze(x):
@@ -236,10 +270,19 @@ def negated(text: str, end: int) -> bool:
     return False
 
 
-def find_idents(text: str, refs: list[dict]) -> list[tuple[str, int, bool]]:
-    """単位の文字列から照合に使う識別子と文字位置を取り出す。3番目は、バッククォートの外の
-    ハイフン連結の語（パッケージ名。依存の宣言ファイルの参照にだけ使う）なら True。
-    直後に否定の語が続く識別子（その行に無いことを述べる語）は除く"""
+def negated_en(text: str, end: int, start: int) -> bool:
+    """English report: a negation word (NEG_EN) within 25 characters after position end, or 20
+    characters before position start, without crossing a clause or sentence boundary (, ; : . 。).
+    E.g. "`helmet` is not used", "does not call getUserFromToken", "without `csrfProtection`"."""
+    after = re.split(r"[,;:。、]|\.(?:\s|$)", text[end:], maxsplit=1)[0][:25]
+    before = re.split(r"[,;:。、]|\.(?:\s|$)", text[:start])[-1][-20:]
+    return bool(NEG_EN.search(after) or NEG_EN.search(before))
+
+
+def find_idents(text: str, refs: list[dict], lang: str = "ja") -> list[tuple[str, int, bool]]:
+    """Extract the identifiers used for matching and their positions from a unit string. The 3rd item
+    is True for a hyphenated word outside backquotes (a package name, used only for references to
+    dependency manifests). Identifiers directly followed by a negation word (stating absence) are excluded"""
     masked = list(text)
 
     def blank(a, b):
@@ -250,7 +293,7 @@ def find_idents(text: str, refs: list[dict]) -> list[tuple[str, int, bool]]:
     for rx in (URL_RE, NOISE_RE):
         for m in rx.finditer(text):
             blank(*m.span())
-    plain = "".join(masked)  # 参照・URLだけを消した文（否定の判定用）
+    plain = "".join(masked)  # the text with only references and URLs blanked (for the negation check)
     out = []
     ticks = []
     for m in TICK_RE.finditer("".join(masked)):
@@ -259,7 +302,7 @@ def find_idents(text: str, refs: list[dict]) -> list[tuple[str, int, bool]]:
         if prose(inner):
             continue
         inner_m = FILE_RE.sub(lambda x: " " * len(x.group(0)), inner)
-        if negated(plain, m.end()):
+        if negated(plain, m.end(), m.start(), lang):
             continue
         for t in TOKEN_RE.finditer(inner_m):
             if usable(t.group(0)):
@@ -272,14 +315,14 @@ def find_idents(text: str, refs: list[dict]) -> list[tuple[str, int, bool]]:
     for t in TOKEN_RE.finditer(s):
         tok = t.group(0)
         if usable(tok) and distinctive(tok, s, t.end(), t.start()):
-            if not negated(plain, t.end()):
+            if not negated(plain, t.end(), t.start(), lang):
                 out.append((tok, t.start(), "-" in tok))
     return out
 
 
 def clauses(text: str, refs: list[dict]) -> list[int]:
-    """読点（、，；;）で区切った節の境界の文字位置
-    （参照の中・バッククォートの中の読点は除く）"""
+    """Character positions of the clause boundaries at 、，；;
+    (except inside references and backquotes)"""
     cuts, tick = [], False
     for i, ch in enumerate(text):
         if ch == "`":
@@ -291,8 +334,8 @@ def clauses(text: str, refs: list[dict]) -> list[int]:
 
 
 def split_lines(raw: bytes) -> list[str]:
-    """改行（\\n）だけで分ける（locate_snippet.py と同じ）。
-    末尾の改行の後ろの空行は数えない"""
+    """Split only at newlines (\\n), as in locate_snippet.py.
+    The empty line after the final newline is not counted"""
     text = raw.decode("utf-8-sig", "replace")
     lines = [ln.removesuffix("\r") for ln in text.split("\n")]
     if lines and lines[-1] == "":
@@ -301,12 +344,12 @@ def split_lines(raw: bytes) -> list[str]:
 
 
 class Repo:
-    """対象リポジトリのファイル一覧・行の読込・識別子の出現行の索引"""
+    """The target repository's file list, line reading, and index of identifier occurrences"""
 
     def __init__(self, root: str):
         self.root = os.path.realpath(root)
-        self.files: list[str] = []  # 読んでよいファイル（root の中の通常ファイル）
-        self.unsafe: list[str] = []  # FIFO・デバイス・root の外へのリンク等（読まない）
+        self.files: list[str] = []  # files that may be read (regular files inside root)
+        self.unsafe: list[str] = []  # FIFOs, devices, links outside root etc. (not read)
         for d, dirs, names in os.walk(self.root):
             dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
             for n in sorted(names):
@@ -314,7 +357,7 @@ class Repo:
                 rel = os.path.relpath(path, self.root).replace(os.sep, "/")
                 (self.files if self.safe(path) else self.unsafe).append(rel)
         self.names = {f.rsplit("/", 1)[-1] for f in self.files}
-        # 実在するディレクトリ（「/a/b/」の形。参照のディレクトリ部分の末尾一致に使う）
+        # existing directories (as "/a/b/"; used to match the end of a reference's directory part)
         parts = [f.split("/")[:-1] for f in self.files]
         anc = {"/" + "/".join(p[:k]) + "/" for p in parts for k in range(1, len(p) + 1)}
         self.dirs = {d[i:] for d in anc for i in range(len(d) - 1) if d[i] == "/"}
@@ -323,7 +366,7 @@ class Repo:
         self._occ: dict[tuple[str, str], list[int]] = {}
 
     def safe(self, path: str) -> bool:
-        """realpath が root の中にあり、通常ファイル（S_ISREG）か。stat は FIFO でも待たない"""
+        """Whether the realpath is inside root and a regular file (S_ISREG). stat does not block on a FIFO"""
         real = os.path.realpath(path)
         try:
             st = os.stat(real)
@@ -342,7 +385,7 @@ class Repo:
         return [f for f in pool if f.endswith("/" + p)]
 
     def in_deps(self, path: str) -> bool:
-        """依存の置き場所（直下の node_modules 等）に、末尾が一致するファイルがあるか"""
+        """Whether a file with a matching end exists in the dependency locations (top-level node_modules etc.)"""
         if self._deps is None:
             self._deps = []
             for top in sorted(DEP_DIRS):
@@ -356,13 +399,13 @@ class Repo:
         return any(f.endswith(p) for f in self._deps)
 
     def own_dir(self, path: str) -> bool:
-        """参照のディレクトリ部分が、リポジトリに実在するディレクトリの末尾と一致するか"""
+        """Whether the reference's directory part matches the end of a directory existing in the repository"""
         p = re.sub(r"^(?:\./)+", "", path.replace("\\", "/")).lstrip("/")
         return "/" in p and "/" + p.rsplit("/", 1)[0] + "/" in self.dirs
 
     def lines(self, rel: str) -> list[str] | None:
-        """行の列。root の外・通常ファイルでない・MAX_BYTES 超・読めないときは None。
-        開いた後にも通常ファイルかを確かめ（O_NONBLOCK で FIFO を待たない）、上限まで読む"""
+        """The list of lines. None when outside root, not a regular file, over MAX_BYTES, or unreadable.
+        Checks again for a regular file after opening (O_NONBLOCK does not wait on a FIFO) and reads up to the limit"""
         if rel not in self._lines:
             self._lines[rel] = None
             path = os.path.join(self.root, rel)
@@ -380,7 +423,7 @@ class Repo:
         return self._lines[rel]
 
     def occ(self, rel: str, ident: str) -> list[int]:
-        """識別子が（語の境界で）現れる行番号の昇順リスト"""
+        """Ascending list of line numbers where the identifier appears (at word boundaries)"""
         key = (rel, ident)
         if key not in self._occ:
             b = r"[\w$\-]" if "-" in ident else r"[\w$]"
@@ -391,7 +434,7 @@ class Repo:
 
 
 def fence_lines(text: str):
-    """コードフェンスの外の (行番号, 行) を順に返す（フェンスの行自体も除く）"""
+    """Yield (line number, line) outside code fences in order (fence lines themselves excluded)"""
     fence = None
     for n, ln in enumerate(text.split("\n"), 1):
         isf, fence = fence_step(ln, fence)
@@ -399,7 +442,8 @@ def fence_lines(text: str):
             yield n, ln
 
 
-# 修正案の部分（修正で新設するファイル・修正後の行番号を述べうる）の小見出し
+# Sub-headings of the proposed-fix part (may describe files created by the fix, line numbers after the fix).
+# Report text (Japanese report labels)
 FIX_LABELS = (
     "推奨される修正",
     "修正内容の解説",
@@ -407,12 +451,38 @@ FIX_LABELS = (
     "修正案の監査レビュー",
     "元の処理の意図と、修正による挙動の変化",
     "設計方針に従えない場合の代替案",
+    # English report labels (scripts/report_i18n.py s5.*, assets/templates/en/report_template.md)
+    "Recommended fix",
+    "Explanation of the fix",
+    "Residual risk and other paths after the fix",
+    "Audit review of the proposed fix",
+    "Intent of the original code and behavior change caused by the fix",
+    "Alternatives when the design policy cannot be followed",
 )
 
 
-def units(report_text: str, section: str):
-    """(指摘番号, 報告書の行番号, 単位の文字列, 修正案の部分か) を順に返す。
-    単位は表のセルか文。修正案の部分は FIX_LABELS の小見出しから次の小見出しまで"""
+def sentences(part: str, lang: str):
+    """Split a unit into sentences: at "。" outside backquotes, and in English reports also at "." followed
+    by whitespace or the end (outside backquotes)"""
+    out = split_outside(part, "。")
+    if lang != "en":
+        return out
+    res = []
+    for pos, s in out:
+        start, tick = 0, False
+        for i, ch in enumerate(s):
+            if ch == "`":
+                tick = not tick
+            elif not tick and ch == "." and (i + 1 == len(s) or s[i + 1].isspace()):
+                res.append((pos + start, s[start:i]))
+                start = i + 1
+        res.append((pos + start, s[start:]))
+    return res
+
+
+def units(report_text: str, section: str, lang: str = "ja"):
+    """Yield (finding number, report line number, unit string, in the proposed-fix part) in order.
+    A unit is a table cell or a sentence. The proposed-fix part runs from a FIX_LABELS sub-heading to the next sub-heading"""
     in_sec, cur, fix = False, None, False
     head = re.compile(rf"^## {re.escape(section)}\.")
     item = re.compile(rf"^### ({re.escape(section)}\.\d+)(?![\d.])")
@@ -439,13 +509,13 @@ def units(report_text: str, section: str):
         else:
             parts = [s]
         for part in parts:
-            for _, sent in split_outside(part, "。"):
+            for _, sent in sentences(part, lang):
                 if sent.strip():
                     yield cur, n, sent, fix
 
 
 def defines(line: str, ident: str) -> bool:
-    """行が ident の定義（関数・メソッド・変数への関数の代入・クラス）か"""
+    """Whether the line defines ident (function, method, function assigned to a variable, class)"""
     i = re.escape(ident)
     return bool(
         re.search(
@@ -460,7 +530,7 @@ def defines(line: str, ident: str) -> bool:
 
 
 def near(occ: list[int], a: int, b: int) -> tuple[int, int] | None:
-    """範囲 a〜b に最も近い出現行と符号つきの距離（範囲内は0）"""
+    """The occurrence nearest to range a-b and its signed distance (0 inside the range)"""
     best = None
     for x in occ:
         d = 0 if a <= x <= b else (x - b if x > b else x - a)
@@ -470,8 +540,8 @@ def near(occ: list[int], a: int, b: int) -> tuple[int, int] | None:
 
 
 def groups_of(text: str, live: list) -> list[list[int]]:
-    """区切り（, 、 ・ と 空白）だけで並んだ参照（「（a.js:43, b.js:12）」）を1組にする。
-    組の参照のどれかの近傍に識別子があればよい（列挙した場所のどこかを述べる文のため）"""
+    """Group references listed with separators only (, 、 ・ と and spaces), as in "（a.js:43, b.js:12）".
+    An identifier near any reference of the group is enough (the sentence describes one of the listed places)"""
     order = sorted(range(len(live)), key=lambda k: live[k][0]["span"][0])
     out: list[list[int]] = []
     for k in order:
@@ -492,14 +562,18 @@ def check(
     search=30,
     extra: Repo | None = None,
 ) -> dict:
-    """extra は修正後のツリー（--extra-root）。修正案の部分の参照は、repo と extra の
-    どちらかで成り立てばよい（修正で新設するファイル・修正後の行番号を述べるため）"""
+    """extra is the tree after the fix (--extra-root). References in the proposed-fix part pass in either
+    repo or extra (they may describe files created by the fix or line numbers after the fix)"""
     res = {"ng": [], "warn": [], "near": [], "skip": [], "n": 0, "res": 0}
     res.update({"amb": 0, "chk": 0, "units": 0, "unres": {}, "special": {}})
     heads = [ln for _, ln in fence_lines(report_text) if ln.startswith("## ")]
-    res["section"] = any(re.match(rf"## {re.escape(section)}\.", h) for h in heads)
-    for no, rl, text, fix in units(report_text, section):
-        refs = find_refs(text)
+    sh = [h for h in heads if re.match(rf"## {re.escape(section)}\.", h)]
+    res["section"] = bool(sh)
+    # report language: Japanese if the section heading has Japanese characters ("## 5. 指摘詳細"), else
+    # English ("## 5. Finding Details"). The English word rules apply only to English reports
+    lang = res["lang"] = "ja" if any(CJK_RE.search(h) for h in sh) else "en"
+    for no, rl, text, fix in units(report_text, section, lang):
+        refs = find_refs(text, lang)
         if not refs:
             continue
         res["units"] += 1
@@ -511,18 +585,18 @@ def check(
             top = r["path"].lstrip("./").split("/", 1)[0]
             if "/" not in r["path"] and "." not in base:
                 if not any(base in t.names for t in trees):
-                    continue  # 拡張子の無い語（localhost:3000 等）は参照にしない
+                    continue  # words without an extension (localhost:3000 etc.) are not references
             res["n"] += 1
             cands = [(t, c) for t in trees for c in t.resolve(r["path"])]
             if not cands:
                 if r["path"].lower() in PRODUCTS or top in DEP_DIRS:
-                    res["skip"].append(f"{where}（製品名・依存の内部として対象外）")
+                    res["skip"].append(f"{where} (out of scope as a product name or dependency internal)")
                 elif any(t.resolve(r["path"], t.unsafe) for t in trees):
                     res["special"].setdefault(r["path"], []).append(f"{no} L{rl}")
                 elif repo.in_deps(r["path"]):
-                    res["skip"].append(f"{where}（依存の内部として対象外）")
+                    res["skip"].append(f"{where} (out of scope as a dependency internal)")
                 elif repo.own_dir(r["path"]):
-                    res["ng"].append(f"{where} のファイルがリポジトリに無い")
+                    res["ng"].append(f"{where}: file not in the repository")
                 else:
                     res["unres"].setdefault(r["path"], []).append(f"{no} L{rl}")
                 continue
@@ -532,12 +606,12 @@ def check(
             bad = []
             for a, b in r["ranges"]:
                 if a < 1 or b < a:
-                    bad.append(f"範囲{a}-{b}が不正（1以上・開始<=終了）")
-                elif known and all(b > n for n in known):  # 読めないファイルは調べない
-                    bad.append(f"行{b}がファイルの行数{max(known)}を超える")
+                    bad.append(f"invalid range {a}-{b} (at least 1, start <= end)")
+                elif known and all(b > n for n in known):  # unreadable files are not checked
+                    bad.append(f"line {b} exceeds the file's line count {max(known)}")
             if bad:
                 names = ", ".join(c for _, c in cands)
-                res["ng"].append(f"{where}: {'、'.join(bad)}（{names}）")
+                res["ng"].append(f"{where}: {'; '.join(bad)} ({names})")
                 continue
             live.append((r, cands))
         if not live:
@@ -545,16 +619,16 @@ def check(
         bound: dict[int, set[str]] = {}
         cuts = clauses(text, refs)
 
-        def part(pos):  # 何番目の節か
+        def part(pos):  # index of the clause
             return sum(c < pos for c in cuts)
 
-        for ident, pos, weak in find_idents(text, refs):
+        for ident, pos, weak in find_idents(text, refs, lang):
             best, who = None, []
             for k, (r, cands) in enumerate(live):
                 if DOC_RE.search(r["path"]):
-                    continue  # 文書（README等）の行は識別子で照合しない
+                    continue  # lines of documents (README etc.) are not matched by identifiers
                 if part(r["span"][0]) != part(pos):
-                    continue  # 同じ節の参照にだけ割り当てる
+                    continue  # assign only to references in the same clause
                 if weak and not any(MANIFEST_RE.search(c) for _, c in cands):
                     continue
                 if not any(t.occ(c, ident) for t, c in cands):
@@ -586,7 +660,7 @@ def check(
                             if nb is None:
                                 continue
                             hits |= abs(nb[1]) <= window
-                            # 関数等の定義が範囲の上（--search 行以内）にあり、範囲がその本体
+                            # a definition (function etc.) is above the range (within --search lines) and the range is its body
                             hits |= any(
                                 a - search <= x < a and defines(ls[x - 1], ident)
                                 for x in occ
@@ -597,21 +671,21 @@ def check(
             if not hits:
                 ident, ln, d, c = best
                 paths = {live[k][0]["path"] for k in grp}
-                where_c = f"（{c}）" if c not in paths else ""
+                where_c = f" ({c})" if c not in paths else ""
                 if abs(d) <= search:
-                    hint = f"最寄り: `{ident}` L{ln}（{d:+d}行）"
+                    hint = f"nearest: `{ident}` L{ln} ({d:+d} lines)"
                 else:
                     hint = (
-                        f"±{search}行以内に無い（ファイル内の最寄り: `{ident}` L{ln}）"
+                        f"not within ±{search} lines (nearest in the file: `{ident}` L{ln})"
                     )
-                names = "・".join(f"`{x}`" for x in ids[:4])
-                more = f"ほか{len(ids) - 4}語" if len(ids) > 4 else ""
+                names = ", ".join(f"`{x}`" for x in ids[:4])
+                more = f" and {len(ids) - 4} more word(s)" if len(ids) > 4 else ""
                 res["warn"].append(
-                    f"{where} の前後{window}行に{names}{more}が無い{where_c}。{hint}"
+                    f"{where}: {names}{more} not within {window} lines{where_c}. {hint}"
                 )
             elif not inside:
                 ident, ln, d, _ = best
-                res["near"].append(f"{where}: `{ident}` L{ln}（{d:+d}行）")
+                res["near"].append(f"{where}: `{ident}` L{ln} ({d:+d} lines)")
     return res
 
 
@@ -628,22 +702,22 @@ def run(
         with open(report, "rb") as f:
             text = f.read().decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as e:
-        print(f"ERROR: 報告書を読めない: {e}")
+        print(f"ERROR: cannot read the report: {e}")
         print("RESULT: ERROR")
         return 2
     if not os.path.isdir(repo_dir):
-        print(f"ERROR: --repo がディレクトリでない: {repo_dir}")
+        print(f"ERROR: --repo is not a directory: {repo_dir}")
         print("RESULT: ERROR")
         return 2
     if extra_dir is not None and not os.path.isdir(extra_dir):
-        print(f"ERROR: --extra-root がディレクトリでない: {extra_dir}")
+        print(f"ERROR: --extra-root is not a directory: {extra_dir}")
         print("RESULT: ERROR")
         return 2
     extra = Repo(extra_dir) if extra_dir is not None else None
     r = check(text, Repo(repo_dir), section, window, search, extra)
     if not r["section"]:
         print(
-            f"ERROR: 報告書に「## {section}.」の節（「### {section}.N」の指摘）が無い"
+            f"ERROR: the report has no \"## {section}.\" section (findings \"### {section}.N\")"
         )
         print("RESULT: ERROR")
         return 2
@@ -653,37 +727,38 @@ def run(
         print("WARN:", x)
     for path, at in r["unres"].items():
         print(
-            f"WARN: 未解決: {path} がリポジトリにも依存の置き場所にも無い（{len(at)}箇所: "
-            f"{', '.join(at[:3])}{' ほか' if len(at) > 3 else ''}）。"
-            "依存の内部なら依存を導入した対象で再実行し、ファイル名の誤りなら直す"
+            f"WARN: unresolved: {path} is neither in the repository nor in the dependency locations ({len(at)} place(s): "
+            f"{', '.join(at[:3])}{' and more' if len(at) > 3 else ''}). "
+            "If it is a dependency internal, re-run on a target with dependencies installed; if the file name is wrong, fix it"
         )
     for path, at in r["special"].items():
         print(
-            f"WARN: 未解決: {path} は通常ファイルでないか、リポジトリの外へのリンクのため"
-            f"読まない（{len(at)}箇所: {', '.join(at[:3])}{' ほか' if len(at) > 3 else ''}）"
+            f"WARN: unresolved: {path} is not read because it is not a regular file or links outside the repository"
+            f" ({len(at)} place(s): {', '.join(at[:3])}{' and more' if len(at) > 3 else ''})"
         )
     if verbose:
         for x in r["near"]:
-            print("INFO: 近接:", x)
+            print("INFO: near:", x)
         for x in r["skip"]:
-            print("INFO: 対象外:", x)
+            print("INFO: out of scope:", x)
     pct = f"{100 * len(r['warn']) / r['chk']:.1f}%" if r["chk"] else "-"
     print(
-        f"参照{r['n']}件（解決{r['res']}・うち候補が複数{r['amb']}・対象外{len(r['skip'])}・"
-        f"未解決{sum(map(len, [*r['unres'].values(), *r['special'].values()]))}）、"
-        f"識別子で照合{r['chk']}件のうちWARN {len(r['warn'])}件（{pct}）、"
-        f"近接{len(r['near'])}件（範囲外だが前後{window}行以内。--verboseで一覧）"
+        f"{r['n']} reference(s) (resolved {r['res']}, of which with several candidates {r['amb']}; "
+        f"out of scope {len(r['skip'])}; "
+        f"unresolved {sum(map(len, [*r['unres'].values(), *r['special'].values()]))}); "
+        f"{r['chk']} matched by identifier, of which WARN {len(r['warn'])} ({pct}); "
+        f"near {len(r['near'])} (outside the range but within {window} lines; list with --verbose)"
     )
     if r["ng"]:
-        print(f"RESULT: NG ({len(r['ng'])}件)")
+        print(f"RESULT: NG ({len(r['ng'])})")
         return 1
     print("RESULT: OK")
     return 0
 
 
-# ---- 自己テスト ----
+# ---- self-test ----
 def self_test() -> int:
-    """自己検査の本体は scripts/selftests/st_check_refs.py（本体の読込を減らすため分けた）。"""
+    """The self-test body is in scripts/selftests/st_check_refs.py (split off to reduce the read size of this script)."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftests"))
     import st_check_refs
 
@@ -692,24 +767,24 @@ def self_test() -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="報告書の指摘本文の「ファイル:行」参照を対象リポジトリと照合する"
+        description="Check the \"file:line\" references in a report's finding text against the target repository"
     )
-    ap.add_argument("--report", help="報告書（Markdown）")
-    ap.add_argument("--repo", help="対象リポジトリのディレクトリ")
+    ap.add_argument("--report", help="the report (Markdown)")
+    ap.add_argument("--repo", help="the target repository directory")
     ap.add_argument(
         "--extra-root",
-        help="修正後のツリー。修正案の部分の参照は、--repo とこれのどちらかで成り立てばよい",
+        help="the tree after the fix. References in the proposed-fix part pass in either --repo or this tree",
     )
-    ap.add_argument("--section", default="5", help="照合する節の番号（既定 5）")
-    ap.add_argument("--window", type=int, default=3, help="近傍とみなす前後の行数")
-    ap.add_argument("--search", type=int, default=30, help="最寄りの行を示す範囲")
-    ap.add_argument("--verbose", action="store_true", help="近接・対象外の一覧も出す")
+    ap.add_argument("--section", default="5", help="number of the section to check (default 5)")
+    ap.add_argument("--window", type=int, default=3, help="lines before/after counted as near")
+    ap.add_argument("--search", type=int, default=30, help="range for showing the nearest line")
+    ap.add_argument("--verbose", action="store_true", help="also list near and out-of-scope references")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
     if not (a.report and a.repo):
-        print("ERROR: --report と --repo が必要")
+        print("ERROR: --report and --repo are required")
         print("RESULT: ERROR")
         return 2
     return run(a.report, a.repo, a.section, a.window, a.search, a.verbose, a.extra_root)

@@ -1,12 +1,12 @@
-# DBの権限と絞り込み
+# DB privileges and restriction
 
-| ID | 証跡 | 重大度目安 | 確認内容 | 検出の手掛かり | 根拠 |
+| ID | Evidence | Indicative severity | What to check | Detection hints | Basis |
 | --- | --- | --- | --- | --- | --- |
-| DB-ACC-01 | SRC+CFG | High | アプリの接続アカウントに、必要なCRUD以外（DROP・ALTER・GRANT・SUPERUSER等）を与えない | 接続ユーザーが `postgres`・`root`・`sa`、マイグレーションの `GRANT ALL`、`SUPERUSER`・`CREATEROLE`、DBオーナーでの接続 | CWE-250、CWE-269。ISM-1255 |
-| DB-ACC-02 | CFG | Medium | マイグレーション用とアプリ実行用、読み取り専用の処理（集計・レポート）のアカウントを分ける | 全処理が1つの接続情報、バッチもアプリも同じユーザー | CWE-250。ISM-1255 |
-| DB-ACC-03 | SRC+CFG+OPS | Medium | 利用者（人・ロール）が参照・追加・変更・削除できる範囲を職務で制限する。特に削除・一括更新は限られた職務だけにする | ロール定義の無いマイグレーション、全ロールへの `DELETE` 付与、管理画面の一括削除に権限確認が無い | CWE-269。ISM-1255 |
-| DB-ACC-04 | SRC+CFG | Medium | 知る必要の範囲だけを返す（ビュー・列単位の権限・ロール・トークン化で機微な列を絞る） | `SELECT *` の結果をそのまま応答、パスワードハッシュや個人情報の列を含む全列返却、列単位の `GRANT` が無い | CWE-213。ISM-1268 |
-| DB-ACC-05 | SRC | Critical | レコード単位の所有者確認をクエリの条件に入れる（IDだけで取得・更新しない） | `WHERE id = ?` だけで他人の行を取得・更新・削除、テナントIDの条件が無い | CWE-639。OWASP Authorization CS |
-| DB-ACC-06 | SRC+CFG | Medium | 行単位セキュリティ（RLS）を使う場合、アプリの接続ユーザーがそれを迂回しない | `BYPASSRLS`、テーブル所有者での接続、`SET row_security = off` | OWASP Database Security CS |
+| DB-ACC-01 | SRC+CFG | High | Do not give the application's connection account anything beyond the CRUD it needs (DROP, ALTER, GRANT, SUPERUSER, etc.) | Connection user is `postgres`, `root` or `sa`, `GRANT ALL` in migrations, `SUPERUSER`/`CREATEROLE`, connecting as the DB owner | CWE-250, CWE-269. ISM-1255 |
+| DB-ACC-02 | CFG | Medium | Separate the accounts for migrations, for application runtime and for read-only processing (aggregation, reports) | All processing uses one set of connection information, batch jobs and the application use the same user | CWE-250. ISM-1255 |
+| DB-ACC-03 | SRC+CFG+OPS | Medium | Restrict by duty what users (people, roles) can read, add, change and delete. In particular, limit deletion and bulk updates to a few duties | Migrations without role definitions, `DELETE` granted to all roles, no authorization check on bulk deletion in admin screens | CWE-269. ISM-1255 |
+| DB-ACC-04 | SRC+CFG | Medium | Return only what is within the need to know (narrow sensitive columns with views, column-level privileges, roles, tokenization) | `SELECT *` results returned as is in the response, returning all columns including password hashes or personal information, no column-level `GRANT` | CWE-213. ISM-1268 |
+| DB-ACC-05 | SRC | Critical | Put the record-level owner check into the query condition (do not retrieve or update by ID alone) | Retrieving, updating or deleting other people's rows with only `WHERE id = ?`, no tenant ID condition | CWE-639. OWASP Authorization CS |
+| DB-ACC-06 | SRC+CFG | Medium | When row-level security (RLS) is used, the application's connection user does not bypass it | `BYPASSRLS`, connecting as the table owner, `SET row_security = off` | OWASP Database Security CS |
 
-注: ISM-1255・1268の運用面（実DBに付与済みの権限が職務と一致しているか）はリポジトリでは確かめられない。定義が見えない場合は指摘にせず `ops-requests.md` の確認依頼にする。
+Note: The operational side of ISM-1255 and 1268 (whether the privileges actually granted in the real DB match the duties) cannot be confirmed from the repository. When the definitions are not visible, do not report a finding; make it a verification request in `ops-requests.md`.

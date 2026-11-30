@@ -1,12 +1,12 @@
-# DBのエラー処理と監査ログ
+# DB error handling and audit logs
 
-| ID | 証跡 | 重大度目安 | 確認内容 | 検出の手掛かり | 根拠 |
+| ID | Evidence | Indicative severity | What to check | Detection hints | Basis |
 | --- | --- | --- | --- | --- | --- |
-| DB-LOG-01 | SRC | Medium | DBエラー（構文エラー、制約違反、列名）やスタックトレースをクライアントに返さない | `res.send(err.message)`、`no such column`・`syntax error` を応答に含める、例外の本文の返却 | CWE-209 |
-| DB-LOG-02 | SRC | Medium | ログにパスワード・トークン・個人情報を含むクエリやパラメータを残さない | クエリ全文とバインド値のログ出力、ORM・ドライバのクエリログが既定または設定で有効（Sequelizeで`logging: false`が無い、Prismaの`log: ['query']`、SQLAlchemyの`echo=True`）、`log_statement = 'all'` でパラメータを記録 | CWE-532 |
-| DB-LOG-03 | SRC+CFG+OPS | Medium | セキュリティ上重要なDBイベントを記録する。対象は、重要データの参照と変更、ユーザーの作成（特に特権）、ロール・権限の変更と昇格の試み、構造（スキーマ）の変更、管理者の操作、ログオンとログオフ、障害 | 監査の設定（`pgaudit`、`log_connections`、MySQLのaudit plugin）が無い、権限・ロール変更のコードに記録が無い | CWE-778。ISM-1537 |
-| DB-LOG-04 | SRC+CFG | Low | 異常なクエリ（コメントを含む、複数のクエリが埋め込まれた、実行可能コマンドを使う）を記録し、検知できるようにする | クエリの失敗やエラーの記録が無い、`xp_cmdshell`・`COPY ... PROGRAM` の利用 | CWE-778。ISM-1537 |
-| DB-LOG-05 | CFG+OPS | Low | DBのログを中央に集約し、改ざんされない場所に保管する | ログの転送設定が無い、ログをDBと同じホストにだけ保存 | CWE-778。ISM-1537 |
-| DB-LOG-06 | SRC | Low | ログに書く外部入力の改行・制御文字を無害化する | クエリ文字列や入力値をそのままログ1行に連結 | CWE-117 |
+| DB-LOG-01 | SRC | Medium | Do not return DB errors (syntax errors, constraint violations, column names) or stack traces to the client | `res.send(err.message)`, `no such column` or `syntax error` in the response, returning the exception body | CWE-209 |
+| DB-LOG-02 | SRC | Medium | Do not leave queries or parameters containing passwords, tokens or personal information in logs | Logging full queries with bound values, ORM or driver query logging enabled by default or by configuration (no `logging: false` in Sequelize, Prisma `log: ['query']`, SQLAlchemy `echo=True`), recording parameters with `log_statement = 'all'` | CWE-532 |
+| DB-LOG-03 | SRC+CFG+OPS | Medium | Record security-relevant DB events. These are: access to and changes of important data, creation of users (especially privileged ones), changes of roles and privileges and attempts at escalation, structural (schema) changes, administrator operations, logon and logoff, and failures | No audit configuration (`pgaudit`, `log_connections`, MySQL audit plugin), no recording in the code that changes privileges or roles | CWE-778. ISM-1537 |
+| DB-LOG-04 | SRC+CFG | Low | Record anomalous queries (containing comments, with multiple embedded queries, using executable commands) so they can be detected | No recording of query failures or errors, use of `xp_cmdshell` or `COPY ... PROGRAM` | CWE-778. ISM-1537 |
+| DB-LOG-05 | CFG+OPS | Low | Aggregate DB logs centrally and keep them in a place where they cannot be tampered with | No log forwarding configuration, logs stored only on the same host as the DB | CWE-778. ISM-1537 |
+| DB-LOG-06 | SRC | Low | Neutralize line breaks and control characters in external input written to logs | Query strings or input values concatenated as is into one log line | CWE-117 |
 
-注: ログが実際に取得・集約されているかはリポジトリでは確かめられない。設定が無いことだけを根拠に高い重大度を付けず、運用の確認は `ops-requests.md` に回す。
+Note: Whether logs are actually collected and aggregated cannot be confirmed from the repository. Do not assign a high severity based only on the absence of a setting; send the operational check to `ops-requests.md`.

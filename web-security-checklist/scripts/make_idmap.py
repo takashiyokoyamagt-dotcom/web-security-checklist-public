@@ -1,30 +1,33 @@
 #!/usr/bin/env python3
-"""一時ID対応表（TSV）と --fill-ids 用JSONを、5cの合成結果から機械生成する（標準ライブラリのみ）。
-手で振った最終番号のずれで、Writerの入力の連鎖切断の相手が誤った事例（docs/HISTORY.md 43節）の再発防止。
-単独項目（群に入らない指摘）も、1件だけの members として入力に含める。
+"""Generate the temporary-ID mapping table (TSV) and the JSON for --fill-ids mechanically from the 5c composition result
+(standard library only). Prevents a recurrence of the case where final numbers assigned by hand drifted and the
+chain-cut partners in the Writer's input were wrong (docs/HISTORY.md section 43).
+Single items (findings not in a group) are included in the input as members with a single entry.
 
-入力:
-  --members members.json  {"<作業用ID>": ["<5bの一時ID>", ...]}  最終項目ごとの構成一時ID（5cの合成結果）。
-                          値が {"members": [...], ...} の辞書でもよい（合成の中間ファイルをそのまま渡せる）
-  --final   final.json    {"<作業用ID>": "5.N"}                  最終番号
-出力:
-  --out-tsv  idmap.tsv    temp_id<TAB>final_number<TAB>work_id（ヘッダ付き。
-                          最終番号の数値順→一時ID順）。check_5b_clique.py（第2引数）と
-                          check_cvss_decisions.py --mapping が読む
-  --out-json idmap.json   {"<構成一時IDを昇順に+で連結>": "5.N"}。
-                          check_cvss_decisions.py --fill-ids --idmap が読む。
-                          cvss-decisions.jsonl の tmp も同じ連結形（昇順）で書くこと
-  --strip-hyphen          一時IDからハイフン類を除いて出力する（check_5b_clique.py はハイフン入りIDを扱えない。
-                          例: R01-01 → R0101。members 側の元の綴りは変えない）
-検査（NGなら何も書かず終了コード1）:
-  一時IDの重複（同じ項目内・別項目にまたがる。ハイフン除去後の衝突を含む） / members と final の作業用IDの不一致 /
-  同じ最終番号が複数の作業用IDに付く / 最終番号の形式（5.N、Nは1から欠番なしの連番） /
-  IDの文字種（英数字と . のみ。ハイフンは --strip-hyphen で除去するか、IDを直す） / 空の項目 / 作業用IDの空白・タブ。
-  空入力（最終項目が0件） / JSONの同じキーの重複（--members・--final とも）。
-  大文字小文字だけが違う一時ID（a1 と A1）はWARN（NGにしない。ID表記の揺れの疑い）。
-出力先: 既存のファイルは上書きする。出力先ディレクトリが無い・書けないときはNG（何も残さない）。
-  TSVとJSONは、両方を一時ファイル（<出力先>.tmp）に書いてから置き換える。
-終了コード 0=OK 1=NG（入力不正を含む）。--self-test で自己検査。Python 3.9以上で動く。"""
+Input:
+  --members members.json  {"<work ID>": ["<5b temporary ID>", ...]}  member temporary IDs of each final item (the 5c
+                          composition result). A value may also be a dict {"members": [...], ...} (the intermediate
+                          composition file can be passed as is)
+  --final   final.json    {"<work ID>": "5.N"}                       final numbers
+Output:
+  --out-tsv  idmap.tsv    temp_id<TAB>final_number<TAB>work_id (with a header; in numeric order of the final number,
+                          then temporary ID order). Read by check_5b_clique.py (2nd argument) and
+                          check_cvss_decisions.py --mapping
+  --out-json idmap.json   {"<member temporary IDs joined with + in ascending order>": "5.N"}.
+                          Read by check_cvss_decisions.py --fill-ids --idmap.
+                          Write the tmp of cvss-decisions.jsonl in the same joined form (ascending)
+  --strip-hyphen          output temporary IDs with hyphen-like characters removed (check_5b_clique.py cannot handle
+                          IDs with hyphens; e.g. R01-01 -> R0101. The original spelling in members is not changed)
+Checks (on NG nothing is written, exit code 1):
+  duplicate temporary IDs (within an item or across items, including collisions after removing hyphens) / work IDs that
+  differ between members and final / the same final number on several work IDs / final number format (5.N, N a
+  sequence from 1 without gaps) / ID characters (letters, digits and . only; remove hyphens with --strip-hyphen or fix
+  the IDs) / empty items / spaces or tabs in work IDs. Empty input (0 final items) / duplicate keys in the JSON (both
+  --members and --final).
+  Temporary IDs that differ only in case (a1 and A1) are a WARN (not NG; a suspected inconsistency in ID spelling).
+Output files: existing files are overwritten. A missing or unwritable output directory is NG (nothing is left behind).
+  Both the TSV and the JSON are written to temporary files (<output>.tmp) first and then moved into place.
+Exit code 0=OK 1=NG (including invalid input). --self-test runs the self-test. Runs on Python 3.9+."""
 
 from __future__ import annotations
 
@@ -47,38 +50,38 @@ def _members_of(work, v, errs):
     if isinstance(v, dict) and "members" in v:
         v = v["members"]
     if not isinstance(v, list) or not v:
-        errs.append(f"{work}: membersが空、または一時IDの配列でない")
+        errs.append(f"{work}: members is empty or not an array of temporary IDs")
         return None
     if not all(isinstance(x, str) and x.strip() for x in v):
-        errs.append(f"{work}: membersに文字列でない・空の一時IDがある")
+        errs.append(f"{work}: members has a temporary ID that is not a string or is empty")
         return None
     return list(v)
 
 
 def build(members, final, strip_hyphen=False, warns=None):
-    """戻り値 (errs, tsv_text, json_dict)。errs が空でなければ後ろ2つは None。
-    warns にリストを渡すと、NGにしない注意（大文字小文字だけが違うID）を追記する"""
+    """Returns (errs, tsv_text, json_dict). If errs is not empty, the last two are None.
+    If a list is passed as warns, cautions that are not NG (IDs differing only in case) are appended to it"""
     errs: list[str] = []
     if not isinstance(members, dict) or not isinstance(final, dict):
-        return ["members・finalはJSONオブジェクト"], None, None
+        return ["members and final must be JSON objects"], None, None
     if not members and not final:
-        return ["入力が空（最終項目が0件）。members・finalに項目が要る"], None, None
+        return ["empty input (0 final items); members and final need items"], None, None
     mem: dict[str, list[str]] = {}
     for w, v in members.items():
         if not isinstance(w, str) or not w.strip() or re.search(r"\s", w):
-            errs.append(f"作業用ID {w!r}: 空・空白・タブ・改行を含む")
+            errs.append(f"work ID {w!r}: empty, or contains a space, tab or newline")
             continue
         m = _members_of(w, v, errs)
         if m is not None:
             mem[w] = m
     for k in sorted(set(members) - set(final), key=str):
-        errs.append(f"{k}: membersにあるがfinalに無い（最終番号が無い）")
+        errs.append(f"{k}: in members but not in final (no final number)")
     for k in sorted(set(final) - set(members), key=str):
-        errs.append(f"{k}: finalにあるがmembersに無い（構成一時IDが無い）")
+        errs.append(f"{k}: in final but not in members (no member temporary IDs)")
     nums: dict[str, str] = {}
     for w, n in final.items():
         if not isinstance(n, str) or not FINAL_RE.fullmatch(n):
-            errs.append(f"{w}: 最終番号 {n!r} が 5.N の形でない（Nは1以上の整数）")
+            errs.append(f"{w}: final number {n!r} is not of the form 5.N (N an integer >= 1)")
             continue
         nums[w] = n
     byn: dict[str, list[str]] = {}
@@ -86,17 +89,17 @@ def build(members, final, strip_hyphen=False, warns=None):
         byn.setdefault(n, []).append(w)
     for n, ws in sorted(byn.items(), key=lambda x: int(x[0][2:])):
         if len(ws) > 1:
-            errs.append(f"最終番号 {n} が複数の作業用IDに付いている: {sorted(ws)}")
+            errs.append(f"final number {n} is on several work IDs: {sorted(ws)}")
     if byn:
         got = sorted(int(n[2:]) for n in byn)
         miss = sorted(set(range(1, max(got) + 1)) - set(got))
         if miss:
             errs.append(
-                "最終番号が1からの連番でない（欠番: "
+                "final numbers are not a sequence from 1 (missing: "
                 + ", ".join(f"5.{x}" for x in miss)
-                + "）"
+                + ")"
             )
-    seen: dict[str, str] = {}  # 出力する一時ID → 作業用ID
+    seen: dict[str, str] = {}  # output temporary ID -> work ID
     out: dict[str, list[str]] = {}
     hyph: list[str] = []
     for w, ids in mem.items():
@@ -109,21 +112,22 @@ def build(members, final, strip_hyphen=False, warns=None):
                 if any(c in HYPHENS for c in o):
                     hyph.append(t)
                 else:
-                    errs.append(f"{w}: 一時ID {t!r} が英数字と . のみでない")
+                    errs.append(f"{w}: temporary ID {t!r} is not letters, digits and . only")
                 continue
             if o in seen:
-                where = "同じ項目内" if seen[o] == w else f"{seen[o]}と重複"
-                note = f"（元の綴り {t!r}）" if o != t else ""
-                errs.append(f"一時ID {o}{note} が重複: {w}（{where}）")
+                where = "within the same item" if seen[o] == w else f"duplicate of {seen[o]}"
+                note = f" (original spelling {t!r})" if o != t else ""
+                errs.append(f"temporary ID {o}{note} is duplicated: {w} ({where})")
                 continue
             seen[o] = w
             outs.append(o)
         out[w] = outs
     if hyph:
         errs.append(
-            f"ハイフンのある一時IDが{len(hyph)}件（例: {', '.join(hyph[:3])}）。"
-            "ヒント: check_5b_clique.py はハイフン入りの一時IDを扱えない。"
-            "--strip-hyphen で除去する（5bのペア表・群表も除去後のIDで書く）か、IDを英数字に直す"
+            f"{len(hyph)} temporary ID(s) with hyphens (e.g. {', '.join(hyph[:3])}). "
+            "Hint: check_5b_clique.py cannot handle temporary IDs with hyphens. "
+            "Remove them with --strip-hyphen (write the 5b pair table and group table with the stripped IDs too) "
+            "or change the IDs to letters and digits"
         )
     if errs:
         return errs, None, None
@@ -134,7 +138,7 @@ def build(members, final, strip_hyphen=False, warns=None):
         for k, v in sorted(low.items()):
             if len(v) > 1:
                 warns.append(
-                    f"大文字小文字だけが違う一時ID {sorted(v)}（表記の揺れでないか確認）"
+                    f"temporary IDs differing only in case {sorted(v)} (check for inconsistent spelling)"
                 )
     rows = []
     jdict = {}
@@ -153,7 +157,7 @@ def _pairs(pairs):
     keys = [k for k, _ in pairs]
     dup = sorted({k for k in keys if keys.count(k) > 1})
     if dup:
-        raise ValueError(f"JSONに同じキーが重複している: {dup}")
+        raise ValueError(f"duplicate key in the JSON: {dup}")
     return dict(pairs)
 
 
@@ -166,7 +170,7 @@ def run(members_p, final_p, tsv_p, json_p, strip_hyphen=False):
     try:
         members, final = _load(members_p), _load(final_p)
     except (OSError, ValueError) as e:
-        print("NG: 入力を読めない:", e)
+        print("NG: cannot read input:", e)
         return 1
     warns: list[str] = []
     errs, tsv, jd = build(members, final, strip_hyphen, warns)
@@ -175,7 +179,7 @@ def run(members_p, final_p, tsv_p, json_p, strip_hyphen=False):
     if errs:
         for e in errs:
             print("NG:", e)
-        print(f"RESULT: NG ({len(errs)}件。出力ファイルは書いていない)")
+        print(f"RESULT: NG ({len(errs)}; no output file written)")
         return 1
     outs = [
         (p, text)
@@ -190,7 +194,7 @@ def run(members_p, final_p, tsv_p, json_p, strip_hyphen=False):
         for (
             p,
             text,
-        ) in outs:  # 先に全部を一時ファイルへ書く（途中で失敗しても出力先は変わらない）
+        ) in outs:  # write everything to temporary files first (outputs stay unchanged on failure)
             made.append(p + ".tmp")
             with open(made[-1], "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
@@ -200,11 +204,11 @@ def run(members_p, final_p, tsv_p, json_p, strip_hyphen=False):
         for tmp in made:
             with contextlib.suppress(OSError):
                 os.remove(tmp)
-        print("NG: 出力を書けない:", e)
-        print("RESULT: NG (出力先を確かめる。一時ファイルは消した)")
+        print("NG: cannot write output:", e)
+        print("RESULT: NG (check the output location; temporary files removed)")
         return 1
     n_t = len(tsv.splitlines()) - 1
-    print(f"RESULT: OK (最終項目{len(jd)}件、一時ID{n_t}件)")
+    print(f"RESULT: OK ({len(jd)} final item(s), {n_t} temporary ID(s))")
     return 0
 
 
@@ -222,57 +226,57 @@ def selftest():
         "U3\t5.1\tF2\nI3\t5.2\tF1\nU1\t5.2\tF1\nR10\t5.3\tS1\n"
     ), repr(tsv)
     assert list(jd.items()) == [("U3", "5.1"), ("I3+U1", "5.2"), ("R10", "5.3")], jd
-    # 5.10 は 5.9 の後（数値順）、連結キーは文字列の昇順
+    # 5.10 comes after 5.9 (numeric order); joined keys in ascending string order
     m = {f"W{i}": [f"X{i:02d}"] for i in range(1, 11)}
     m["W3"] = ["B2", "A9", "A10"]
     f = {f"W{i}": f"5.{i}" for i in range(1, 11)}
     errs, tsv, jd = build(m, f)
     assert not errs and [r.split("\t")[1] for r in tsv.splitlines()[1:]][-1] == "5.10"
     assert jd["A10+A9+B2"] == "5.3", jd
-    # members の値が辞書（合成の中間ファイル）でもよい
+    # members values may be dicts (intermediate composition file)
     errs, _, jd = build({"F1": {"members": ["A1", "B1"], "x": 1}}, {"F1": "5.1"})
     assert not errs and jd == {"A1+B1": "5.1"}
-    # ハイフン除去
+    # hyphen removal
     errs, tsv, jd = build({"F1": ["R01-01", "SCA-01"]}, {"F1": "5.1"}, True)
     assert not errs and jd == {"R0101+SCA01": "5.1"}, (errs, jd)
 
     def ng(name, m, f, want, strip=False):
         errs, tsv, jd = build(m, f, strip)
-        assert errs and tsv is None and jd is None, f"[未検出!] {name}"
-        assert any(want in e for e in errs), f"[メッセージ不一致] {name}: {errs}"
-        print(f"[NG検出] {name}")
+        assert errs and tsv is None and jd is None, f"[not detected!] {name}"
+        assert any(want in e for e in errs), f"[message mismatch] {name}: {errs}"
+        print(f"[NG detected] {name}")
 
     m, f = good()
-    ng("一時IDが別項目で重複", {**m, "F2": ["U3", "I3"]}, f, "重複")
-    ng("一時IDが同じ項目内で重複", {**m, "F2": ["U3", "U3"]}, f, "同じ項目内")
-    ng("ハイフン除去後の衝突", {"F1": ["R01-01", "R0101"]}, {"F1": "5.1"}, "重複", True)
-    ng("finalに無い作業用ID", {**m, "F9": ["Z1"]}, f, "finalに無い")
-    ng("membersに無い作業用ID", m, {**f, "F9": "5.4"}, "membersに無い")
-    ng("最終番号の重複", m, {**f, "S1": "5.1"}, "複数の作業用ID")
-    ng("最終番号の欠番", m, {**f, "S1": "5.5"}, "連番でない")
-    ng("5.1から始まらない", {"F1": ["A1"]}, {"F1": "5.2"}, "欠番: 5.1")
-    ng("最終番号の形式（5.0）", m, {**f, "S1": "5.0"}, "5.N の形でない")
-    ng("最終番号の形式（数値）", m, {**f, "S1": 3}, "5.N の形でない")
-    ng("最終番号の形式（前置の空白）", m, {**f, "S1": " 5.3"}, "5.N の形でない")
-    ng("ハイフン入りID（除去なし）", {"F1": ["R01-01"]}, {"F1": "5.1"}, "ハイフン")
-    ng("ハイフンのヒント", {"F1": ["R01-01"]}, {"F1": "5.1"}, "--strip-hyphen")
-    ng("文字種（空白）", {"F1": ["A B"]}, {"F1": "5.1"}, "英数字と . のみでない")
-    ng("文字種（_）", {"F1": ["A_B"]}, {"F1": "5.1"}, "英数字と . のみでない")
-    ng("空のmembers", {"F1": []}, {"F1": "5.1"}, "空")
-    ng("空の一時ID", {"F1": ["A1", " "]}, {"F1": "5.1"}, "空の一時ID")
-    ng("作業用IDにタブ", {"F\t1": ["A1"]}, {"F\t1": "5.1"}, "空白・タブ")
-    ng("JSONオブジェクトでない", [], {}, "JSONオブジェクト")
-    ng("空入力", {}, {}, "入力が空")
+    ng("temporary ID duplicated across items", {**m, "F2": ["U3", "I3"]}, f, "duplicate")
+    ng("temporary ID duplicated within an item", {**m, "F2": ["U3", "U3"]}, f, "within the same item")
+    ng("collision after hyphen removal", {"F1": ["R01-01", "R0101"]}, {"F1": "5.1"}, "duplicate", True)
+    ng("work ID not in final", {**m, "F9": ["Z1"]}, f, "not in final")
+    ng("work ID not in members", m, {**f, "F9": "5.4"}, "not in members")
+    ng("duplicate final number", m, {**f, "S1": "5.1"}, "several work IDs")
+    ng("gap in final numbers", m, {**f, "S1": "5.5"}, "not a sequence")
+    ng("does not start at 5.1", {"F1": ["A1"]}, {"F1": "5.2"}, "missing: 5.1")
+    ng("final number format (5.0)", m, {**f, "S1": "5.0"}, "not of the form 5.N")
+    ng("final number format (number)", m, {**f, "S1": 3}, "not of the form 5.N")
+    ng("final number format (leading space)", m, {**f, "S1": " 5.3"}, "not of the form 5.N")
+    ng("ID with hyphen (no removal)", {"F1": ["R01-01"]}, {"F1": "5.1"}, "hyphen")
+    ng("hyphen hint", {"F1": ["R01-01"]}, {"F1": "5.1"}, "--strip-hyphen")
+    ng("characters (space)", {"F1": ["A B"]}, {"F1": "5.1"}, "not letters, digits and . only")
+    ng("characters (_)", {"F1": ["A_B"]}, {"F1": "5.1"}, "not letters, digits and . only")
+    ng("empty members", {"F1": []}, {"F1": "5.1"}, "empty")
+    ng("empty temporary ID", {"F1": ["A1", " "]}, {"F1": "5.1"}, "is empty")
+    ng("tab in work ID", {"F\t1": ["A1"]}, {"F\t1": "5.1"}, "space, tab")
+    ng("not a JSON object", [], {}, "JSON objects")
+    ng("empty input", {}, {}, "empty input")
     w: list[str] = []
     errs, _, _ = build(
         {"F1": ["a1"], "F2": ["A1"]}, {"F1": "5.1", "F2": "5.2"}, False, w
     )
-    assert not errs and w and "大文字小文字" in w[0], (errs, w)
+    assert not errs and w and "only in case" in w[0], (errs, w)
     w = []
     build({"F1": ["a1"], "F2": ["B1"]}, {"F1": "5.1", "F2": "5.2"}, False, w)
     assert not w, w
-    print("[WARN検出] 大文字小文字だけが違うID(NGにしない)")
-    # ファイル入出力（ファイルが書かれる／NGなら書かれない）
+    print("[WARN detected] IDs differing only in case (not NG)")
+    # file I/O (files are written / not written on NG)
     with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
         p = lambda n: os.path.join(d, n)
         m, f = good()
@@ -291,7 +295,7 @@ def selftest():
         open(p("bad.json"), "w").write("{bad")
         assert run(p("bad.json"), p("f.json"), p("x.tsv"), None) == 1
         assert run(p("none.json"), p("f.json"), p("x.tsv"), None) == 1
-        # JSONの重複キー（--members・--finalとも）
+        # duplicate JSON keys (both --members and --final)
         open(p("dm.json"), "w").write(
             '{"F1": ["A"], "F1": ["B"], "F2": ["C"], "S1": ["D"]}'
         )
@@ -299,22 +303,22 @@ def selftest():
         for mm, ff in (("dm.json", "f.json"), ("m.json", "df.json")):
             assert run(p(mm), p(ff), p("dup.tsv"), None) == 1
         assert not os.path.exists(p("dup.tsv"))
-        # 空入力
+        # empty input
         open(p("e.json"), "w").write("{}")
         assert run(p("e.json"), p("e.json"), p("e.tsv"), None) == 1
         assert not os.path.exists(p("e.tsv"))
-        # 出力先ディレクトリが無い: トレースバックでなくNG。片方だけ残らない
+        # missing output directory: NG, not a traceback; neither file is left behind
         nodir = os.path.join(d, "nodir")
         assert (
             run(p("m.json"), p("f.json"), p("ok2.tsv"), os.path.join(nodir, "x.json"))
             == 1
         )
         assert not os.path.exists(p("ok2.tsv")) and not os.path.exists(p("ok2.tsv.tmp"))
-        # 既存ファイルの上書き（仕様）
+        # existing files are overwritten (by design)
         open(p("o.tsv"), "w").write("old")
         assert run(p("m.json"), p("f.json"), p("o.tsv"), None) == 0
         assert open(p("o.tsv"), encoding="utf-8").read() == tsv_of(m, f)
-    print("self-test OK (正常系 + NG全ケース検出)")
+    print("self-test OK (normal cases + all NG cases detected)")
 
 
 def tsv_of(m, f):
@@ -336,5 +340,5 @@ if __name__ == "__main__":
         selftest()
         sys.exit(0)
     if not (a.members and a.final and (a.out_tsv or a.out_json)):
-        ap.error("--members・--final と、--out-tsv か --out-json が必要")
+        ap.error("--members and --final, and --out-tsv or --out-json, are required")
     sys.exit(run(a.members, a.final, a.out_tsv, a.out_json, a.strip_hyphen))

@@ -1,14 +1,14 @@
-# 接続情報と保存データの保護
+# Protection of connection information and stored data
 
-| ID | 証跡 | 重大度目安 | 確認内容 | 検出の手掛かり | 根拠 |
+| ID | Evidence | Indicative severity | What to check | Detection hints | Basis |
 | --- | --- | --- | --- | --- | --- |
-| DB-DATA-01 | SRC+CFG | Critical | 接続文字列・ユーザー名・パスワードをソース・設定ファイル・CI定義に書かない。環境変数やシークレットマネージャから注入する | `postgres://user:pass@`、`password:` の固定値、composeの `POSTGRES_PASSWORD=` 実値、CIのYAMLの平文 | CWE-798 |
-| DB-DATA-02 | CFG | High | 既定の管理者パスワード・空パスワード・推測しやすい値を使わない | `root`／空、`postgres/postgres`、`trust` 認証、`MYSQL_ALLOW_EMPTY_PASSWORD` | CWE-1392、CWE-521 |
-| DB-DATA-03 | CFG | Medium | サンプル設定（`.env.example`等）にはダミー値だけを置き、実値の `.env` は `.gitignore` に入れる | `.env.example` に実在しそうな接続先や鍵、`.gitignore` に `.env` が無い | CWE-798、CWE-540 |
-| DB-DATA-04 | SRC | High | パスワードは一方向ハッシュ（Argon2・bcrypt・scrypt）で保存する | 平文の `password` 列、MD5・SHA-1・ソルト無しSHA-256、可逆暗号での保存 | CWE-256、CWE-916 |
-| DB-DATA-05 | SRC+OPS | High | カード番号・マイナンバー等は保持しない設計を優先し、保持する場合は列単位の暗号化と鍵管理を行う | 機微な列の平文保存、鍵を同じDBやソースに置く実装 | CWE-311、CWE-312 |
-| DB-DATA-06 | SRC+OPS | Medium | データを機微度で分類し、不要な個人情報は保持しない | 個人情報・決済系の列に分類のコメントや扱いの区別が無い、使わない個人情報の収集 | CWE-359。ISM-0393 |
-| DB-DATA-07 | SRC+CFG+OPS | High | 本番データを非本番（開発・テスト・ステージング）へ持ち込まない。持ち込むなら本番同等に保護しマスキングする | CI・シードでの本番ダンプの復元（`pg_restore`・`mysql <`）、ダンプファイルのコミット、マスキング処理が無い | CWE-359。ISM-1274 |
-| DB-DATA-08 | SRC | Medium | シードに実在しそうな個人情報や、推測しやすい固定パスワードの管理者を入れない | `admin/password123`、実名・実住所風のデータ | CWE-1392、CWE-359 |
-| DB-DATA-09 | CFG+OPS | Medium | DBのデータファイル・ダンプ・バックアップにファイル単位のアクセス制御を付ける | Dockerfileの `chmod 777`、データディレクトリの共有ボリューム、ダンプの公開ディレクトリ配置 | CWE-732。ISM-1256 |
-| DB-DATA-10 | CFG+OPS | Low | 本番のマイグレーション前に、バックアップとロールバックの手順がある | 破壊的なマイグレーション（`DROP`・列削除）に戻し手順が無い | ISM-1274（関連） |
+| DB-DATA-01 | SRC+CFG | Critical | Do not write connection strings, user names or passwords in source, configuration files or CI definitions. Inject them from environment variables or a secrets manager | `postgres://user:pass@`, fixed values for `password:`, real values for `POSTGRES_PASSWORD=` in compose, plaintext in CI YAML | CWE-798 |
+| DB-DATA-02 | CFG | High | Do not use default administrator passwords, empty passwords or easily guessed values | `root`/empty, `postgres/postgres`, `trust` authentication, `MYSQL_ALLOW_EMPTY_PASSWORD` | CWE-1392, CWE-521 |
+| DB-DATA-03 | CFG | Medium | Put only dummy values in sample configuration (`.env.example`, etc.), and put the `.env` with real values in `.gitignore` | Realistic-looking connection targets or keys in `.env.example`, no `.env` in `.gitignore` | CWE-798, CWE-540 |
+| DB-DATA-04 | SRC | High | Store passwords with a one-way hash (Argon2, bcrypt, scrypt) | Plaintext `password` column, MD5, SHA-1, unsalted SHA-256, storage with reversible encryption | CWE-256, CWE-916 |
+| DB-DATA-05 | SRC+OPS | High | Prefer a design that does not retain card numbers, My Number (Japanese individual number), etc.; if they are retained, use column-level encryption and key management | Plaintext storage of sensitive columns, implementations that keep the key in the same DB or in the source | CWE-311, CWE-312 |
+| DB-DATA-06 | SRC+OPS | Medium | Classify data by sensitivity and do not retain unnecessary personal information | No classification comments or distinct handling for personal-information or payment columns, collection of personal information that is not used | CWE-359. ISM-0393 |
+| DB-DATA-07 | SRC+CFG+OPS | High | Do not bring production data into non-production (development, test, staging). If it is brought in, protect it to the production level and mask it | Restoring a production dump in CI or seeds (`pg_restore`, `mysql <`), committed dump files, no masking step | CWE-359. ISM-1274 |
+| DB-DATA-08 | SRC | Medium | Do not put realistic-looking personal information, or administrators with easily guessed fixed passwords, into seeds | `admin/password123`, data that looks like real names and addresses | CWE-1392, CWE-359 |
+| DB-DATA-09 | CFG+OPS | Medium | Apply file-level access control to DB data files, dumps and backups | `chmod 777` in a Dockerfile, data directory on a shared volume, dumps placed in a public directory | CWE-732. ISM-1256 |
+| DB-DATA-10 | CFG+OPS | Low | Before production migrations, there is a backup and rollback procedure | Destructive migrations (`DROP`, column removal) with no rollback procedure | ISM-1274 (related) |

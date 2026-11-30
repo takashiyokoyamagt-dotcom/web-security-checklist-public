@@ -2,7 +2,7 @@
 
 Webアプリのセキュリティを、**専門家が使うチェックリストの水準で**確かめるための Claude Code 用スキル（Agent Skill）です。
 
-IPA「安全なウェブサイトの作り方」、OWASP ASVS、OWASP Cheat Sheet Series、CWE Top 25 をまとめたチェックリスト（11カテゴリ）を使います。これに依存パッケージの既知脆弱性チェック（SCA）を加えて、Claude が次の3つの場面でセキュリティを確認します。
+IPA「安全なウェブサイトの作り方」、OWASP Top 10:2025、OWASP ASVS、OWASP Cheat Sheet Series、CWE Top 25 をまとめたチェックリスト（11カテゴリ）を使います。これに依存パッケージの既知脆弱性チェック（SCA）を加えて、Claude が次の3つの場面でセキュリティを確認します。
 
 | モード | 使う場面 | 何をするか | 出力 |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ IPA「安全なウェブサイトの作り方」、OWASP ASVS、OWASP Cheat Shee
 
 - 版: **v2.0.0**（[CHANGELOG.md](./CHANGELOG.md)）
 - ライセンス: [MIT](./LICENSE)
-- 文書と出力は日本語です。
+- 報告書は英語か日本語で書きます。既定は依頼の言語です。スキル本体の手順書は英語です。
 
 ---
 
@@ -36,13 +36,17 @@ IPA「安全なウェブサイトの作り方」、OWASP ASVS、OWASP Cheat Shee
 
 ## 特徴
 
-- **広く使われている4つの基準を1つにまとめています。**
-  - IPA「安全なウェブサイトの作り方」
+- **広く使われている基準を1つにまとめています。**
+  - IPA「安全なウェブサイトの作り方」（日本語の報告書のみ）
+  - OWASP Top 10:2025
   - OWASP ASVS 5.0
   - OWASP Cheat Sheet Series
   - CWE Top 25
+  - OWASP API Security Top 10:2023（HTTP API があるときのみ）
+  - NIST SP 800-63B-4（認証とセッション管理の指摘のみ）
 
-  指摘には、どの基準のどの項目に当たるか（IPA の章、ASVS の項番、Cheat Sheet の名前、CWE 番号）を必ず付けます。
+  指摘には、どの基準のどの項目に当たるか（IPA の章、Top 10 の項目、ASVS の項番、Cheat Sheet の名前、CWE 番号など）を必ず付けます。Top 10、API Top 10、NIST の対応は、指摘の CWE とカテゴリからスクリプトが付けます。
+- **報告書の言語を選べます。** 英語（`en`）か日本語（`ja`）です。依頼の言語が既定で、モード3では始める前に確認して `work/run-config.json` に記録します。英語の報告書では、IPA の代わりに OWASP Top 10:2025 を使います。
 - **誤検知を減らすために、攻撃と反証を分けています。**
   - Red Team のエージェントが脆弱性の候補を挙げます。
   - 別の Blue Team のエージェントが実際のコード全体を読み、悪用できるかを検証・反証します。
@@ -205,8 +209,8 @@ Windows、macOS、Linux で動くように作っています。同梱スクリ�
 | ファイル | 内容 |
 | --- | --- |
 | `security-audit-report.md` | 統合報告書。表紙情報（対象、報告書番号、作成日、機密区分）、改訂履歴、目次、重大度別の要約、実施メタデータ、カテゴリ別の実施状況、指摘の詳細、SCA の結果、運用の確認依頼 |
-| `security-audit-report.html` | 同じ内容の HTML 版。「統合 / IPA / OWASP ASVS / OWASP Cheat Sheet / CWE Top 25 / SCA / ISM」を切り替えて、出典ごとに指摘を絞り込める |
-| `security-audit-report-<出典>.md` | 出典別の報告書（例: `-ipa.md`、`-owasp-asvs.md`、`-cwe-top25.md`、`-sca.md`）。「IPA の基準だけで見た結果」のように説明したいときに使う |
+| `security-audit-report.html` | 同じ内容の HTML 版。「統合 / IPA / OWASP Top 10 / OWASP API / OWASP ASVS / OWASP Cheat Sheet / NIST SP 800-63B / CWE / ISM / SCA」を切り替えて、出典ごとに指摘を絞り込める（IPA は日本語の報告書のみ） |
+| `security-audit-report-<出典>.md` | 出典別の報告書（例: `-ipa.md`、`-owasp-top10.md`、`-owasp-asvs.md`、`-cwe-top25.md`、`-sca.md`）。「IPA の基準だけで見た結果」のように説明したいときに使う |
 | `findings.jsonl`、`cvss-decisions.jsonl` | 指摘と CVSS 判定の機械可読な記録 |
 
 指摘1件ごとには、次の内容が載ります。
@@ -214,7 +218,7 @@ Windows、macOS、Linux で動くように作っています。同梱スクリ�
 - 題名、重大度、CVSS v3.1・v4.0（ベクターとスコア）、判定（CONFIRMED・PLAUSIBLE）
 - 該当箇所（ファイルと行番号）と、コードの問題点
 - 攻撃のシナリオと影響
-- 根拠（IPA、ASVS、Cheat Sheet、CWE）
+- 根拠（IPA、OWASP Top 10、ASVS、Cheat Sheet、CWE など）
 - 修正 diff と、修正後に残るリスクや別の経路
 
 報告書の見た目は、取引先への提出にも使える、落ち着いた監査報告書の形式にしています。読み方の詳しい説明は [`docs/USAGE_GUIDE.md`](./web-security-checklist/docs/USAGE_GUIDE.md) の「レポートの読み方」にあります。
@@ -227,6 +231,8 @@ Windows、macOS、Linux で動くように作っています。同梱スクリ�
 | --- | --- | --- | --- |
 | 改善前の版（3回） | 約2,500万〜2,800万 | 22 | 26〜36件 |
 | v2.0.0 | 約8,100万 | 55 | 42件 |
+
+公開の脆弱なアプリ DVNA（Node.js/Express と MySQL、監査対象78ファイル）では、モード3の1回が約9,100万〜1億400万トークン、作業時間は約60〜85分でした（2026-11-29〜30、英語版・日本語版の報告書で計3回）。
 
 - **トークンの数え方:**
   - 進行役とすべてのサブエージェントの入力、キャッシュの作成、キャッシュの読み込み、出力の合計です。
@@ -249,8 +255,11 @@ v2.0.0 は、意図的に脆弱性を入れた評価用アプリで確かめて�
 | CVSS の算定と記録 | 確認項目 4/4 |
 | モード3（サンプルアプリ、正解表21項目） | 19項目を検出（ほかに一部検出1、未検出1） |
 | モード3（DB 評価用アプリ、必須25項目） | 22項目を検出 |
+| モード3（公開の脆弱なアプリ DVNA、正解表22項目） | 21項目を検出（英語・日本語の報告書とも。未検出はソースから見えない監視・アラート） |
 
-同梱スクリプトの自己検査（40件）は、Windows、Linux、macOS 向けに用意しています。Windows と Linux では、Python 3.9・3.12 で通ることを確かめました。
+DVNA の正解表は、DVNA に付属する解説文書から作りました。監査の対象からは、解説文書、README、アプリ内の学習用ページを除いています。
+
+同梱スクリプトの自己検査（43件）は、Windows、Linux、macOS 向けに用意しています。Windows と Linux では、Python 3.9・3.12 で通ることを確かめました。
 
 ## 制約と注意
 
@@ -276,9 +285,9 @@ web-security-checklist/
 │   ├── core/                全モード共通の原則、エージェントの役割、結果の受け渡し
 │   ├── design/              設計書がある場合の扱い
 │   ├── lang/                言語別の実装例（Node.js/TypeScript、Python、Java）
-│   └── sources/             基準（IPA、ASVS、Cheat Sheet、CWE）の整理と版
+│   └── sources/             基準（IPA、OWASP Top 10・API Top 10、ASVS、Cheat Sheet、NIST、CWE）の整理と版
 ├── scripts/                 スタック検出、SCA、指摘の集約、CVSS 計算、報告書の組み立て、各種検査
-├── assets/templates/        報告書のテンプレート（Markdown・HTML）
+├── assets/templates/        報告書のテンプレート（Markdown・HTML。en/ と ja/）
 ├── adapters/                Claude Code 以外の環境向けの雛形
 ├── docs/
 │   ├── USAGE_GUIDE.md       予備知識がない人向けの詳しい使い方とチェック項目の解説
@@ -299,15 +308,18 @@ Claude Code 以外では、Red と Blue のエージェントを分けて動か�
 ## 出典
 
 - IPA「安全なウェブサイトの作り方」 https://www.ipa.go.jp/security/vuln/websecurity/about.html
+- OWASP Top 10:2025 https://owasp.org/Top10/
+- OWASP API Security Top 10:2023 https://owasp.org/API-Security/
 - OWASP ASVS https://owasp.org/www-project-application-security-verification-standard/
 - OWASP Cheat Sheet Series https://cheatsheetseries.owasp.org/
 - CWE Top 25 https://cwe.mitre.org/top25/
+- NIST SP 800-63B-4 https://pages.nist.gov/800-63-4/sp800-63b.html
 - CVSS（FIRST） https://www.first.org/cvss/
 - EPSS（FIRST） https://www.first.org/epss/
 - CISA KEV https://www.cisa.gov/known-exploited-vulnerabilities-catalog
 - ACSC ISM https://www.cyber.gov.au/ism
 
-チェックリストは各基準の要点を日本語でまとめ直し、出典を示したものです。原文を転載してはいません。各基準の著作権とライセンスは、それぞれの作成者にあります。
+チェックリストは各基準の要点を英語でまとめ直し、出典を示したものです。原文を転載してはいません。各基準の著作権とライセンスは、それぞれの作成者にあります。
 
 ## ライセンス
 

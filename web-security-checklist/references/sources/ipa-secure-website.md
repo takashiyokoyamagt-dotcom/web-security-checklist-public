@@ -1,43 +1,43 @@
-# IPA「安全なウェブサイトの作り方」参照メモ
+# IPA "How to Secure Your Website" (安全なウェブサイトの作り方) reference notes
 
-出典: 独立行政法人情報処理推進機構(IPA) 「安全なウェブサイトの作り方」
+Source: Information-technology Promotion Agency, Japan (IPA), "How to Secure Your Website" (安全なウェブサイトの作り方; Japanese-language publication)
 https://www.ipa.go.jp/security/vuln/websecurity.html
-（改訂第7版など、公開されている最新版を参照すること）
+(Refer to the latest published edition, such as the 7th revised edition (改訂第7版).)
 
-`principles.md` の各カテゴリはこの資料の構成をベースに整理しています。特に以下の章はレビュー時に
-根拠として引用してください（引用は要点のみ、著作権に配慮し全文転載はしない）。
+The categories of `principles.md` are organized on the basis of the structure of this document. In particular, cite the chapters below
+as the basis during reviews (cite only the key points; out of respect for copyright, do not reproduce the full text).
 
-> **章構成について（2026-09-08、WebSearchで実際の目次を確認の上、以前の記述を訂正）**:
-> 以前の版のこのメモは章番号を誤って記載していた（「3章が個別の脆弱性」としていたが誤り）。
-> 実際の構成は以下の通り:
-> - **1章「ウェブアプリケーションのセキュリティ実装」**: SQLインジェクション、OSコマンド・
->   インジェクション、パス名パラメータの未検証・ディレクトリトラバーサル、セッション管理の不備、
->   クロスサイトスクリプティング、CSRF、HTTPヘッダインジェクション、メールヘッダインジェクション、
->   クリックジャッキング、バッファオーバーフロー、アクセス制御や認可制御の不備、という
->   **11種類の脆弱性**について、脅威・影響を受けやすいサイトの特徴・根本的解決・保険的対策を
->   個別に解説する、最も引用頻度が高い章。各脆弱性の解説内で「根本的解決（脆弱性の原因そのものを
->   無くす）」と「保険的対策（被害を軽減する）」を区別しており、レビューコメントで
->   「これは根本的解決になっているか、保険的対策に留まっているか」を明示する際にはこの区別を使う。
-> - **2章「ウェブサイトの安全性向上のための取り組み」**: Webサーバの運用・パスワードの取り扱い等、
->   運用面の対策（HTTPS化、セキュリティ設定関連の話題を含む）。
-> - **3章「失敗例」**: 実際のソースコード例と修正例を伴う失敗事例集（8種類）。個別の原則的な
->   チェック項目の根拠として引用するより、実装レビューで具体例を示したいときに向く。
-> - 「届出状況からみる脆弱性の傾向」等の統計データは、上記1〜3章とは別の統計資料
->   （届出状況・調査報告等）に記載されており、本SKILLでは`principles.md`の各カテゴリの
->   根拠としては使わない。
+> **About the chapter structure (2026-09-08: the actual table of contents was checked with WebSearch and the earlier description corrected)**:
+> An earlier version of these notes gave the chapter numbers incorrectly (it said "chapter 3 covers the individual vulnerabilities", which was wrong).
+> The actual structure is as follows:
+> - **Chapter 1 "Security implementation of web applications" (ウェブアプリケーションのセキュリティ実装)**: the chapter cited most often. It explains
+>   **11 types of vulnerabilities** one by one — threats, characteristics of sites that are likely to be affected, fundamental solutions and
+>   safeguard measures: SQL injection (SQLインジェクション), OS command injection (OSコマンド・インジェクション),
+>   unchecked path name parameters / directory traversal (パス名パラメータの未検証・ディレクトリトラバーサル), improper session management (セッション管理の不備),
+>   cross-site scripting (クロスサイトスクリプティング), CSRF, HTTP header injection (HTTPヘッダインジェクション), mail header injection (メールヘッダインジェクション),
+>   clickjacking (クリックジャッキング), buffer overflow (バッファオーバーフロー), and missing or improper access control and authorization control
+>   (アクセス制御や認可制御の不備). Within each vulnerability's explanation it distinguishes the "fundamental solution (根本的解決; removes the cause of
+>   the vulnerability itself)" from the "safeguard measure (保険的対策; reduces the damage)"; use this distinction when a review comment
+>   states "is this a fundamental solution, or does it stay a safeguard measure?".
+> - **Chapter 2 "Efforts to improve website security" (ウェブサイトの安全性向上のための取り組み)**: operational measures such as web server operation
+>   and password handling (including HTTPS adoption and topics related to security configuration).
+> - **Chapter 3 "Failure examples" (失敗例)**: a collection of failure cases (8 types) with actual source code examples and fixes. Rather than being cited
+>   as the basis for individual principle-level check items, it suits cases where you want to show a concrete example in an implementation review.
+> - Statistical data such as "vulnerability trends seen from reported cases" (届出状況からみる脆弱性の傾向) is in statistical materials separate from
+>   chapters 1–3 above (reporting status, survey reports, etc.), and this skill does not use it as the basis for
+>   the categories of `principles.md`.
 >
-> 参照した検索結果: IPA公式サイト(ipa.go.jp)の概要ページ記載および複数の第三者解説記事。
-> 正確な条文は必要に応じてユーザーに原典（https://www.ipa.go.jp/security/vuln/websecurity/about.html ）
-> の参照を促すこと。
+> Search results consulted: the overview page on the official IPA site (ipa.go.jp) and several third-party commentary articles.
+> When the exact wording is needed, ask the user to refer to the original (https://www.ipa.go.jp/security/vuln/websecurity/about.html ).
 
-- 1章: 個別の脆弱性と対策（上記11種類。それぞれ `principles.md` の該当カテゴリに対応。
-  例: SQLi/OSコマンドインジェクション/パス名パラメータ未検証→入力値検証、セッション管理の不備→
-  セッション管理、CSRF→通信・セキュリティ設定、アクセス制御や認可制御の不備→アクセス制御・認可）
-- 2章: HTTPS化・サーバ設定等の運用対策 → `principles.md`の通信・セキュリティ設定カテゴリの根拠として引用可
-- 3章: 失敗例（コード付き） → 具体的な実装例を示したいレビューコメントで補助的に引用可
+- Chapter 1: individual vulnerabilities and countermeasures (the 11 types above; each corresponds to a category of `principles.md`.
+  Examples: SQLi / OS command injection / unchecked path name parameters → Input Validation, improper session management →
+  Session Management, CSRF → Transport & Configuration, missing or improper access control and authorization control → Access Control / Authorization)
+- Chapter 2: operational measures such as HTTPS adoption and server configuration → may be cited as the basis for the Transport & Configuration category of `principles.md`
+- Chapter 3: failure examples (with code) → may be cited as a supplement in review comments that want to show a concrete implementation example
 
-## 使い方
-- モード1（生成）・モード2/3（レビュー）で指摘・提案を行う際、該当箇所があれば
-  「IPA『安全なウェブサイトの作り方』○章: ○○」の形式で根拠として添える。個別の脆弱性への言及は
-  基本的に**1章**（統計的傾向の話は2/3章ではなく別資料）であることに注意する。
-- このファイルはメモであり全文ではないため、詳細な条文が必要な場合はユーザーに原典参照を促す。
+## How to use
+- When making findings or proposals in mode 1 (generation) or modes 2/3 (review), attach it as the basis where a matching section exists,
+  in the form "IPA 'How to Secure Your Website' chapter N: <vulnerability name (Japanese name)>". Note that references to individual vulnerabilities are
+  basically to **chapter 1** (talk of statistical trends is in separate materials, not chapters 2/3).
+- This file is a set of notes, not the full text; when the detailed wording is needed, ask the user to refer to the original.

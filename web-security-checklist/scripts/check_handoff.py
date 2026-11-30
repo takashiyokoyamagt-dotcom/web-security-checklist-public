@@ -4,6 +4,7 @@
 Usage:
   python3 check_handoff.py --snapshot TARGET --save SNAPSHOT.json
   python3 check_handoff.py --check --target TARGET --snapshot SNAPSHOT.json --out FILE --role red|blue|judge|writer
+                           [--mask-file FILE] [--legacy]
   python3 check_handoff.py --schema red|blue|judge|writer
   python3 check_handoff.py --self-test
 
@@ -13,14 +14,21 @@ files are NG), then reads FILE as JSON Lines: every non-empty line must be a JSO
 object with the role's required keys, and the keys in TYPES must have their type (WRITER
 `annot`/`residual`/`code_ranges` arrays of strings, `alts` rows of 6 strings, JUDGE `r3`/`r4`
 objects: a string there is NG, since the renderers loop over it); a RED file_line range starting past the end of the
-target file is NG. A trailing `注入の疑い:`/`deviations:` line
-in the file is NG (those lines belong in the return value). Exit 0 and
+target file is NG. RED's `checklist_ids` must be a non-empty array of IDs that exist in the checklist documents of the
+row's categories (the NN of `red-NN.jsonl` = the principles.md section number, and the categories named in `category`):
+the table IDs of their files (CATEGORY_DOCS, e.g. DB-NET-08) or `P<section>.<item>` (the n-th `- [ ]` item of that
+principles.md section). An unknown ID is NG; a missing `checklist_ids` is NG unless `--legacy` (RED files of runs saved
+before 2026-11-30). A trailing `suspected-injection:`/`deviations:` line (or the legacy
+`注入の疑い:`) in the file is NG (those lines belong in the return value). Then FILE is masked in place: the secret
+values of the target's configuration files and of `--mask-file` (one value per line) become `<masked>`
+(check_secret_leak.mask_file). Exit 0 and
 `RESULT: OK`, or exit 1 and `RESULT: NG` with the reasons. references/core/handoff-files.md.
 --schema prints the keys of one output line for ROLE (required ones are the ones --check
 checks; the others are read by later scripts), for the orchestrator's delegation prompt.
 Stdlib only, Python 3.9+.
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -29,39 +37,49 @@ import shutil
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_secret_leak as csl  # noqa: E402
+
 SKIP_DIRS = {".git", "node_modules"}
-DESIGN = [(k, 0, "design-fields.mdを渡したとき") for k in
+DESIGN = [(k, 0, "when design-fields.md was passed") for k in
           ("intent", "design_refs", "behavior_change", "compat_class", "design_conflict", "alternatives")]
-WRITER_NOTE = {"code_ranges": '["file:start-end",…]（文字列の配列。最大3範囲・各15行以内）',
-               "annot": '["3行目: …","5行目: …"]（文字列の配列。1要素＝箇条書きの1行。1つの文字列にまとめない）',
-               "residual": "annotと同じ形（無ければ[]）", "compat": "①・②・③・②③・①③", "design_conflict": "有り／無し",
-               "alts": "[[案名,内容,メリット,デメリット,デグレの可能性,推奨度],…]（6つの文字列の配列の配列）"}
-# 1行のキー（名前, 必須か, 説明）。必須は --check が検査する。任意は後段のスクリプトが読む。--schema が表示する
+WRITER_NOTE = {"code_ranges": '["file:start-end",...] (an array of strings; at most 3 ranges, each within 15 lines)',
+               "annot": '["line 3: ...","line 5: ..."] (an array of strings; 1 element = 1 bullet line; do not join them '
+                        'into one string)',
+               "residual": "same form as annot ([] if none)", "compat": "① / ② / ③ / ②③ / ①③",
+               "design_conflict": "yes / no (the legacy 有り / 無し are read too)",
+               "alts": "[[option name,content,advantages,disadvantages,possibility of regression,recommendation],...] "
+                       "(an array of arrays of 6 strings)"}
+# keys of one line (name, required?, description). --check checks the required ones; later scripts read the optional
+# ones. --schema prints them
 SCHEMA = {
-    "red": [("id", 0, "作業ID（例 R03-01）。BLUEの`n`が指す。無ければ行順で R<NN>-<連番>"),
-            ("file_line", 1, "骨子のfile/line。`routes/a.js:7-17`（複数は`,`区切り）"),
-            ("category", 1, "principles.mdのカテゴリ名＋CWE番号"), ("severity", 1, "Critical/High/Medium/Low"),
+    "red": [("id", 0, "working ID (e.g. R03-01), referenced by BLUE's `n`. If absent: R<NN>-<sequence> in line order"),
+            ("checklist_ids", 1, '["DB-NET-08","P5.3"] the checklist items the finding is based on: table IDs of the '
+             "category's checklist files, or P<section>.<item> = the n-th item of that principles.md section"),
+            ("file_line", 1, "file/line of the skeleton: `routes/a.js:7-17` (several separated by `,`)"),
+            ("category", 1, "category name from principles.md + CWE number"), ("severity", 1, "Critical/High/Medium/Low"),
             ("summary", 1, ""), ("vulnerable_code", 1, ""), ("root_cause", 1, ""), ("failure_scenario", 1, ""),
-            ("fix_suggestion", 1, "unified diffか「要検討」と理由"), ("needs_repro", 0, "")] + DESIGN,
-    "blue": [("n", 1, "対応するREDの`id`（またはREDの行番号）"),
-             ("verdict", 1, "先頭語がCONFIRMED/PLAUSIBLE/REFUTED"), ("evidence", 1, ""),
+            ("fix_suggestion", 1, "a unified diff, or `needs-decision` and the reason"), ("needs_repro", 0, "")] + DESIGN,
+    "blue": [("n", 1, "the `id` of the corresponding RED finding (or RED's line number)"),
+             ("verdict", 1, "first word CONFIRMED/PLAUSIBLE/REFUTED"), ("evidence", 1, ""),
              ("vulnerable_code_check", 0, ""),
-             ("fix_suggestion_check", 1, "①②③の合格/不合格と、見出し・@@付きの確定diff"),
-             ("corrected_file_line", 0, "REDのfile_lineの訂正"), ("needs_repro", 0, "")] + DESIGN,
+             ("fix_suggestion_check", 1, "pass/fail for 1, 2 and 3, and the final diff with headers and @@"),
+             ("corrected_file_line", 0, "correction of RED's file_line"), ("needs_repro", 0, "")] + DESIGN,
     "writer": [(k, k not in ("compat_note", "review", "alts", "alts_note"), WRITER_NOTE.get(k, "")) for k in
                ("id", "short_summary", "summary", "plain", "tech", "code_ranges", "annot", "scenario",
                 "fix_expl", "residual", "intent", "behavior", "compat", "compat_note", "design_conflict",
                 "design_refs", "review", "alts", "alts_note", "audit_method", "audit_verdict", "audit_evidence")],
     "judge_memo": [("tmp", 1, ""), ("v3", 1, ""), ("v4", 1, ""), ("m3", 1, ""), ("st", 1, "\"memo\""),
-                   ("その他", 0, "cvss-scoring.md「判定記録」のメモ行のキー（cat・cwe・type・v4map・dev・"
-                    "borderline・by:\"sub\"・rev・prem等）")],
-    "judge_reasons": [("tmp", 1, "メモ行と同じ。stとrevは付けない"),
-                      ("r3", 1, "{メトリクス名: 判定根拠（6節の文）}。AV・AC・PR・UI・S・C・I・Aの8つ"),
-                      ("r4", 1, "同じ形。AV・AC・AT・PR・UI・VC・VI・VA・SC・SI・SAの11")],
+                   ("(others)", 0, "keys of the memo line in cvss-scoring.md \"Decision record\" (cat, cwe, type, v4map, "
+                    "dev, borderline, by:\"sub\", rev, prem, etc.)")],
+    "judge_reasons": [("tmp", 1, "same as the memo line; no st or rev"),
+                      ("r3", 1, "{metric name: rationale (the text of section 6)}; the 8 metrics AV, AC, PR, UI, S, C, I, A"),
+                      ("r4", 1, "same form; the 11 metrics AV, AC, AT, PR, UI, VC, VI, VA, SC, SI, SA")],
 }
 REQUIRED = {r: tuple(k for k, req, _ in rows if req) for r, rows in SCHEMA.items()}
-# 型（--check が検査）。render_findings_s56.py・render_html.py は配列を反復するので、文字列だと1文字ずつの箇条になる
-TYPES = {"writer": {"code_ranges": "strs", "annot": "strs", "residual": "strs", "alts": "rows"},
+# types (checked by --check). render_findings_s56.py and render_html.py iterate over arrays, so a string would become
+# one bullet per character
+TYPES = {"red": {"checklist_ids": "strs"}, "writer": {"code_ranges": "strs", "annot": "strs", "residual": "strs", "alts": "rows"},
          "judge_reasons": {"r3": "obj", "r4": "obj"}}
 TYPE_OK = {"strs": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
            "rows": lambda v: isinstance(v, list) and all(
@@ -73,6 +91,44 @@ TYPE_NAME = {"strs": "an array of strings", "rows": "an array of rows of 6 strin
 def type_problems(i, o, part):
     return ["line %d: %s must be %s, not %s (--schema)" % (i, k, TYPE_NAME[t], json.dumps(o[k], ensure_ascii=False)[:40])
             for k, t in TYPES.get(part, {}).items() if k in o and not TYPE_OK[t](o[k])]
+
+
+REFS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "references", "checklists"))
+# checklist files with item IDs per principles.md category (besides the category's principles.md section)
+CATEGORY_DOCS = {"Database": ("database/*.md",), "Input Validation": ("database/sqli.md",),
+                 "Dependency / SCA": ("dependency-sca.md",)}
+TABLE_ID = re.compile(r"^\|\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+)\s*\|", re.M)
+
+
+def checklist_index(refs=REFS):
+    """{section number: (category name, set of valid checklist IDs)} from principles.md and CATEGORY_DOCS"""
+    with open(os.path.join(refs, "principles.md"), encoding="utf-8") as f:
+        text = f.read()
+    out = {}
+    for m in re.finditer(r"^## (\d+)\. (.+?)[ \t]*$((?:\n(?!## ).*)*)", text, re.M):
+        n, name = int(m.group(1)), m.group(2)
+        ids = {"P%d.%d" % (n, k) for k in range(1, len(re.findall(r"^- \[ \] ", m.group(3), re.M)) + 1)}
+        for pat in CATEGORY_DOCS.get(name, ()):
+            for p in sorted(glob.glob(os.path.join(refs, pat))):
+                with open(p, encoding="utf-8") as f:
+                    ids |= set(TABLE_ID.findall(f.read()))
+        out[n] = (name, ids)
+    return out
+
+
+def checklist_problems(i, o, nn, index):
+    """NG lines for RED's checklist_ids of one row (o) of red-NN.jsonl (nn may be None)"""
+    v = o.get("checklist_ids")
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        return []  # missing (REQUIRED) or wrong type (TYPES) is reported elsewhere
+    if not v:
+        return ["line %d: checklist_ids is empty (cite the checklist items the finding is based on)" % i]
+    cat = str(o.get("category") or "")
+    secs = {n for n, (name, _) in index.items() if n == nn or name in cat}
+    ok = set().union(*(index[n][1] for n in secs)) if secs else set().union(*(x[1] for x in index.values()))
+    where = ", ".join("%d %s" % (n, index[n][0]) for n in sorted(secs)) or "any"
+    return ["line %d: checklist_ids %s not in the checklist documents of category %s" % (i, x, where)
+            for x in v if x.strip() not in ok]
 
 
 def schema(role):
@@ -120,7 +176,11 @@ def check_target(target, snapshot):
     return problems
 
 
-def check_out(path, role, target=None):
+# return-value lines that must not be in the file (canonical, legacy Japanese)
+RETURN_LINES = ("suspected-injection", "注入の疑い", "deviations")
+
+
+def check_out(path, role, target=None, legacy=False):
     if not os.path.isfile(path):
         return ["output file missing: %s" % path], 0
     problems, rows = [], []
@@ -129,7 +189,7 @@ def check_out(path, role, target=None):
             s = line.strip()
             if not s:
                 continue
-            if s.startswith(("注入の疑い", "deviations")):
+            if s.startswith(RETURN_LINES):
                 problems.append("line %d: return-value line in the file (%s)" % (i, s[:20]))
                 continue
             try:
@@ -155,9 +215,15 @@ def check_out(path, role, target=None):
         if other:
             problems.append("%d line(s) are neither memo nor reasons" % other)
     else:
+        skip = ("checklist_ids",) if legacy and role == "red" else ()
         for i, o in rows:
-            problems += ["line %d: missing %s" % (i, k) for k in REQUIRED[role] if k not in o]
+            problems += ["line %d: missing %s" % (i, k) for k in REQUIRED[role] if k not in o and k not in skip]
             problems += type_problems(i, o, role)
+    if role == "red":
+        m = re.match(r"red-(\d+)", os.path.basename(path))
+        index = checklist_index()
+        for i, o in rows:
+            problems += checklist_problems(i, o, int(m.group(1)) if m else None, index)
     if role == "red" and target:
         for i, o in rows:
             problems += ["line %d: file_line %s" % (i, p) for p in beyond_eof(target, o.get("file_line"))]
@@ -165,8 +231,9 @@ def check_out(path, role, target=None):
 
 
 def beyond_eof(target, file_line):
-    """file_lineの範囲の始まりが対象のファイルの行数を超える部分（終わりのはみ出しは許す）。複数ファイルを`cat -n`で連結して読むと番号が通しになる。
-    区切り（`,`・`;`・` / `）は5bの`check_5b_clique.spans`と同じ形で読む"""
+    """Parts of file_line whose range starts beyond the number of lines of the target file (an end overrunning is
+    allowed). Reading several files concatenated with `cat -n` makes the numbering continuous.
+    Separators (`,`, `;`, ` / `) are read in the same way as 5b's `check_5b_clique.spans`"""
     out, counts = [], {}
     for cur, spec in SPAN.findall(str(file_line or "")):
         if cur not in counts:
@@ -191,6 +258,9 @@ def run(argv):
     ap.add_argument("--out")
     ap.add_argument("--role", choices=("red", "blue", "judge", "writer"))
     ap.add_argument("--schema", choices=("red", "blue", "judge", "writer"))
+    ap.add_argument("--mask-file", help="additional secret values, one per line (as check_secret_leak.py --extra-file)")
+    ap.add_argument("--legacy", action="store_true", help="accept RED rows without checklist_ids (runs saved before "
+                                                          "2026-11-30)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
@@ -202,8 +272,12 @@ def run(argv):
         if not (a.target and a.snapshot and a.out and a.role):
             ap.error("--check needs --target, --snapshot, --out and --role")
         problems = check_target(a.target, a.snapshot)
-        out_problems, n = check_out(a.out, a.role, a.target)
+        out_problems, n = check_out(a.out, a.role, a.target, a.legacy)
         problems += out_problems
+        if os.path.isfile(a.out):
+            masked = csl.mask_file(a.out, csl.mask_values(a.target, a.mask_file))
+            if masked:
+                print("masked: secret values in %d line(s) of %s" % (masked, os.path.basename(a.out)))
         for p in problems:
             print("NG: " + p)
         print("RESULT: %s (%s, %d line(s))" % ("NG" if problems else "OK", os.path.basename(a.out), n))
@@ -225,18 +299,45 @@ def self_test():
         os.makedirs(os.path.join(target, "src"))
         with open(os.path.join(target, "src", "a.js"), "w", encoding="utf-8") as f:
             f.write("x\n")
+        with open(os.path.join(target, "config.js"), "w", encoding="utf-8") as f:
+            f.write("module.exports = { sessionSecret: 'Qz7mR2vK9p0x41' };\n")
         snap = os.path.join(tmp, "snap.json")
         assert run(["--snapshot", target, "--save", snap]) == 0
         red = os.path.join(tmp, "red-01.jsonl")
-        row = {k: "v" for k in REQUIRED["red"]}
+        row = dict({k: "v" for k in REQUIRED["red"]}, checklist_ids=["P1.1", "DB-SQLI-02"])
         with open(red, "w", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         base = ["--check", "--target", target, "--snapshot", snap, "--out", red, "--role", "red"]
         assert run(base) == 0
+        # checklist_ids: IDs of the category's documents (red-01 = Input Validation: principles 1 and sqli.md, plus the
+        # categories named in `category`); unknown, empty, string or missing is NG; --legacy accepts missing only
+        for ids, cat, want in ((["DB-NET-08"], "v", 1), (["DB-NET-08"], "Database, Input Validation CWE-89", 0),
+                               (["P1.10"], "v", 0), (["P1.11"], "v", 1), (["P5.1"], "v", 1), ([], "v", 1),
+                               ("P1.1", "v", 1), (None, "v", 1)):
+            r = dict(row, category=cat, checklist_ids=ids) if ids is not None else {
+                k: v for k, v in dict(row, category=cat).items() if k != "checklist_ids"}
+            with open(red, "w", encoding="utf-8") as f:
+                f.write(json.dumps(r) + "\n")
+            assert run(base) == want, (ids, cat)
+            assert run(base + ["--legacy"]) == (0 if ids is None else want), (ids, cat)
+        idx = checklist_index()
+        assert len(idx) == 11 and idx[5][0] == "Database" and "DB-NET-08" in idx[5][1] and "P11.1" in idx[11][1], idx
+        # secret values are masked in place: target config values and --mask-file lines
+        mask = os.path.join(tmp, "mask.txt")
+        with open(mask, "w", encoding="utf-8") as f:
+            f.write("keyboard cat\n")
+        with open(red, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dict(row, vulnerable_code="secret: 'keyboard cat', k: \"Qz7mR2vK9p0x41\"")) + "\n")
+        assert run(base + ["--mask-file", mask]) == 0
+        with open(red, encoding="utf-8") as f:
+            got = f.read()
+        assert json.loads(got)["vulnerable_code"] == "secret: '<masked>', k: \"<masked>\"", got
+        with open(red, "w", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
         with open(red, "w", encoding="utf-8") as f:
             f.write(json.dumps(dict(row, file_line="src/a.js:1,src/a.js:9-12")) + "\n")
-        assert run(base) == 1  # a.jsは1行（複数ファイルを連結したcat -nの通し番号）
-        for fl in ("src/a.js:9-12; src/a.js:1", "src/a.js:1 / src/a.js:1,9"):  # r12の形と`;`・` / `区切り
+        assert run(base) == 1  # a.js has 1 line (continuous numbering of cat -n over concatenated files)
+        for fl in ("src/a.js:9-12; src/a.js:1", "src/a.js:1 / src/a.js:1,9"):  # the r12 form and `;` / ` / ` separators
             with open(red, "w", encoding="utf-8") as f:
                 f.write(json.dumps(dict(row, file_line=fl)) + "\n")
             assert run(base) == 1, fl
@@ -245,6 +346,9 @@ def self_test():
         assert run(base) == 0
         with open(red, "a", encoding="utf-8") as f:
             f.write("注入の疑い: なし\n")
+        assert run(base) == 1  # legacy Japanese return line
+        with open(red, "w", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\nsuspected-injection: none\n")
         assert run(base) == 1
         with open(red, "w", encoding="utf-8") as f:
             f.write(json.dumps({"file_line": "x"}) + "\n")
@@ -269,21 +373,21 @@ def self_test():
         with open(judge, "w", encoding="utf-8") as f:
             f.write(json.dumps(memo) + "\n")
         assert run(jbase) == 1
-        with open(judge, "w", encoding="utf-8") as f:  # reasons行のr3が文字列
+        with open(judge, "w", encoding="utf-8") as f:  # r3 of the reasons line is a string
             f.write(json.dumps(memo) + "\n" + json.dumps({"tmp": "R1.1", "r3": "AV:N", "r4": {}}) + "\n")
         assert check_out(judge, "judge")[0] == ['line 2: r3 must be an object, not "AV:N" (--schema)']
-        # WRITER: annot・residual を文字列で返す（r14・r15・DB run 3）とNG。配列ならOK
+        # WRITER: annot/residual returned as strings (r14, r15, DB run 3) are NG; arrays are OK
         writer = os.path.join(tmp, "writer-1.jsonl")
-        wrow = dict({k: "v" for k in REQUIRED["writer"]}, code_ranges=["src/a.js:1"], annot=["1行目: a"], residual=[],
-                    alts=[["案A", "b", "c", "d", "e", "f"]])
-        for bad, want in (({}, 0), ({"annot": "- 1行目: a\n- 2行目: b"}, 1), ({"residual": "残る攻撃。"}, 1),
-                          ({"code_ranges": "src/a.js:1"}, 1), ({"alts": [["案A", "b"]]}, 1), ({"annot": [["x"]]}, 1)):
+        wrow = dict({k: "v" for k in REQUIRED["writer"]}, code_ranges=["src/a.js:1"], annot=["line 1: a"], residual=[],
+                    alts=[["option-A", "b", "c", "d", "e", "f"]])
+        for bad, want in (({}, 0), ({"annot": "- line 1: a\n- line 2: b"}, 1), ({"residual": "remaining attack."}, 1),
+                          ({"code_ranges": "src/a.js:1"}, 1), ({"alts": [["option-A", "b"]]}, 1), ({"annot": [["x"]]}, 1)):
             with open(writer, "w", encoding="utf-8") as f:
                 f.write(json.dumps(dict(wrow, **bad), ensure_ascii=False) + "\n")
             probs = check_out(writer, "writer")[0]
             assert len(probs) == want and all("must be" in x for x in probs), (bad, probs)
         assert run(base[:-4] + ["--out", os.path.join(tmp, "none.jsonl"), "--role", "red"]) == 1
-        # --schema: 必須キーは --check と同じ。writerは handoff-files.md 4節の一覧と同じ
+        # --schema: required keys equal --check's; writer equals the list in handoff-files.md section 4 (ja or en)
         assert REQUIRED["blue"] == ("n", "verdict", "evidence", "fix_suggestion_check"), REQUIRED
         sj = schema("judge")
         assert "r3\trequired" in sj and "reasons line" in sj and "st\trequired" in sj, sj
@@ -292,6 +396,8 @@ def self_test():
             sec4 = open(hf, encoding="utf-8").read().split("## 4.")[1].split("## 5.")[0]
             keys = [k for k in re.findall(r"`([a-z_0-9]+)`（", sec4 + "`x`（") if k != "x"]
             keys += re.findall(r"・`([a-z_0-9]+)`", sec4)
+            if not keys:  # English edition: "the following keys ...: `id` (...), `short_summary`, ..."
+                keys = re.findall(r"(?:: |, )`([a-z_0-9]+)`", sec4.split("following keys", 1)[-1])
             want = [k for k, _, _ in SCHEMA["writer"]]
             assert sorted(set(keys)) == sorted(want), (sorted(set(keys) ^ set(want)))
     finally:

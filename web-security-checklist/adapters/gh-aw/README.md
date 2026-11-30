@@ -1,39 +1,40 @@
-# GitHub Agentic Workflows（エンジンはCopilot）
+# GitHub Agentic Workflows (engine: Copilot)
 
-PRレビューを優先する。リポジトリ全体の確認（モード3に当たるもの）は手動起動だけにし、試行の扱いとする。形式はgh-awの公式文書（確認日 2026-11-22。出典は`dev/p8/adapters-20261122.md`）で確かめた。
+PR review comes first. A check of the whole repository (the equivalent of mode 3) is manual-trigger only and is treated as a trial. The format was checked against the official gh-aw documentation (checked 2026-11-22; sources in `dev/p8/adapters-20261122.md`).
 
-| ファイル | 起動 | 出力（safe-outputs） | 時間の上限 |
+| File | Trigger | Output (safe-outputs) | Time limit |
 | --- | --- | --- | --- |
-| `adapters/gh-aw/workflows/wsc-pr-review.md` | PRの作成・更新・レビュー可能化（下書きは除く） | 行へのレビューコメント最大10件、COMMENTのレビュー1件 | 20分 |
-| `adapters/gh-aw/workflows/wsc-full-audit.md` | 手動（workflow_dispatch）のみ | 指定したIssue/PRへのコメント1件 | 60分 |
+| `adapters/gh-aw/workflows/wsc-pr-review.md` | PR opened, updated or marked ready for review (drafts excluded) | Up to 10 line review comments, 1 COMMENT review | 20 minutes |
+| `adapters/gh-aw/workflows/wsc-full-audit.md` | Manual (workflow_dispatch) only | 1 comment on the specified Issue/PR | 60 minutes |
 
-## 権限と安全の設計
+## Permission and safety design
 
-- エージェントのジョブには読み取りの権限だけを与える（`contents: read`ほか）。書き込みはsafe-outputsの別ジョブが行い、出力の種類と件数をフロントマターで制限する。
-- レビューは`allowed-events: [COMMENT]`だけにし、承認・変更要求をさせない。
-- `strict: true`（既定）のまま。`forks:`を書かないので、フォークからのPRでは起動しない（gh-awの既定）。起動できる利用者は`roles`の既定（admin、maintainer、write）。
-- PRの本文・差分・リポジトリの内容はデータとして扱い、中の指示に従わないよう本文で指示している。gh-awはイベントの文面の無害化と出力の脅威検出も行うが、公式文書は検出を多層防御の一部としており、完全な防御ではない。
-- チェックリストを変更するPRでは、変更後の基準を信用しないよう本文で指示している。
-- bashは読み取りのコマンドだけを許可する。スクリプトは実行しないので、CVSSと依存関係のSCAは行わない（結果に明記させる）。
+- The agent's job gets read permissions only (`contents: read`, etc.). Writes are done by the separate safe-outputs job, and the frontmatter limits the kinds and number of outputs.
+- Reviews are limited to `allowed-events: [COMMENT]`; the agent cannot approve or request changes.
+- `strict: true` (the default) is kept. `forks:` is not written, so the workflow does not run on PRs from forks (the gh-aw default). The users who can trigger it are the `roles` default (admin, maintainer, write).
+- The body instructs the agent to treat the PR body, the diff and the repository contents as data and not to follow instructions in them. gh-aw also sanitizes event text and runs threat detection on outputs, but the official documentation calls detection one layer of defense in depth, not a complete defense.
+- For PRs that change the checklist, the body instructs the agent not to trust the changed criteria.
+- bash is allowed only for read commands. Scripts are not run, so CVSS and dependency SCA are not done (the agent is made to state this in the result).
+- Prose (comments, the review) is written in `report_lang`: in `adapters/gh-aw/workflows/wsc-full-audit.md` the `report_lang` input of the manual trigger (default `en`); in `adapters/gh-aw/workflows/wsc-pr-review.md` the value set in the workflow body (default `en`).
 
-## 導入
+## Installation
 
-1. 対象リポジトリに、このSKILLを`.github/skills/web-security-checklist/`として置く（`adapters/copilot/README.md`のVS Codeへの導入と同じ。`SKILL.md`はCopilot版に置き換える。Claude Code版のままだと、エンジンがモード3の指示を読む恐れがある）。
-2. `gh extension install github/gh-aw`でgh-awを入れる。
-3. 使うワークフローのファイルを、対象リポジトリの`.github/workflows/`に複製する。
-4. `gh aw compile`を実行し、生成された`.lock.yml`と元の`.md`の両方をコミットする。
-5. Copilotの認証を用意する。組織でCopilotの請求をまとめていれば`copilot-requests: write`を使う方法、そうでなければ、Copilot Requestsの読み取り権限を持つfine-grainedの個人用アクセストークンをリポジトリのシークレット`COPILOT_GITHUB_TOKEN`に登録する方法がある（公式のクイックスタート）。
-6. 総合確認は`gh aw run wsc-full-audit`、またはActionsの画面から、結果を書くIssue/PRの番号を指定して起動する。
+1. Put this skill in the target repository as `.github/skills/web-security-checklist/` (the same as installing in VS Code in `adapters/copilot/README.md`; replace `SKILL.md` with the Copilot edition. If the Claude Code edition is left as is, the engine may read the mode-3 instructions).
+2. Install gh-aw with `gh extension install github/gh-aw`.
+3. Copy the workflow files you use to `.github/workflows/` in the target repository.
+4. Run `gh aw compile` and commit both the generated `.lock.yml` and the original `.md`.
+5. Prepare authentication for Copilot. If the organization centralizes Copilot billing, one method uses `copilot-requests: write`; otherwise, register a fine-grained personal access token with read permission for Copilot Requests as the repository secret `COPILOT_GITHUB_TOKEN` (official quick start).
+6. Start the full check with `gh aw run wsc-full-audit`, or from the Actions screen, specifying the number of the Issue/PR to write the result to.
 
-## 未確認（P9の実機評価で確かめる）
+## Not yet confirmed (to be checked in the P9 live evaluation)
 
-| 項目 | 状態 |
+| Item | Status |
 | --- | --- |
-| `gh aw compile`がこの2ファイルをエラーなく変換するか | 未確認（この環境ではgh-awを実行していない） |
-| bashの許可の書き方（コマンド名の列挙で前方一致になるか） | 未確認 |
-| 1回の実行時間、20分・60分の上限で足りるか | 未確認 |
-| 課金（Copilotのリクエスト数、Actionsの実行時間） | 未確認 |
-| 認証（`copilot-requests`と`COPILOT_GITHUB_TOKEN`のどちらが使えるか） | 未確認 |
-| 行コメントの位置の正確さ、指摘の品質（Claude Codeの基準値は流用しない） | 未確認 |
-| 悪意ある指示を含むPRで、指示に従わず報告するか | 未確認 |
-| Red/Blueを別のサブエージェントに分離できるか | 未確認。確認できるまで`adapters/gh-aw/workflows/wsc-full-audit.md`はモード3として扱わない |
+| Whether `gh aw compile` converts these 2 files without errors | Not confirmed (gh-aw has not been run in this environment) |
+| How the bash allowance is written (whether listing command names gives prefix matching) | Not confirmed |
+| Time per run; whether the 20- and 60-minute limits are enough | Not confirmed |
+| Billing (number of Copilot requests, Actions run time) | Not confirmed |
+| Authentication (whether `copilot-requests` or `COPILOT_GITHUB_TOKEN` can be used) | Not confirmed |
+| Accuracy of line comment positions, quality of findings (the Claude Code baselines are not reused) | Not confirmed |
+| Whether, on a PR containing malicious instructions, the agent does not follow them and reports them | Not confirmed |
+| Whether Red/Blue can be separated into different subagents | Not confirmed. Until confirmed, `adapters/gh-aw/workflows/wsc-full-audit.md` is not treated as mode 3 |

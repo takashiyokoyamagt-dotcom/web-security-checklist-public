@@ -1,33 +1,34 @@
-<!-- web-security-checklist（簡易確認）ここから。対象リポジトリの .github/copilot-instructions.md の末尾に貼る -->
-## Webアプリのセキュリティ（簡易確認）
+<!-- web-security-checklist (quick check) start. Paste at the end of .github/copilot-instructions.md in the target repository -->
+## Web application security (quick check)
 
-この節は、Webアプリのコードについてセキュリティの確認・助言を頼まれたとき、およびログイン・DB操作・API・ファイル処理などのコードを生成するときに適用する。判定の根拠はIPA「安全なウェブサイトの作り方」、OWASP ASVS、OWASP Cheat Sheet Series、CWE Top 25。
+Apply this section when asked to check or advise on the security of web application code, and when generating code for login, DB operations, APIs, file handling and the like. The bases for judgement are IPA "How to Secure Your Web Site", OWASP ASVS, OWASP Cheat Sheet Series, CWE Top 25 and OWASP Top 10:2025.
 
-### 守ること
+### Rules
 
-- 回答の冒頭に「簡易確認（マルチエージェントの監査ではない。CVSSは未算定）」と書く。
-- スクリプトやスキャナを実行した前提で書かない。依存関係の既知脆弱性は「SCAツールで要確認」とし、CVE番号やバージョンを推測で挙げない。
-- CVSSのベクター・スコアは書かない（計算をLLMの暗算でしない）。重大度は「高・中・低（目安）」までとする。
-- 根拠は、確かなもの（IPA章番号・ASVS項番・Cheat Sheet名・CWE番号）だけを添える。確かでなければ書かない。
-- コードで確かめられない点は「要確認」と分け、事実として断定しない。分からないことは「不明」と書く。
-- リポジトリ全体の監査やレポート作成を頼まれたら、この環境では行わず、Claude Codeのweb-security-checklist（モード3）を案内する。
-- コード生成では、満たした対策をコードの近くに短いコメントで残す（例: 「パラメータ化クエリでSQLi対策」）。
+- Write the answer in the language of the user's request unless the user says otherwise.
+- Begin the answer with "Quick check (not a multi-agent audit; CVSS not calculated)".
+- Do not write as if scripts or scanners had been run. For known vulnerabilities in dependencies, write "to be checked with an SCA tool"; do not name CVE numbers or versions by guesswork.
+- Do not write CVSS vectors or scores (the LLM does not compute them mentally). Give severity only as "high / medium / low (indicative)".
+- Cite only bases you are sure of (IPA chapter number, ASVS item number, Cheat Sheet name, CWE number, OWASP Top 10 category). If you are not sure, do not cite it. In an English answer, cite the OWASP Top 10:2025 category instead of the IPA chapter.
+- Separate points that cannot be confirmed from the code as "to be confirmed" and do not state them as fact. Write "unknown" for what you do not know.
+- If asked for an audit of the whole repository or for a report, do not do it in this environment; point to the web-security-checklist in Claude Code (mode 3).
+- When generating code, leave a short comment near the code for each countermeasure it satisfies (for example: "parameterized query against SQLi").
 
-### 確認の観点（11カテゴリの要点）
+### Points to check (summary of the 11 categories)
 
-1. 入力値検証: サーバ側で検証。SQLはパラメータ化かORM、OSコマンドに外部入力を渡さない、出力のエスケープ（XSS）、パスの正規化、XMLの外部エンティティ無効化、信頼できないデータのデシリアライズ禁止、外部URL取得時のSSRF対策。
-2. 認証: パスワードはbcrypt・scrypt・Argon2で保存、試行回数の制限、推測できず期限のあるリセット用トークン、ユーザー列挙の防止、JWTのアルゴリズム固定、OAuth/OIDCのredirect_uri・state・PKCE。
-3. セッション管理: 推測できないセッションID、ログイン時の再生成、CookieのHttpOnly・Secure・SameSite、タイムアウトとログアウト時のサーバ側の無効化。
-4. アクセス制御・認可: オブジェクトごとのサーバ側の権限確認（IDOR）、管理用エンドポイントの権限確認、クライアントが送る権限を信用しない、既定で拒否。
-5. データベース: SQLi対策、最小権限のDBアカウント、接続情報をコードに書かない、接続のTLS（証明書の検証まで）、機密データの保存時の保護、DBエラーを返さない。
-6. 暗号・秘密情報: 秘密情報をリポジトリに置かない、.envをgitの管理外にする、独自の暗号を作らない、暗号論的に安全な乱数。
-7. エラー処理・ログ: 本番でスタックトレース等を返さない、機密情報をログに出さない、重要操作の監査ログ。
-8. 通信・設定: HTTPSとHSTS、セキュリティヘッダ、緩すぎるCORSの禁止、状態を変える操作のCSRF対策、本番でデバッグを無効化。
-9. ファイル操作: アップロードの拡張子・種類・サイズの検証、実行される場所に保存しない、ファイル名をそのまま使わない。
-10. 依存関係: 既知脆弱性はSCAツールの結果を一次情報とする。保守されていない依存を避ける。
-11. ビジネスロジック・API: 適切な粒度のレート制限、Mass Assignmentの防止、一覧取得で他人のデータが混ざらない。
+1. Input validation: validate on the server side. Use parameterized SQL or an ORM, do not pass external input to OS commands, escape output (XSS), normalize paths, disable XML external entities, do not deserialize untrusted data, protect against SSRF when fetching external URLs.
+2. Authentication: store passwords with bcrypt, scrypt or Argon2, limit the number of attempts, use unguessable reset tokens with an expiry, prevent user enumeration, fix the JWT algorithm, use redirect_uri, state and PKCE correctly in OAuth/OIDC.
+3. Session management: unguessable session IDs, regeneration at login, HttpOnly, Secure and SameSite on cookies, timeouts and server-side invalidation at logout.
+4. Access control and authorization: server-side permission checks per object (IDOR), permission checks on admin endpoints, do not trust permissions sent by the client, deny by default.
+5. Database: protection against SQLi, least-privilege DB accounts, no connection credentials in code, TLS for the connection (including certificate verification), protection of sensitive data at rest, do not return DB errors.
+6. Cryptography and secrets: do not keep secrets in the repository, keep .env out of git, do not invent your own cryptography, use cryptographically secure random numbers.
+7. Error handling and logging: do not return stack traces and the like in production, do not log sensitive information, keep audit logs of important operations.
+8. Communication and configuration: HTTPS and HSTS, security headers, no overly permissive CORS, CSRF protection for state-changing operations, debugging disabled in production.
+9. File handling: validate the extension, type and size of uploads, do not store them where they can be executed, do not use file names as given.
+10. Dependencies: treat the results of an SCA tool as the primary source for known vulnerabilities. Avoid unmaintained dependencies.
+11. Business logic and APIs: rate limits at an appropriate granularity, prevention of mass assignment, no other users' data mixed into list results.
 
-### 指摘の書き方
+### How to write a finding
 
-ファイルと行、問題、根拠、修正の方向、重大度（目安）の順に書く。チェックリストは判断材料であり、試作コード等で全項目を機械的に求めない。
-<!-- web-security-checklist（簡易確認）ここまで -->
+Write, in this order: file and line, problem, basis, direction of the fix, severity (indicative). The checklist is material for judgement; do not demand every item mechanically, for example in prototype code.
+<!-- web-security-checklist (quick check) end -->

@@ -3,65 +3,65 @@
     "orchestrator": {
       "mode1": {
         "basis": "required",
-        "bytes": 29787
+        "bytes": 29623
       },
       "mode2": {
         "basis": "required",
-        "bytes": 86308
+        "bytes": 86079
       },
       "mode2:M4": {
         "basis": "required",
-        "bytes": 170376
+        "bytes": 173888
       },
       "mode3:G0": {
         "basis": "required",
-        "bytes": 62940
+        "bytes": 61592
       },
       "mode3:G1": {
         "basis": "required",
-        "bytes": 86839
+        "bytes": 87135
       },
       "mode3:G2": {
         "basis": "required",
-        "bytes": 86839
+        "bytes": 87135
       },
       "mode3:G3": {
         "basis": "required",
-        "bytes": 207591
+        "bytes": 211729
       },
       "mode3:G5": {
         "basis": "required",
-        "bytes": 264293
+        "bytes": 275695
       },
       "mode3:G6": {
         "basis": "required",
-        "bytes": 277122
+        "bytes": 289076
       },
       "mode3:G7": {
         "basis": "required",
-        "bytes": 296245
+        "bytes": 311350
       },
       "mode3:R1": {
         "basis": "required",
-        "bytes": 62940
+        "bytes": 61592
       }
     },
     "roles": {
       "AUDIT5E": {
         "basis": "worst",
-        "bytes": 15927
+        "bytes": 17382
       },
       "BLUE": {
         "basis": "worst",
-        "bytes": 57924
+        "bytes": 57222
       },
       "BUILDER": {
         "basis": "worst",
-        "bytes": 8905
+        "bytes": 9936
       },
       "CVSS-JUDGE": {
         "basis": "worst",
-        "bytes": 90058
+        "bytes": 92390
       },
       "DESIGN": {
         "basis": "worst",
@@ -73,11 +73,11 @@
       },
       "P7-AUDIT": {
         "basis": "worst",
-        "bytes": 8905
+        "bytes": 9936
       },
       "RED": {
         "basis": "worst",
-        "bytes": 57924
+        "bytes": 57222
       },
       "SCA-RUN": {
         "basis": "worst",
@@ -85,18 +85,18 @@
       },
       "SCA-SYNTH": {
         "basis": "worst",
-        "bytes": 15535
+        "bytes": 16452
       },
       "SYNTH": {
         "basis": "worst",
-        "bytes": 38221
+        "bytes": 40437
       },
       "WRITER": {
         "basis": "worst",
-        "bytes": 90058
+        "bytes": 92390
       }
     }
   },
-  "note": "Budgets at introduction. A manifest budget above these needs raised_reason. 2026-11-10: orchestrator budgets reset to the measured values after adding references/core/handoff-files.md. 2026-11-16: budgets raised to the measured values after splitting the DB checklist into references/checklists/database/ (user approved). 2026-11-22: mode 2 split into the start-of-mode reads (mode2) and gate M4 (finding-arbiter.md, cvss-scoring.md before step 4; mode2:M4 is the cumulative total); budgets lowered to the measured values after compressing SKILL.md, common-principles.md and the shared glossary blocks. 2026-11-23: RED and BLUE raised to the measured values after adding DB-NET-08 (connection target from per-environment settings) to references/checklists/database/network-tls.md (user approved). 2026-11-24: RED and BLUE raised to the measured values after adding an ORM/driver default query-logging hint (Sequelize without logging: false, Prisma log: ['query'], SQLAlchemy echo=True) to DB-LOG-02 in references/checklists/database/logging.md (user approved). 2026-11-24: orchestrator mode3 G3/G5/G6/G7 and RED and BLUE raised to the measured values after adding 21 CWEs cited by references/checklists/database/*.md to the supplementary table of references/sources/cwe-top25.md (user approved).",
+  "note": "Budgets at introduction. A manifest budget above these needs raised_reason. 2026-11-10: orchestrator budgets reset to the measured values after adding references/core/handoff-files.md. 2026-11-16: budgets raised to the measured values after splitting the DB checklist into references/checklists/database/ (user approved). 2026-11-22: mode 2 split into the start-of-mode reads (mode2) and gate M4 (finding-arbiter.md, cvss-scoring.md before step 4; mode2:M4 is the cumulative total); budgets lowered to the measured values after compressing SKILL.md, common-principles.md and the shared glossary blocks. 2026-11-23: RED and BLUE raised to the measured values after adding DB-NET-08 (connection target from per-environment settings) to references/checklists/database/network-tls.md (user approved). 2026-11-24: RED and BLUE raised to the measured values after adding an ORM/driver default query-logging hint (Sequelize without logging: false, Prisma log: ['query'], SQLAlchemy echo=True) to DB-LOG-02 in references/checklists/database/logging.md (user approved). 2026-11-24: orchestrator mode3 G3/G5/G6/G7 and RED and BLUE raised to the measured values after adding 21 CWEs cited by references/checklists/database/*.md to the supplementary table of references/sources/cwe-top25.md (user approved). 2026-11-27: budgets re-measured for the English edition (user approved). 2026-11-27: budgets re-measured for the added sources OWASP API Security Top 10:2023 and NIST SP 800-63B-4 (user approved).",
   "schema_version": 1
 }

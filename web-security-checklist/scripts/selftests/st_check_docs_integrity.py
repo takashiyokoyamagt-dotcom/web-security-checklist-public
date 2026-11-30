@@ -1,6 +1,6 @@
-"""check_docs_integrity.py の自己検査（--self-test）の本体。本体から分けた（読込を減らすため。P6）。
-単独では実行しない。`python3 scripts/check_docs_integrity.py --self-test` が呼ぶ。
-本体のモジュールの名前（関数・定数）をこのモジュールの名前空間に写してから、元のコードをそのまま実行する。"""
+"""Body of the self-test (--self-test) of check_docs_integrity.py. Split off from the main script (to reduce what it loads; P6).
+Not run on its own; `python3 scripts/check_docs_integrity.py --self-test` calls it.
+The names (functions, constants) of the main module are copied into this module's namespace, then the code runs unchanged."""
 from __future__ import annotations
 
 import argparse
@@ -14,13 +14,14 @@ import sys
 import tempfile
 import unicodedata
 
-_MAIN_FILE = None  # 本体のファイルのパス（_st_entry が入れる）
-_MAIN_GLOBALS = None  # 本体の globals()。本体の定数を一時的に変える検査はここを書き換える
+_MAIN_FILE = None  # path of the main script (set by _st_entry)
+_MAIN_GLOBALS = None  # globals() of the main script; checks that change a main constant temporarily rewrite it here
 
 
 def selftest(src: str) -> bool:
-    """現在の文書の一時コピーで、正常系がOK・破壊ケースが想定のコードで検出されるか。
-    置換が空振りしたケース（文書の変更で前提が崩れた）は失敗として記録し、続行する"""
+    """On a temporary copy of the current documents: the normal case is OK and every break case is
+    detected with its expected code. A case whose substitution matched nothing (a document change broke
+    the precondition) is recorded as a failure and the run continues"""
 
     def fresh(td: str, name: str) -> str:
         d = os.path.join(td, name)
@@ -39,10 +40,10 @@ def selftest(src: str) -> bool:
         with open(os.path.join(d, rel), "w", encoding="utf-8", newline="") as f:
             f.write(s)
 
-    def rsub(rel, pat, repl):  # 正規表現で1箇所置換（空振りは前提崩れ）
+    def rsub(rel, pat, repl):  # replace one match of a regex (no match = broken precondition)
         def f(d):
             s, n = re.subn(pat, repl, text(d, rel), count=1, flags=re.MULTILINE)
-            assert n == 1, f"前提崩れ: {rel} に {pat[:40]!r} が無い"
+            assert n == 1, f"broken precondition: {rel} has no {pat[:40]!r}"
             put(d, rel, s)
 
         return f
@@ -62,7 +63,7 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def mkdir(rel):  # 文書名のディレクトリ（読めない）
+    def mkdir(rel):  # a directory with a document name (unreadable)
         def f(d):
             os.makedirs(os.path.join(d, rel))
 
@@ -74,7 +75,7 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def raw(rel, fn):  # バイト列を書き換える
+    def raw(rel, fn):  # rewrite the bytes
         def f(d):
             p = os.path.join(d, rel)
             with open(p, "rb") as fh:
@@ -84,7 +85,7 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def jedit(rel, fn):  # JSONファイルを読んで fn(dict) で書き換える
+    def jedit(rel, fn):  # read a JSON file and rewrite it with fn(dict)
         def f(d):
             doc = json.loads(text(d, rel))
             fn(doc)
@@ -99,7 +100,7 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def g0_over(d):  # 予算を1B超えるまで、各G0ファイルへ上限内で分けて足す
+    def g0_over(d):  # spread additions over the G0 files within their upper bounds until the budget is exceeded by 1 B
         sizes, _ = load(d, [], [])
         need = G0_BUDGET - sum(sizes[r] for r in G0_FILES) + 1
         for r in sorted(G0_FILES, key=lambda r: sizes[r] - SIZE_RANGE[r][1]):
@@ -107,42 +108,42 @@ def selftest(src: str) -> bool:
             if k > 0:
                 append(r, "x" * k)(d)
                 need -= k
-        assert need <= 0, "前提崩れ: 上限内でG0予算を超えられない"
+        assert need <= 0, "broken precondition: cannot exceed the G0 budget within the upper bounds"
 
     def size_over(d):
         rel = "references/checklists/principles.md"
         n = len(text(d, rel).encode("utf-8"))
         append(rel, "x" * (SIZE_RANGE[rel][1] - n + 1))(d)
 
-    def shrink(d):  # 中身の大部分が消えた（下限の半分のバイト数に切り詰める）
+    def shrink(d):  # most of the content is gone (truncate to half the lower bound)
         rel = "references/checklists/principles.md"
         b = text(d, rel).encode("utf-8")[: SIZE_RANGE[rel][0] // 2]
         put(d, rel, b.decode("utf-8", "ignore"))
 
-    def dup_body(d):  # 本文の行を先頭の追加ブロックへ複製する
+    def dup_body(d):  # copy a body line into the first add block
         rel = "references/pipeline/fix-audit-strictness.md"
         lines = text(d, rel).split("\n")
         k = lines.index(END)
         x = next(ln for ln in lines[k + 1 :] if len(norm(ln)) >= DUP_MIN)
         put(d, rel, "\n".join(lines[:1] + [x] + lines[1:]))
 
-    def move_token(d):  # agent-rolesのトークン行を本文末尾へ移す
+    def move_token(d):  # move the agent-roles token line to the end of the body
         rel = "references/core/agent-roles.md"
         t = TOKEN_RE.search(text(d, rel))
-        assert t, "前提崩れ: agent-rolesにトークンが無い"
+        assert t, "broken precondition: agent-roles has no token"
         put(d, rel, text(d, rel).replace(t.group(0) + "\n", "", 1) + t.group(0) + "\n")
 
-    def same_hex(d):  # cvss-scoringのトークン値をfinding-arbiterと同じにする
+    def same_hex(d):  # give cvss-scoring the same token value as finding-arbiter
         a = TOKEN_RE.search(text(d, "references/pipeline/finding-arbiter.md"))
-        assert a, "前提崩れ: finding-arbiterにトークンが無い"
+        assert a, "broken precondition: finding-arbiter has no token"
         rsub("references/cvss/cvss-scoring.md", r"(GATE-TOKEN:G3B-)\w+", r"\g<1>" + a[3])(d)
 
-    def leak(d):  # mode3-reportのトークン値をSKILL.mdへ書く
+    def leak(d):  # write the mode3-report token value into SKILL.md
         t = TOKEN_RE.search(text(d, "references/modes/mode3-report.md"))
-        assert t, "前提崩れ: mode3-reportにトークンが無い"
-        append("SKILL.md", f"\n参考: {t[3]}\n")(d)
+        assert t, "broken precondition: mode3-report has no token"
+        append("SKILL.md", f"\nFor reference: {t[3]}\n")(d)
 
-    def swap(rel, pa, pb):  # paとpbに一致する行を入れ替える
+    def swap(rel, pa, pb):  # swap the lines matching pa and pb
         def f(d):
             ls = text(d, rel).split("\n")
             ia = next(i for i, x in enumerate(ls) if re.search(pa, x))
@@ -152,12 +153,12 @@ def selftest(src: str) -> bool:
 
         return f
 
-    def move_out(d):  # G6のgateマーカーを追加ブロックの外（末尾）へ移す
+    def move_out(d):  # move the G6 gate marker outside the add block (to the end)
         ls = text(d, GATE_DOC).split("\n")
         i = next(i for i, x in enumerate(ls) if x.startswith("<!--gate:G6 "))
         put(d, GATE_DOC, "\n".join(ls[:i] + ls[i + 1 :] + [ls[i]]))
 
-    def blank_desc(d):  # descriptionの値（続く字下げ行）を空にする
+    def blank_desc(d):  # empty the description value (and its indented continuation lines)
         rsub("SKILL.md", r"^description:.*\n(?:[ \t].*\n)*", "description: >-\n")(d)
 
     pr, sk, fa = "references/checklists/principles.md", "SKILL.md", "references/pipeline/finding-arbiter.md"
@@ -169,131 +170,153 @@ def selftest(src: str) -> bool:
     da = "references/design/design-audit.md"
     dg = "references/design/design-integrated.md"
     vj = "references/sources/VERSIONS.json"
-    g3_line = r"^(- G3（[^\n]*?), `references/checklists/principles\.md`"
+    g3_line = r"^(- G3 \([^\n]*?), `references/checklists/principles\.md`"
     tok = r"^GATE-TOKEN:.*"
-    # (名前, 破壊, 期待コード)。WARN_CODESはWARNで検出（size-gone以外はNGが無いことも求める）
+    none_skill = '. For G2 with no design document: "G2: no design document (searched: …)"'
+    # (name, break, expected code). WARN_CODES are detected as WARN (all but size-gone also require no NG)
     cases = [
-        ("サイズ超過", size_over, "size-max"),
-        ("サイズ下限（中身の大部分が消えた）", shrink, "size-min"),
-        ("表に無いファイル", create("references/new-doc.md", "x\n"), "size-unlisted"),
-        ("表のファイルが無い", remove("references/modes/category-map.md"), "size-gone"),
-        ("コードフェンスが奇数", append(pr, "```\n"), "fence"),
+        ("size over the upper bound", size_over, "size-max"),
+        ("size under the lower bound (most content gone)", shrink, "size-min"),
+        ("file not in the table", create("references/new-doc.md", "x\n"), "size-unlisted"),
+        ("table file missing", remove("references/modes/category-map.md"), "size-gone"),
+        ("odd number of code fences", append(pr, "```\n"), "fence"),
         ("BOM", raw(pr, lambda b: b"\xef\xbb\xbf" + b), "bom"),
         ("CRLF", raw(pr, lambda b: b.replace(b"\n", b"\r\n")), "crlf"),
-        ("UTF-8でない", raw(pr, lambda b: b + b"\xff\xfe\n"), "utf8"),
-        ("G0予算超過（各ファイルは上限内）", g0_over, "g0-budget"),
-        ("G0ファイルの欠落", remove(cv), "g0-missing"),
-        ("split:endの欠落", sub(fa, END + "\n", ""), "marker-count"),
-        ("split:addの入れ子", sub(cv, "\n", f"\n{ADD}\nx\n{END}\n"), "marker-nest"),
-        ("対応の無いsplit:end", append(pr, END + "\n"), "marker-orphan"),
-        ("split:addが閉じていない", append(pr, ADD + "\n"), "marker-unclosed"),
+        ("not UTF-8", raw(pr, lambda b: b + b"\xff\xfe\n"), "utf8"),
+        ("G0 budget exceeded (each file within its bound)", g0_over, "g0-budget"),
+        ("G0 file missing", remove(cv), "g0-missing"),
+        ("split:end missing", sub(fa, END + "\n", ""), "marker-count"),
+        ("nested split:add", sub(cv, "\n", f"\n{ADD}\nx\n{END}\n"), "marker-nest"),
+        ("split:end without a match", append(pr, END + "\n"), "marker-orphan"),
+        ("split:add not closed", append(pr, ADD + "\n"), "marker-unclosed"),
         (
-            "マーカーが単独行でない",
-            sub(m2, "\n" + END, "\n文。" + END),
+            "marker not on its own line",
+            sub(m2, "\n" + END, "\nText." + END),
             "marker-inline",
         ),
-        ("表記違い（空白）", sub(cv, END, "<!-- split:end -->"), "marker-variant"),
+        ("spelling variant (spaces)", sub(cv, END, "<!-- split:end -->"), "marker-variant"),
         (
-            "表記違い（大文字・全角）",
+            "spelling variant (uppercase, full-width)",
             sub(cv, END, "<！--Split:End-->"),
             "marker-variant",
         ),
         (
-            "追加ブロックの行数超過",
+            "add block over the line cap",
             sub(cv, ADD + "\n", ADD + "\nx" * 6 + "\n"),
             "add-cap",
         ),
-        ("追加ブロックへの本文複製", dup_body, "add-dup"),
-        ("frontmatterの先頭が---でない", rsub(sk, r"\A", "\n"), "fm-open"),
-        ("frontmatterの閉じ---の欠落", rsub(sk, r"^---\n(?=\n# )", ""), "fm-close"),
-        ("frontmatterのname違い", rsub(sk, r"^name: .*$", "name: other"), "fm-name"),
-        ("frontmatterのdescriptionが空", blank_desc, "fm-desc"),
+        ("body copied into an add block", dup_body, "add-dup"),
+        ("frontmatter does not start with ---", rsub(sk, r"\A", "\n"), "fm-open"),
+        ("frontmatter closing --- missing", rsub(sk, r"^---\n(?=\n# )", ""), "fm-close"),
+        ("frontmatter name differs", rsub(sk, r"^name: .*$", "name: other"), "fm-name"),
+        ("frontmatter description empty", blank_desc, "fm-desc"),
         (
-            "G0必読一覧の見出しが無い",
-            sub(sk, "必読ファイル（G0", "必読（G0"),
+            "G0 required list heading missing",
+            sub(sk, "Required files (G0", "Required (G0"),
             "list-none",
         ),
         (
-            "G0必読の欠落（件数）",
+            "G0 required file missing (count)",
             rsub(sk, r"^4\. `references/cvss/cvss\.md`.*\n", ""),
             "list-count",
         ),
         (
-            "G0必読の中身違い（件数は同じ）",
+            "G0 required content differs (same count)",
             sub(sk, "4. `" + cv, "4. `" + fa),
             "list-content",
         ),
         (
-            "モード2必読の欠落",
+            "mode 2 required file missing",
             rsub(sk, r"^6\. `references/core/agent-roles.*\n", ""),
             "list-count",
         ),
         (
-            "モード2必読の順序だけ違う",
+            "mode 2 required list only in the wrong order",
             swap(sk, r"^1\. `references/modes/mode2-", r"^2\. `"),
             "list-order",
         ),
-        ("ゲート一覧の重複", rsub(sk, r"^(- G6（.*\n)", r"\1\1"), "gate-dup"),
-        ("ゲート一覧の順序", swap(sk, r"^- G5（", r"^- G6（"), "gate-order"),
+        ("gate list duplicate", rsub(sk, r"^(- G6 \(.*\n)", r"\1\1"), "gate-dup"),
+        ("gate list order", swap(sk, r"^- G5 \(", r"^- G6 \("), "gate-order"),
         (
-            "SKILL.mdのG3からcwe-top25を消す",
+            "remove cwe-top25 from SKILL.md G3",
             sub(sk, ", `references/sources/cwe-top25.md`", ""),
             "gate-files",
         ),
         (
-            "SKILL.mdとgateマーカーの両方のG3からprinciplesを消す",
+            "remove principles from G3 in both SKILL.md and the gate marker",
             both(rsub(sk, g3_line, r"\1"), sub(ar, ",references/checklists/principles.md", "")),
             "gate-files",
         ),
         (
-            "分割構成の件数不一致",
-            sub(sk, "- 13ファイル（", "- 14ファイル（"),
+            "split structure count mismatch",
+            sub(sk, "- 13 files (", "- 14 files ("),
             "split-count",
         ),
-        ("ゲートファイルの欠落", remove("references/modes/mode3-by-source.md"), "gate-exist"),
-        ("mode3-full-audit.mdの欠落", remove(ar), "gm-nodoc"),
-        ("gateマーカーの欠落（G5）", rsub(ar, r"^<!--gate:G5 .*\n", ""), "gm-set"),
-        ("R1マーカーの欠落", rsub(ar, r"^<!--gate:R1 .*\n", ""), "gm-set"),
+        ("gate file missing", remove("references/modes/mode3-by-source.md"), "gate-exist"),
         (
-            "gateマーカーの順序",
+            "gate file missing for one report language (en template)",
+            remove("assets/templates/en/report_template.md"),
+            "gate-exist",
+        ),
+        (
+            "gate file missing for one report language (ja report style)",
+            remove("references/modes/report-style-ja.md"),
+            "gate-exist",
+        ),
+        (
+            "<report_lang> path reference with a missing file",
+            append(pr, "\nSee `assets/templates/<report_lang>/no-such-template.md`.\n"),
+            "ref-missing",
+        ),
+        ("mode3-full-audit.md missing", remove(ar), "gm-nodoc"),
+        ("gate marker missing (G5)", rsub(ar, r"^<!--gate:G5 .*\n", ""), "gm-set"),
+        ("R1 marker missing", rsub(ar, r"^<!--gate:R1 .*\n", ""), "gm-set"),
+        (
+            "gate marker order",
             swap(ar, r"^<!--gate:G6 ", r"^<!--gate:G7 "),
             "gm-order",
         ),
         (
-            "mode3-onlyの欠落",
+            "mode3-only missing",
             sub(ar, "<!--gate:G3 mode3-only ", "<!--gate:G3 "),
             "gm-mode3",
         ),
-        ("gateマーカーが追加ブロックの外", move_out, "gm-outside"),
-        ("gateマーカーのキー文の欠落", sub(ar, "【ゲートG3（", "【G3（"), "gm-key"),
+        ("gate marker outside an add block", move_out, "gm-outside"),
+        ("gate marker key sentence missing", sub(ar, "[Gate G3 (", "[G3 ("), "gm-key"),
+        ("R1 key sentence missing", sub(ar, "[R1 (", "[Rule 1 ("), "gm-key"),
         (
-            "gateマーカーのfilesだけ違う",
+            "only the gate marker files differ",
             sub(ar, ",references/checklists/principles.md", ""),
             "gm-files",
         ),
         (
-            "R1マーカーにfiles=",
+            "files= on the R1 marker",
             sub(ar, "R1 mode3-only-->", "R1 mode3-only files=x.md-->"),
             "gm-files",
         ),
-        ("G2マーカーの欠落", rsub(ar, r"^<!--gate:G2 .*\n", ""), "gm-set"),
+        ("G2 marker missing", rsub(ar, r"^<!--gate:G2 .*\n", ""), "gm-set"),
         (
-            "G2マーカーのconditionalの欠落",
+            "G2 marker lacks conditional",
             sub(ar, "mode3-only conditional files=", "mode3-only files="),
             "gm-cond",
         ),
         (
-            "G3マーカーにconditionalが付いている",
+            "G3 marker has conditional",
             sub(ar, "<!--gate:G3 mode3-only ", "<!--gate:G3 mode3-only conditional "),
             "gm-cond",
         ),
         (
-            "G2の「設計書なし」の記録指示の欠落（gateマーカー側）",
-            sub(ar, "「G2: 設計書なし（探索:", "「設計書なし（探索:"),
+            "G2 'no design document' record instruction missing (gate marker side)",
+            sub(ar, '"G2: no design document (searched:', '"no design document (searched:'),
             "gm-cond-none",
         ),
         (
-            "G2のfilesだけ違う（gateマーカー）",
+            "G2 record instruction reworded (gate marker side, English phrase changed)",
+            sub(ar, '"G2: no design document (searched:', '"G2: no design doc (searched:'),
+            "gm-cond-none",
+        ),
+        (
+            "only the G2 files differ (gate marker)",
             sub(
                 ar,
                 "conditional files=references/design/design-intent.md",
@@ -302,149 +325,164 @@ def selftest(src: str) -> bool:
             "gm-files",
         ),
         (
-            "SKILL.mdのゲート一覧からG2を消す",
-            rsub(sk, r"^- G2（.*\n", ""),
+            "remove G2 from the SKILL.md gate list",
+            rsub(sk, r"^- G2 \(.*\n", ""),
             "gate-order",
         ),
         (
-            "SKILL.mdのG2の「条件付き」の欠落",
-            sub(sk, "- G2（手順1のRed起動前。条件付き）", "- G2（手順1のRed起動前）"),
+            "SKILL.md G2 lacks 'conditional'",
+            sub(sk, "- G2 (before the Red launch in step 1; conditional)", "- G2 (before the Red launch in step 1)"),
             "gate-cond",
         ),
         (
-            "SKILL.mdのG3に「条件付き」が付いている",
-            sub(sk, "- G3（手順3の前）", "- G3（手順3の前。条件付き）"),
+            "SKILL.md G3 has 'conditional'",
+            sub(sk, "- G3 (before step 3)", "- G3 (before step 3; conditional)"),
             "gate-cond",
         ),
         (
-            "SKILL.mdの最終応答の報告文にG2の扱いが無い",
-            sub(sk, "。G2は設計書が無ければ「G2: 設計書なし（探索: …）」", ""),
+            "SKILL.md final-response report line lacks the G2 handling",
+            sub(sk, none_skill, ""),
             "gate-cond-report",
         ),
         (
-            "SKILL.mdのG2のファイルが違う",
+            "SKILL.md final-response report line has a reworded G2 phrase",
+            sub(sk, '"G2: no design document (searched: …)"', '"G2: no design doc (searched: …)"'),
+            "gate-cond-report",
+        ),
+        (
+            "SKILL.md G2 file differs",
             sub(
                 sk,
-                "もあれば`references/design/design-intent.md`。",
-                "もあれば`references/cvss/cvss.md`。",
+                "`references/design/design-intent.md` if there is at least one design document candidate",
+                "`references/cvss/cvss.md` if there is at least one design document candidate",
             ),
             "gate-files",
         ),
         (
-            "モード2のゲートM4の行の欠落",
-            sub(sk, "**遅延ロード（ゲートM4", "**遅延（ゲートM4"),
+            "mode 2 gate M4 line missing",
+            sub(sk, "**Deferred load (gate M4", "**Deferred (gate M4"),
             "m2-gate",
         ),
         (
-            "モード2のゲートM4からcvss-scoringを消す",
-            sub(sk, "と`references/cvss/cvss-scoring.md`（5fの判定基準", "と（5fの判定基準"),
+            "remove cvss-scoring from mode 2 gate M4",
+            sub(sk, "and `references/cvss/cvss-scoring.md` (5f criteria", "and (5f criteria"),
             "m2-gate",
         ),
         (
-            "モード2の条件付き必読(d)の欠落",
-            sub(sk, "(d) 設計書の候補", "(e) 設計書の候補"),
+            "mode 2 conditional required file (d) missing",
+            sub(sk, "(d) Search once", "(e) Search once"),
             "m2-cond",
         ),
-        ("G2のファイルの欠落", remove(di), "gate-exist"),
+        ("G2 file missing", remove(di), "gate-exist"),
         (
-            "design-fields.mdの欠落（Red/Blue用。ゲート対象外）",
+            "design-fields.md missing (for Red/Blue; not a gate file)",
             remove(df),
             "ref-missing",
         ),
         (
-            "design-audit.mdの欠落（5e専用監査用。ゲート対象外）",
+            "design-audit.md missing (for the 5e dedicated audit; not a gate file)",
             remove(da),
             "ref-missing",
         ),
         (
-            "design-integrated.mdの欠落（統合修正版用。ゲート対象外）",
+            "design-integrated.md missing (for the integrated fix; not a gate file)",
             remove(dg),
             "ref-missing",
         ),
-        ("G2のGATE-TOKEN行の欠落", rsub(di, tok + "\n", ""), "tok-missing"),
+        ("G2 GATE-TOKEN line missing", rsub(di, tok + "\n", ""), "tok-missing"),
         (
-            "G2のトークンとゲートの不一致",
+            "G2 token does not match the gate",
             rsub(di, "^GATE-TOKEN:G2-", "GATE-TOKEN:G3C-"),
             "tok-gate",
         ),
         (
-            "G2ファイルのキー文の欠落",
-            sub(di, "本ファイルはゲートG2", "本ファイルはG2"),
+            "G2 file key sentence missing",
+            sub(di, "This file is the file to `Read` at gate G2", "This file is the file to `Read` at G2"),
             "tok-key",
         ),
         (
-            "想定外のGATE-TOKEN行",
+            "unexpected GATE-TOKEN line",
             append(pr, "GATE-TOKEN:G3C-abcdef\n"),
             "tok-unexpected",
         ),
-        ("トークンファイルの欠落", remove(html), "tok-nofile"),
-        ("GATE-TOKEN行の欠落", rsub(rep, tok + "\n", ""), "tok-missing"),
+        ("token file missing", remove(html), "tok-nofile"),
+        ("GATE-TOKEN line missing", rsub(rep, tok + "\n", ""), "tok-missing"),
         (
-            "GATE-TOKEN行の重複（同じファイル）",
+            "GATE-TOKEN line duplicated (same file)",
             rsub(html, f"({tok}\n)", r"\1\1"),
             "tok-multi",
         ),
-        ("GATE-TOKEN行の形式不正", rsub(html, tok, "GATE-TOKEN:G6-XYZ"), "tok-format"),
+        ("GATE-TOKEN line invalid format", rsub(html, tok, "GATE-TOKEN:G6-XYZ"), "tok-format"),
         (
-            "トークンとゲートの不一致",
+            "token does not match the gate",
             rsub(html, "^GATE-TOKEN:G6-", "GATE-TOKEN:G7-"),
             "tok-gate",
         ),
-        ("トークンのファイルが一覧に無い", sub(sk, f"`{fa}`, ", ""), "tok-unlisted"),
-        ("GATE-TOKEN行が先頭の追加ブロックの外", move_token, "tok-pos"),
-        ("トークン名の重複（G3B→G3A）", sub(cs, "G3B-", "G3A-"), "tok-dup-name"),
-        ("トークン値の重複（別ファイル）", same_hex, "tok-dup-value"),
-        ("トークン値の漏洩", leak, "tok-leak"),
+        ("token file not in the list", sub(sk, f"`{fa}`, ", ""), "tok-unlisted"),
+        ("GATE-TOKEN line outside the first add block", move_token, "tok-pos"),
+        ("token name duplicated (G3B -> G3A)", sub(cs, "G3B-", "G3A-"), "tok-dup-name"),
+        ("token value duplicated (other file)", same_hex, "tok-dup-value"),
+        ("token value leaked", leak, "tok-leak"),
         (
-            "ゲートファイルのキー文の欠落",
-            sub(html, "本ファイルはゲートG6で", "本ファイルはG6で"),
+            "gate file key sentence missing",
+            rsub(html, r"`Read` at gate G6(?![\w-])", "`Read` at G6"),
             "tok-key",
         ),
         (
-            "G1の一覧にトークンファイルが無い",
-            rsub(sk, r"^(- G1（[^）]*）: )`[^`]*`", r"\1"),
+            "gate file key sentence names another gate",
+            sub(cs, "`Read` at gate G3 (", "`Read` at gate G5 ("),
+            "tok-key",
+        ),
+        (
+            "G1 list has no token file",
+            rsub(sk, r"^(- G1 \([^)]*\): )`[^`]*`", r"\1"),
             "tok-gate-none",
         ),
-        ("GATE-TOKEN行の総数の不一致", append(pr, "GATE-TOKENの説明\n"), "tok-total"),
-        ("参照先の消失", remove("references/modes/category-map.md"), "ref-missing"),
+        ("GATE-TOKEN line total mismatch", append(pr, "About GATE-TOKEN\n"), "tok-total"),
+        ("reference target gone", remove("references/modes/category-map.md"), "ref-missing"),
         (
-            "裸のファイル名が見つからない",
+            "bare file name not found",
             append(pr, "\n`no-such-file.md`\n"),
             "ref-bare",
         ),
-        ("SKILL.mdの欠落", remove(sk), "no-skill"),
-        ("SKILL.mdがUTF-8でない", raw(sk, lambda b: b"\xff" + b), "gate-noskill"),
-        ("読めない文書（ディレクトリ）", mkdir("references/dir.md"), "read"),
-        ("frontmatterが閉じずに終わる", create(sk, "---\nname: x\n"), "fm-close"),
-        ("VERSIONS.jsonの欠落", remove(vj), "ver-missing"),
-        ("VERSIONS.jsonがJSONでない", create(vj, "{broken"), "ver-json"),
+        ("SKILL.md missing", remove(sk), "no-skill"),
+        ("SKILL.md not UTF-8", raw(sk, lambda b: b"\xff" + b), "gate-noskill"),
+        ("unreadable document (directory)", mkdir("references/dir.md"), "read"),
+        ("frontmatter ends without closing", create(sk, "---\nname: x\n"), "fm-close"),
+        ("VERSIONS.json missing", remove(vj), "ver-missing"),
+        ("VERSIONS.json not JSON", create(vj, "{broken"), "ver-json"),
         (
-            "VERSIONSのschemaが違う",
+            "VERSIONS top level not an object",
+            create(vj, "[]\n"),
+            "ver-schema",
+        ),
+        (
+            "VERSIONS schema differs",
             jedit(vj, lambda d: d.update(schema=2)),
             "ver-schema",
         ),
         (
-            "VERSIONSのsourcesが空",
+            "VERSIONS sources empty",
             jedit(vj, lambda d: d.update(sources={})),
             "ver-schema",
         ),
         (
-            "VERSIONSのstale_after_monthsが不正",
+            "VERSIONS stale_after_months invalid",
             jedit(vj, lambda d: d.update(stale_after_months=0)),
             "ver-field",
         ),
         (
-            "VERSIONSの確認日の形式不正",
+            "VERSIONS confirmation date format invalid",
             jedit(vj, lambda d: d["sources"]["asvs"].update(confirmed_on="2026-9-2")),
             "ver-field",
         ),
         (
-            "VERSIONSのadoptedが空",
+            "VERSIONS adopted empty",
             jedit(vj, lambda d: d["sources"]["ipa"].update(adopted="")),
             "ver-field",
         ),
         (
-            "VERSIONSの影響ファイルが実在しない",
+            "VERSIONS affects file does not exist",
             jedit(
                 vj,
                 lambda d: d["sources"]["asvs"]["affects"][0].update(
@@ -454,22 +492,22 @@ def selftest(src: str) -> bool:
             "ver-file",
         ),
         (
-            "採用版の文字列がreferencesの本文に無い（referencesの版を変えた）",
+            "adopted-version string not in the references body (references version changed)",
             lambda d: put(d, pr, text(d, pr).replace("v5.0.0", "v5.1.0")),
             "ver-text",
         ),
         (
-            "VERSIONSの確認日が実在しない日付",
+            "VERSIONS confirmation date does not exist",
             jedit(vj, lambda d: d["sources"]["ipa"].update(confirmed_on="2026-02-30")),
             "ver-field",
         ),
         (
-            "VERSIONSのconfirmed_basisが不正",
+            "VERSIONS confirmed_basis invalid",
             jedit(vj, lambda d: d["sources"]["ipa"].update(confirmed_basis="user")),
             "ver-field",
         ),
         (
-            "VERSIONSのadopted_inが誤り（別のファイルを指す）",
+            "VERSIONS adopted_in wrong (points to another file)",
             jedit(
                 vj,
                 lambda d: d["sources"]["ipa"].update(adopted_in="references/cvss/cvss.md"),
@@ -477,14 +515,14 @@ def selftest(src: str) -> bool:
             "ver-text",
         ),
         (
-            "VERSIONSのadopted_inが実在しないファイル",
+            "VERSIONS adopted_in file does not exist",
             jedit(
                 vj, lambda d: d["sources"]["ipa"].update(adopted_in="references/x.md")
             ),
             "ver-text",
         ),
         (
-            "VERSIONSのreferencedのfileがsheetsに無い",
+            "VERSIONS referenced file not in sheets",
             jedit(
                 vj,
                 lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"][
@@ -494,34 +532,34 @@ def selftest(src: str) -> bool:
             "ver-field",
         ),
         (
-            "確認日がreferencesの本文と違う（CWE）",
-            sub("references/sources/cwe-top25.md", "確認日 2026-10-10", "確認日 2026-10-11"),
+            "confirmation date differs from the references body (CWE)",
+            sub("references/sources/cwe-top25.md", "confirmed on 2026-10-10", "confirmed on 2026-10-11"),
             "ver-date",
         ),
         (
-            "確認日がreferencesの本文と違う（ASVS）",
-            sub(pr, "確認日: 2026-09-02", "確認日: 2026-09-03"),
+            "confirmation date differs from the references body (ASVS)",
+            sub(pr, "confirmed on: 2026-09-02", "confirmed on: 2026-09-03"),
             "ver-date",
         ),
         (
-            "check_sources.pyの欠落（検証を読み込めない）",
+            "check_sources.py missing (cannot load the validation)",
             remove("scripts/check_sources.py"),
             "ver-import",
         ),
         (
-            "採用版の文字列がreferencesの本文に無い（CWEの年度を変えた）",
+            "adopted-version string not in the references body (CWE year changed)",
             sub(
-                "references/sources/cwe-top25.md", "CWE Top 25 2025年版", "CWE Top 25 2026年版"
+                "references/sources/cwe-top25.md", "CWE Top 25 2025 edition", "CWE Top 25 2026 edition"
             ),
             "ver-text",
         ),
         (
-            "CWEの順位がreferencesの表と違う（表の行の入れ替え）",
+            "CWE ranking differs from the references table (rows swapped)",
             swap("references/sources/cwe-top25.md", r"^\| CWE-79 \|", r"^\| CWE-89 \|"),
             "ver-rank",
         ),
         (
-            "Cheat Sheet名がreferencesの表と違う（VERSIONS側の削除）",
+            "Cheat Sheet names differ from the references table (removed from VERSIONS)",
             jedit(
                 vj,
                 lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"][
@@ -531,7 +569,7 @@ def selftest(src: str) -> bool:
             "ver-sheets",
         ),
         (
-            "Cheat Sheet名がreferencesの表と違う（referencesに足した）",
+            "Cheat Sheet names differ from the references table (added to references)",
             sub(
                 "references/sources/owasp-cheatsheets.md",
                 "File Upload |",
@@ -545,18 +583,18 @@ def selftest(src: str) -> bool:
         ng, warn, _ = check(fresh(td, "ok"))
         if ng or warn:
             fails += 1
-            print("[失敗] 正常系がOKでない:", (ng + warn)[:3])
+            print("[failed] normal case is not OK:", (ng + warn)[:3])
         else:
-            print("[OK] 正常系（NG・WARNなし）")
+            print("[OK] normal case (no NG, no WARN)")
         for i, (name, mutate, code) in enumerate(cases):
             kind = "warn" if code in WARN_CODES else "ng"
             clean = kind == "warn" and code != "size-gone"
             d = fresh(td, f"c{i}")
-            try:  # 置換の空振り等は失敗として記録し、残りのケースを続ける
+            try:  # a substitution that matched nothing etc. is recorded as a failure; the rest continues
                 mutate(d)
             except (AssertionError, OSError, StopIteration, ValueError) as e:
                 fails += 1
-                print(f"[前提崩れ] {name}: {type(e).__name__} {e}")
+                print(f"[broken precondition] {name}: {type(e).__name__} {e}")
                 continue
             ng, warn, _ = check(d)
             hit = [
@@ -565,27 +603,27 @@ def selftest(src: str) -> bool:
             if not hit:
                 fails += 1
                 print(
-                    f"[未検出!] {name}（期待: {kind} [{code}]）NG={ng[:2]} WARN={warn[:2]}"
+                    f"[NOT DETECTED!] {name} (expected: {kind} [{code}]) NG={ng[:2]} WARN={warn[:2]}"
                 )
             elif clean and ng:
                 fails += 1
-                print(f"[失敗] {name}: WARNのみのはずがNGもある {ng[:2]}")
+                print(f"[failed] {name}: expected only a WARN but there is also an NG {ng[:2]}")
             else:
-                print(f"[{'NG' if kind == 'ng' else 'WARN'}検出] {name} -> {hit[0]}")
+                print(f"[{'NG' if kind == 'ng' else 'WARN'} detected] {name} -> {hit[0]}")
             if code == "g0-budget" and any(m.startswith("[size-max]") for m in ng):
                 fails += 1
                 print(
-                    f"[失敗] {name}: サイズ超過も出ている（G0単独の検出になっていない）"
+                    f"[failed] {name}: size-max is reported too (G0 not detected on its own)"
                 )
     if fails:
-        print(f"self-test NG ({fails}件)")
+        print(f"self-test NG ({fails} failures)")
         return False
-    print(f"self-test OK (正常系 + 破壊{len(cases)}ケース全て想定のコードで検出)")
+    print(f"self-test OK (normal case + all {len(cases)} break cases detected with the expected code)")
     return True
 
 
 def _st_entry(main_globals, *args, **kwargs):
-    """本体のモジュールの名前（globals()）を写し、selftest を実行して戻り値を返す。"""
+    """Copy the main module's names (globals()) and run selftest; return its result."""
     global _MAIN_FILE, _MAIN_GLOBALS
     g = globals()
     for k, v in main_globals.items():

@@ -1,35 +1,43 @@
 #!/usr/bin/env python3
-"""モード3手順3の前半（受け渡しの検査・集約・5b・5cの機械判定）を1回の呼び出しで行う。
+"""Run the first half of mode 3 step 3 (handoff check, aggregation, mechanical 5b and 5c decisions) in one call.
 
 Usage:
-  python3 aggregate_findings.py --work WORK --target TARGET [--force]
+  python3 aggregate_findings.py --work WORK --target TARGET [--mask-file FILE] [--legacy] [--force]
   python3 aggregate_findings.py --rows ROWS.jsonl --work WORK --target TARGET [--force]
   python3 aggregate_findings.py --self-test
 
---rows（受け渡しファイル`out/red-NN.jsonl`等が無いとき。モード2等。finding-arbiter.md 5b補足2）: 手順1・2を行わず、
-ROWS（JSON Linesか JSON配列。RED・BLUEの全指摘を1行1指摘）から手順3・4だけを行う。各行のキーは`tmp_id`（英数字と`.`）・
-`file_line`・`cwe`（整数か`CWE-89`の配列、または`CWE-89`を含む文字列）・`summary`（REDの概要）・`verdict`（BLUEの
-判定。先頭語がCONFIRMED/PLAUSIBLE/REFUTED）・`diff`（任意。BLUEの確定diff、無ければREDの修正案）。キーの欠け・
-形式違い・`tmp_id`の重複はNGで、何も書かずに rc1。`findings-log.jsonl`は書かない（触らない）。
+--rows (when there are no handoff files `out/red-NN.jsonl` etc.; mode 2 etc.; finding-arbiter.md 5b supplement 2): skip
+steps 1 and 2 and run only steps 3 and 4 on ROWS (JSON Lines or a JSON array; all RED/BLUE findings, one finding per
+row). Keys of each row: `tmp_id` (letters, digits and `.`), `file_line`, `cwe` (an array of integers or `CWE-89`, or a
+string containing `CWE-89`), `summary` (RED's summary), `verdict` (BLUE's verdict; first word CONFIRMED/PLAUSIBLE/
+REFUTED), `diff` (optional; BLUE's final diff, else RED's proposed fix). Missing keys, wrong formats and duplicate
+`tmp_id` are NG: nothing is written, rc1. `findings-log.jsonl` is not written (left untouched).
 
-WORK は保存先（`findings-log.jsonl`と同じ。`out/red-NN.jsonl`・`out/blue-NN.jsonl`・
-`target-snapshot.json`があること。references/core/handoff-files.md）。順に次を行う。
-1. 検査: 対象が`target-snapshot.json`から変わっていないこと、全`red-NN`・`blue-NN`の形式と必須キー
-   （`check_handoff.py --check`と同じ）、REDとBLUEの組がそろい、BLUEの`n`がREDのID（またはREDの行番号）に対応すること。
-   NGが1件でもあれば何も書かずに rc1。
-2. `findings-log.jsonl`: REDの1指摘＝1行。`tmp_id`（REDの`id`からハイフンを除いたもの。`id`が無ければ
-   `R<NN><連番2桁>`）・`red_id`・`cat`・`file_line`・`category`・`cwe`（`category`のCWE番号）・
-   `severity`・`summary`・`verdict`（BLUEの`verdict`の先頭語）・`diff`（BLUEの`fix_suggestion_check`内の
-   確定diff。無ければREDの`fix_suggestion`）・`diff_source`（`blue`/`red`）。
-3. 5b（finding-arbiter.md 5b・5b補足・5b補足2・5b補足5〜8）: CONFIRMED・PLAUSIBLEの指摘について、共有CWEか
-   同族CWE（`FAMILIES`）を持つ全ペアを判定し（広範CWEだけの共有と同族CWEは、行の重なりが長い方の半分以上、または短い方の半分以上で
-   要約が近ければ〔5b補足6〕成立。CWEの関係が無くても、長い方の半分以上が重なり要約がかなり近ければ〔5b補足7〕成立）、
-   全ペア成立の組だけを群にする
-   （`check_5b_clique.py`と同じ導出）。`5b-pair-table.md`（ペア表・群表）と`members.json`
-   （群・単独項目→一時ID。キーは`F1`…、群が先で構成IDの昇順）を書き、`check_5b_clique.py`で検算する。
-4. 5c: `check_5c_components.py`で近接するhunkの連結成分を求め、`5c-components.txt`に保存する。
-最後に件数と`DECISION:`の行だけを表示する。既存の出力ファイルがあれば`--force`が無い限り rc2。
-判断を含まない。統合の可否・経路の選択をArbiterが変えない。Stdlib only, Python 3.9+.
+WORK is the output directory (the same as `findings-log.jsonl`; it must contain `out/red-NN.jsonl`, `out/blue-NN.jsonl`
+and `target-snapshot.json`; references/core/handoff-files.md). Steps, in order:
+1. Check: the target is unchanged since `target-snapshot.json`; the format and required keys of every `red-NN` and
+   `blue-NN` (same as `check_handoff.py --check`); RED and BLUE come in pairs; BLUE's `n` corresponds to a RED id (or
+   RED's row number). If there is even one NG, nothing is written, rc1. `--legacy` as in check_handoff.py (RED rows
+   without `checklist_ids`). Then the `red-NN`/`blue-NN` files are masked in place (secret values of the target's
+   configuration files and of `--mask-file` become `<masked>`, as in `check_handoff.py --check`), so every later output
+   is masked too.
+2. `findings-log.jsonl`: one row per RED finding. `tmp_id` (RED's `id` without hyphens; if there is no `id`,
+   `R<NN><2-digit sequence>`), `red_id`, `cat`, `file_line`, `category`, `cwe` (the CWE numbers in `category`),
+   `severity`, `summary`, `verdict` (first word of BLUE's `verdict`), `diff` (the final diff inside BLUE's
+   `fix_suggestion_check`; else RED's `fix_suggestion`), `diff_source` (`blue`/`red`).
+3. 5b (finding-arbiter.md 5b, 5b supplement, 5b supplement 2, 5b supplements 5-8): for CONFIRMED and PLAUSIBLE findings,
+   decide every pair that has a shared CWE or a CWE of the same family (`FAMILIES`) (a share of broad CWEs only, and the
+   same family, qualify when the lines overlap by at least half of the longer range, or by at least half of the shorter
+   range with close summaries [5b supplement 6]. Even with no CWE relation, a pair qualifies when at least half of the
+   longer range overlaps and the summaries are very close [5b supplement 7]), and make groups only of sets in which every
+   pair qualifies (the same derivation as `check_5b_clique.py`). Write `5b-pair-table.md` (pair table and group table;
+   the decision column holds the canonical values `merge`/`no-merge`/`chain-cut`) and `members.json` (group or single
+   item -> temporary IDs; keys `F1`..., groups first, in ascending order of member IDs), and cross-check with
+   `check_5b_clique.py`.
+4. 5c: compute the connected components of nearby hunks with `check_5c_components.py` and save them to
+   `5c-components.txt`.
+Finally print only the counts and the `DECISION:` line. If an output file already exists, rc2 unless `--force`.
+No judgement involved: the Arbiter does not change whether to merge or which path to take. Stdlib only, Python 3.9+.
 """
 import argparse
 import glob
@@ -47,32 +55,42 @@ sys.path.insert(0, HERE)
 import check_5b_clique as c5b  # noqa: E402
 import check_5c_components as c5c  # noqa: E402
 import check_handoff as ho  # noqa: E402
+import check_secret_leak as csl  # noqa: E402
+from enums import canon  # noqa: E402
 
-BROAD = {20, 200, 284, 285, 287, 306, 693, 862, 863}  # finding-arbiter.md 5b補足（306はエンドポイントごとに別の欠陥）
-# finding-arbiter.md 5b補足5: 同じ欠陥にRedが付けがちな別番号の族。共有CWEが無くても、同じ族で
-# 行が重なれば（5b補足の重なり）成立。族は増やしすぎない（別の欠陥を統合しないため）
+BROAD = {20, 200, 284, 285, 287, 306, 693, 862, 863}  # finding-arbiter.md 5b supplement (306 is a separate defect per endpoint)
+# finding-arbiter.md 5b supplement 5: families of different numbers that Red tends to give the same defect. Even with no
+# shared CWE, a pair in the same family qualifies when the lines overlap (the overlap of the 5b supplement). Keep the
+# families small (so as not to merge different defects)
 FAMILIES = {
-    "露出": {200, 201, 209, 210, 211, 213, 312, 359, 497, 538, 540},
-    "認可": {269, 284, 285, 306, 639, 862, 863},
-    "Cookie属性": {614, 1004, 1275},
-    "秘密の直書き": {259, 321, 547, 798},
-    "入力・例外": {20, 248, 476, 754, 755},
+    "exposure": {200, 201, 209, 210, 211, 213, 312, 359, 497, 538, 540},
+    "authorization": {269, 284, 285, 306, 639, 862, 863},
+    "cookie attributes": {614, 1004, 1275},
+    "hard-coded secrets": {259, 321, 547, 798},
+    "input/exceptions": {20, 248, 476, 754, 755},
 }
 FAMILY_OF = {c: k for k, v in FAMILIES.items() for c in v}
-# 5b補足6: 同じ欠陥を別の行範囲で書いた重複を、短い方の半分以上の重なりで統合するときの要約の近さの
-# 下限（r5〜r10の保存データで誤統合0件の値。0.20では誤統合1件）
+# 5b supplement 6: the lower bound of summary closeness when merging duplicates that describe the same defect with
+# different line ranges, by an overlap of at least half of the shorter range (0 false merges on the saved data of
+# r5-r10 with this value; 1 false merge at 0.20)
 SIM_MIN = 0.25
-# 5b補足7: 共有CWEも同族CWEも無いペア（同じ欠陥に別系統のCWEを付けたもの）を、行の重なり（長い方の半分以上）で
-# 統合するときの要約の近さの下限（r5〜r11の保存データで0.4・0.5は誤統合0件、0.3で誤統合あり）
+# 5b supplement 7: the lower bound of summary closeness when merging, by line overlap (at least half of the longer
+# range), a pair with neither a shared CWE nor a same-family CWE (the same defect given CWEs of different lineages)
+# (0 false merges on the saved data of r5-r11 at 0.4 and 0.5; false merges at 0.3)
 SIM_ANY = 0.5
-# 5b補足8: 箇所ごとに別の欠陥になる広範以外のCWE（注入・資源の上限・権限の付与）。これだけの共有は、共通のファイルが
-# 無ければ成立しない（r13で全エンドポイントにCWE-770を付けたREDの指摘が1群になり、GET /users等の本来の群から外れた。
-# DB評価セットでは別ファイルのSQLi 17件が1群になった。89・943を足すと、保存データのサンプルアプリは項目479→486、
-# DBは統合後の必須項目の検出率84%→92%で重複は増えない。全CWEに広げるとXSS（ビューとルート）等の同じ欠陥が分かれ、
-# 1327・250を足すとDBの重複が倍になる。dev/p4/db-gate-20261116.md）。共通のファイルでも、行が重なるか隣接しなければ
-# 成立しない（同じファイルの別の注入箇所を分ける。DBは誤った統合14→10組・検出率+1件、サンプルアプリは検索のSQLiが
-# /search と /search/sorted に分かれる。dev/p4/sqli-same-file-20261122.md）
-LOCAL = {89, 269, 400, 770, 943}
+# 5b supplement 8: non-broad CWEs that are a separate defect at each location (injection, resource limits, privilege
+# assignment). A share of only these does not qualify without a common file (in r13, RED findings that put CWE-770 on
+# every endpoint became one group and dropped out of their real groups such as GET /users; in the DB evaluation set,
+# 17 SQLi findings in different files became one group. Adding 89 and 943: on the saved data the sample app goes from
+# 479 to 486 items, and the DB set's detection rate of required items after merging goes from 84% to 92% with no more
+# duplicates. Extending it to all CWEs splits the same defect such as XSS (view and route), and adding 1327 and 250
+# doubles the DB duplicates. dev/p4/db-gate-20261116.md). Even in a common file, the pair does not qualify unless the
+# lines overlap or are adjacent (separates different injection points in the same file; for the DB set, wrong merges
+# 14 -> 10 pairs and detection +1; for the sample app the search SQLi splits into /search and /search/sorted.
+# dev/p4/sqli-same-file-20261122.md). 94 and 330 were added after DVNA run 4 merged code injection in different
+# libraries and weak randomness of a reset token and a session key into one group each; the sample app and DB sets are
+# unchanged. dev/p9/red-model-5b-20261130.md)
+LOCAL = {89, 94, 269, 330, 400, 770, 943}
 ADOPT = ("CONFIRMED", "PLAUSIBLE")
 OUTPUTS = ("findings-log.jsonl", "5b-pair-table.md", "members.json", "5c-components.txt")
 
@@ -91,8 +109,8 @@ def load_jsonl(path):
         return [json.loads(s) for s in (l.strip() for l in f) if s]
 
 
-def check(work, target):
-    """手順1。問題の一覧と、カテゴリ番号の一覧を返す"""
+def check(work, target, legacy=False):
+    """Step 1. Return the list of problems and the list of category numbers"""
     problems = ho.check_target(target, os.path.join(work, "target-snapshot.json"))
     out = os.path.join(work, "out")
     reds = {re.match(r"red-(\d+)", os.path.basename(p)).group(1): p
@@ -107,14 +125,14 @@ def check(work, target):
         if nn not in blues:
             problems.append("red-%s.jsonl has no blue-%s.jsonl" % (nn, nn))
     for nn, p in sorted(reds.items()):
-        problems += ["red-%s: %s" % (nn, x) for x in ho.check_out(p, "red")[0]]
+        problems += ["red-%s: %s" % (nn, x) for x in ho.check_out(p, "red", legacy=legacy)[0]]
     for nn, p in sorted(blues.items()):
         problems += ["blue-%s: %s" % (nn, x) for x in ho.check_out(p, "blue")[0]]
     return problems, sorted(set(reds) & set(blues))
 
 
 def unfence(d):
-    """先頭の```のフェンスの中身だけを返す（閉じた後の注記は捨てる）。フェンスが無ければそのまま"""
+    """Return only the content of the leading ``` fence (drop notes after it closes). Unchanged if there is no fence"""
     lines = d.strip("\n").split("\n")
     if lines[0].startswith("```"):
         end = next((i for i in range(1, len(lines)) if lines[i].strip() == "```"), None)
@@ -133,7 +151,7 @@ def build_log(work, cats):
         for b in blue:
             key = str(b.get("n"))
             if key not in rid and key.isdigit() and 1 <= int(key) <= len(rid):
-                key = rid[int(key) - 1]  # nをREDの行番号（1始まり）で書いた場合
+                key = rid[int(key) - 1]  # n written as RED's row number (1-based)
             if key in bmap:
                 problems.append("blue-%s: duplicate n %s" % (nn, key))
             bmap[key] = b
@@ -164,7 +182,7 @@ ROW_KEYS = ("tmp_id", "file_line", "cwe", "summary", "verdict")
 
 
 def load_rows(path):
-    """--rows の入力（JSON Linesか JSON配列）を手順3・4の行にする。(行, 問題の一覧)"""
+    """Turn the --rows input (JSON Lines or a JSON array) into rows for steps 3 and 4. (rows, list of problems)"""
     try:
         with open(path, encoding="utf-8-sig") as f:
             text = f.read()
@@ -187,7 +205,7 @@ def load_rows(path):
             continue
         t, c, d = str(r["tmp_id"]), r["cwe"], r.get("diff") or ""
         if not re.fullmatch(r"[0-9A-Za-z.]+", t):
-            problems.append("row %d: tmp_id %r must be letters, digits and '.' only (5b補足2)" % (i, t))
+            problems.append("row %d: tmp_id %r must be letters, digits and '.' only (5b supplement 2)" % (i, t))
         cw = cwes(" ".join("CWE-%s" % x if str(x).isdigit() else str(x) for x in c)) if isinstance(c, list) else cwes(c)
         if not cw:
             problems.append("row %d (%s): no CWE number in cwe %r" % (i, t, c))
@@ -207,7 +225,7 @@ def load_rows(path):
 
 
 def overlaps_short(x, y):
-    """5b補足6の重なり: 同じファイル名で共有する行が、短い方の範囲の半分以上"""
+    """Overlap of 5b supplement 6: the lines shared in the same file name are at least half of the shorter range"""
     for f in sorted(set(x) & set(y)):
         sh = x[f] & y[f]
         if sh and 2 * len(sh) >= min(len(x[f]), len(y[f])):
@@ -219,8 +237,8 @@ _SEP = re.compile(r"[\s、。・，,.:;()（）「」『』/\[\]{}=<>'\"`!?！�
 
 
 def summary_grams(s):
-    """要約の語の集合: 英数字は2文字以上の語、それ以外は区切り記号で分けた各断片の2文字組。
-    「（要検証…）」の注記は除く"""
+    """Set of words of a summary: alphanumeric words of 2+ characters; for other text, the character bigrams of each
+    fragment split at separators. Notes such as "（要検証…）" (needs verification) are removed"""
     s = re.sub(r"\(要検証[^)]*\)|（要検証[^）]*）", "", str(s or "")).lower()
     out = set(re.findall(r"[a-z0-9_]{2,}", s))
     for w in _SEP.sub(" ", re.sub(r"[a-z0-9_]+", " ", s)).split():
@@ -229,59 +247,61 @@ def summary_grams(s):
 
 
 def summary_sim(a, b):
-    """要約の近さ: 共通の語の数 ÷ 少ない方の語の数（0〜1）"""
+    """Summary closeness: shared words / words of the smaller set (0-1)"""
     x, y = summary_grams(a), summary_grams(b)
     return len(x & y) / max(1, min(len(x), len(y)))
 
 
 def _loose(a, b):
-    """5b補足6: 長い方の半分に届かない重なりでも、短い方の半分以上が重なり、要約が近ければ成立。注記か None"""
+    """5b supplement 6: an overlap short of half of the longer range still qualifies when at least half of the shorter
+    range overlaps and the summaries are close. A note or None"""
     ov = overlaps_short(c5b.spans(a["file_line"]), c5b.spans(b["file_line"]))
     if not ov:
         return None
     s = summary_sim(a.get("summary"), b.get("summary"))
     if s < SIM_MIN:
         return None
-    return "行の重なり %s:%s（短い方の半分以上・要約の近さ %.2f）" % (ov[0], c5b.compact(ov[1]), s)
+    return "line overlap %s:%s (at least half of the shorter range; summary closeness %.2f)" % (ov[0], c5b.compact(ov[1]), s)
 
 
 def _unrelated(a, b):
-    """5b補足7: CWEの関係が無いペアは、行の重なりと要約の近さ SIM_ANY 以上で成立。(CWE, True, 注記) か None"""
+    """5b supplement 7: a pair with no CWE relation qualifies with a line overlap and summary closeness >= SIM_ANY.
+    (CWEs, True, note) or None"""
     ov = c5b.overlaps(c5b.spans(a["file_line"]), c5b.spans(b["file_line"]))
     s = summary_sim(a.get("summary"), b.get("summary")) if ov else 0
     if s < SIM_ANY:
         return None
     return (set(a["cwe"]) | set(b["cwe"]), True,
-            "CWEの関係なし・行の重なり %s:%s（要約の近さ %.2f）" % (ov[0], c5b.compact(ov[1]), s))
+            "no CWE relation; line overlap %s:%s (summary closeness %.2f)" % (ov[0], c5b.compact(ov[1]), s))
 
 
 def near(x, y):
-    """5b補足8: 同じファイル名で、行が1行以上重なるか隣接する（34と35）"""
+    """5b supplement 8: in the same file name, the lines overlap by 1+ line or are adjacent (34 and 35)"""
     return any(x[f] & {n + d for n in y[f] for d in (-1, 0, 1)} for f in set(x) & set(y))
 
 
 def pair_judgement(a, b):
-    """(共有CWE, 成立か, 注記)。共有CWEも同族CWEも無ければ None"""
+    """(shared CWEs, qualifies?, note). None if there is neither a shared CWE nor a same-family CWE"""
     sh = set(a["cwe"]) & set(b["cwe"])
     if not sh:
         fam = {FAMILY_OF[c] for c in a["cwe"] if c in FAMILY_OF} & {FAMILY_OF[c] for c in b["cwe"] if c in FAMILY_OF}
         if not fam:
             return _unrelated(a, b)
         cw = {c for c in set(a["cwe"]) | set(b["cwe"]) if FAMILY_OF.get(c) in fam}
-        head = "同族CWE（%s）・" % "・".join(sorted(fam))
+        head = "same-family CWE (%s); " % ", ".join(sorted(fam))
     elif sh - BROAD:
         if not (sh - BROAD - LOCAL) and not near(c5b.spans(a["file_line"]), c5b.spans(b["file_line"])):
-            return sh, False, "広範以外のCWE共有・共通のファイルで行の重なりも隣接もなし（5b補足8）"
-        return sh, True, "広範以外のCWE共有"
+            return sh, False, "non-broad CWE shared; no line overlap or adjacency in a common file (5b supplement 8)"
+        return sh, True, "non-broad CWE shared"
     else:
-        cw, head = sh, "広範CWEのみ・"
+        cw, head = sh, "broad CWEs only; "
     ov = c5b.overlaps(c5b.spans(a["file_line"]), c5b.spans(b["file_line"]))
     if ov:
-        return cw, True, head + "行の重なり %s:%s" % (ov[0], c5b.compact(ov[1]))
+        return cw, True, head + "line overlap %s:%s" % (ov[0], c5b.compact(ov[1]))
     loose = _loose(a, b)
     if loose:
         return cw, True, head + loose
-    return cw, False, head + "行の重なり不足"
+    return cw, False, head + "insufficient line overlap"
 
 
 def build_5b(rows):
@@ -306,19 +326,19 @@ def build_5b(rows):
         k = "F%d" % (len(members) + 1)
         members[k] = [t]
         gid[t] = k
-    lines = ["| ペア | 共有CWE | 判定 | 注記 |", "| --- | --- | --- | --- |"]
-    cnt = {"統合": 0, "非統合": 0, "連鎖切断": 0}
+    lines = ["| Pair | Shared CWE | Decision | Note |", "| --- | --- | --- | --- |"]
+    cnt = {"merge": 0, "no-merge": 0, "chain-cut": 0}
     for (x, y), (sh, good, note) in sorted(pairs.items()):
-        j = "非統合" if not good else ("統合" if gid[x] == gid[y] else "連鎖切断")
+        j = "no-merge" if not good else ("merge" if gid[x] == gid[y] else "chain-cut")
         cnt[j] += 1
         lines.append("| %s-%s | %s | %s | %s |" % (x, y, ",".join("CWE-%d" % c for c in sorted(sh)), j, note))
-    lines += ["", "| 群 | 構成 |", "| --- | --- |"]
+    lines += ["", "| Group | Members |", "| --- | --- |"]
     lines += ["| %s | %s |" % (k, "+".join(v)) for k, v in members.items() if len(v) > 1]
     return members, "\n".join(lines) + "\n", cnt, len(ad)
 
 
-def run(work, target, force=False, rows_path=None):
-    outputs = OUTPUTS[1:] if rows_path else OUTPUTS  # --rows は findings-log.jsonl を書かない
+def run(work, target, force=False, rows_path=None, mask_file=None, legacy=False):
+    outputs = OUTPUTS[1:] if rows_path else OUTPUTS  # --rows does not write findings-log.jsonl
     if not force:
         exist = [p for p in outputs if os.path.exists(os.path.join(work, p))]
         if exist:
@@ -328,7 +348,12 @@ def run(work, target, force=False, rows_path=None):
         rows, problems = load_rows(rows_path)
         cats = []
     else:
-        problems, cats = check(work, target)
+        problems, cats = check(work, target, legacy)
+        vals = csl.mask_values(target, mask_file)
+        n = sum(csl.mask_file(p, vals) for p in sorted(glob.glob(os.path.join(work, "out", "*.jsonl")))
+                if re.match(r"(red|blue)-\d+\.jsonl$", os.path.basename(p)))
+        if n:
+            print("masked: secret values in %d line(s) of out/red-NN, blue-NN" % n)
         rows = []
         if not problems:
             rows, problems = build_log(work, cats)
@@ -364,8 +389,8 @@ def run(work, target, force=False, rows_path=None):
         nsrc = sum(1 for r in rows if r["verdict"] in ADOPT and r["diff_source"] == "red")
         print("handoff: OK (red/blue %d pair(s), target unchanged)" % len(cats))
         print("findings-log.jsonl: %s; adopted without BLUE diff: %d" % (counts, nsrc))
-    print("5b: %d pair(s) (統合 %d / 非統合 %d / 連鎖切断 %d); %d group(s) + %d single(s) = %d item(s)"
-          % (sum(cnt.values()), cnt["統合"], cnt["非統合"], cnt["連鎖切断"],
+    print("5b: %d pair(s) (merge %d / no-merge %d / chain-cut %d); %d group(s) + %d single(s) = %d item(s)"
+          % (sum(cnt.values()), cnt["merge"], cnt["no-merge"], cnt["chain-cut"],
              sum(1 for m in members.values() if len(m) > 1), sum(1 for m in members.values() if len(m) == 1),
              len(members)))
     last = (chk.stdout.strip().splitlines() or ["(no output)"])[-1]
@@ -389,7 +414,8 @@ def self_test():
             json.dump({"files": ho.digest(tgt)}, f)
 
         def red(i, fl, cat):
-            return {"id": i, "file_line": fl, "category": cat, "severity": "High", "summary": "s",
+            return {"id": i, "checklist_ids": ["P%d.1" % int(i[1:3])], "file_line": fl, "category": cat,
+                    "severity": "High", "summary": "s",
                     "vulnerable_code": "c", "root_cause": "r", "failure_scenario": "f", "fix_suggestion": "x"}
 
         def blue(n, v, line):
@@ -400,17 +426,20 @@ def self_test():
             with open(os.path.join(work, "out", name), "w", encoding="utf-8") as f:
                 f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
-        put("red-01.jsonl", [red("R01-01", "routes/a.js:10-12", "入力 CWE-89"),
+        mask = os.path.join(d, "mask.txt")
+        with open(mask, "w", encoding="utf-8") as f:
+            f.write("Kq7-secret-Vx2\n")
+        put("red-01.jsonl", [dict(red("R01-01", "routes/a.js:10-12", "入力 CWE-89"), summary="key Kq7-secret-Vx2"),
                              red("R01-02", "routes/a.js:30", "認可 CWE-862"),
                              red("R01-03", "routes/a.js:5", "x CWE-79")])
-        put("blue-01.jsonl", [blue("R01-01", "CONFIRMED", 11), blue("R01-02", "PLAUSIBLE（要確認）", 30),
+        put("blue-01.jsonl", [blue("R01-01", "CONFIRMED", 11), blue("R01-02", "PLAUSIBLE (to be confirmed)", 30),
                               blue("R01-03", "REFUTED", 5)])
         put("red-02.jsonl", [red("R02-01", "routes/a.js:10-11", "DB CWE-89"),
                              red("R02-02", "routes/a.js:20-21", "認可 CWE-862"),
                              red("R02-03", "routes/a.js:30", "IDOR CWE-639"),
                              red("R02-04", "routes/a.js:5", "CSRF CWE-352")])
         put("blue-02.jsonl", [blue(1, "CONFIRMED", 12), blue("R02-02", "CONFIRMED", 20),
-                              blue("R02-03", "CONFIRMED", 30), blue("R02-04", "CONFIRMED", 5)])  # nは行番号でもよい
+                              blue("R02-03", "CONFIRMED", 30), blue("R02-04", "CONFIRMED", 5)])  # n may be the row number
         with open(os.path.join(work, "out", "blue-02.jsonl"), encoding="utf-8") as f:
             fenced = f.read().replace("確定版:\\n---", "確定版:\\n```diff\\n---", 1).replace("+L12\\n", "+L12\\n```\\n（注記）", 1)
         assert fenced.count("```") == 2, fenced
@@ -419,71 +448,88 @@ def self_test():
         buf = io.StringIO()
         old, sys.stdout = sys.stdout, buf
         try:
-            rc = run(work, tgt)
+            rc = run(work, tgt, mask_file=mask)
             rc2 = run(work, tgt)
         finally:
             sys.stdout = old
         out = buf.getvalue()
         assert rc == 0, out
+        for name in ("findings-log.jsonl", os.path.join("out", "red-01.jsonl")):
+            with open(os.path.join(work, name), encoding="utf-8") as f:
+                txt = f.read()
+            assert "Kq7-secret" not in txt and "key <masked>" in txt, (name, txt)
+        assert ho.check_out(os.path.join(work, "out", "red-01.jsonl"), "red") == ([], 3)
+        legacy = os.path.join(d, "legacy", "red-01.jsonl")
+        os.makedirs(os.path.dirname(legacy))
+        with open(legacy, "w", encoding="utf-8") as f:
+            f.write(json.dumps({k: v for k, v in red("R01-01", "a:1", "x").items() if k != "checklist_ids"}) + "\n")
+        assert ho.check_out(legacy, "red")[0] == ["line 1: missing checklist_ids"]
+        assert ho.check_out(legacy, "red", legacy=True)[0] == []
         assert rc2 == 2, out
         rows = load_jsonl(os.path.join(work, "findings-log.jsonl"))
         assert [r["tmp_id"] for r in rows] == ["R0101", "R0102", "R0103", "R0201", "R0202", "R0203", "R0204"], rows
         assert rows[1]["verdict"] == "PLAUSIBLE" and rows[0]["diff_source"] == "blue", rows
-        assert rows[3]["diff"].startswith("--- a/") and rows[3]["diff"].endswith("+L12\n"), rows[3]  # フェンスと注記を外す
+        assert rows[3]["diff"].startswith("--- a/") and rows[3]["diff"].endswith("+L12\n"), rows[3]  # fence and note removed
         mem = json.load(open(os.path.join(work, "members.json"), encoding="utf-8"))
         assert mem == {"F1": ["R0101", "R0201"], "F2": ["R0102", "R0203"], "F3": ["R0202"], "F4": ["R0204"]}, mem
         table = open(os.path.join(work, "5b-pair-table.md"), encoding="utf-8").read()
-        assert "| R0101-R0201 | CWE-89 | 統合 |" in table, table
-        assert "| R0102-R0202 | CWE-862 | 非統合 |" in table, table
-        assert "| R0102-R0203 | CWE-639,CWE-862 | 統合 | 同族CWE（認可）" in table, table  # 5b補足5
-        assert "R0204" not in table, table  # 族の外（CWE-352）は同じ行でも統合しない
+        assert "| R0101-R0201 | CWE-89 | merge |" in table, table
+        assert "| R0102-R0202 | CWE-862 | no-merge |" in table, table
+        assert "| R0102-R0203 | CWE-639,CWE-862 | merge | same-family CWE (authorization)" in table, table  # 5b supp. 5
+        assert "R0204" not in table, table  # outside the families (CWE-352): no merge even on the same line
+        assert canon("連鎖切断") == "chain-cut" and canon("統合") == "merge"  # legacy values still read
         P = lambda c, fl: {"cwe": c, "file_line": fl}  # noqa: E731
-        assert pair_judgement(P([306], "u.js:37-45"), P([306], "up.js:16-18"))[1] is False  # 306は広範: 別の箇所は統合しない
-        assert pair_judgement(P([306], "u.js:37-45"), P([862], "u.js:37-45"))[1] is True  # 認可の族
-        assert pair_judgement(P([200], "u.js:39-45"), P([213], "u.js:39-45"))[1] is True  # 露出の族
-        # 5b補足8: 資源の上限・権限の付与だけの共有は、共通のファイルが無ければ不成立
+        assert pair_judgement(P([306], "u.js:37-45"), P([306], "up.js:16-18"))[1] is False  # 306 is broad: different locations are not merged
+        assert pair_judgement(P([306], "u.js:37-45"), P([862], "u.js:37-45"))[1] is True  # authorization family
+        assert pair_judgement(P([200], "u.js:39-45"), P([213], "u.js:39-45"))[1] is True  # exposure family
+        # 5b supplement 8: a share of only resource limits / privilege assignment does not qualify without a common file
         assert pair_judgement(P([306, 770], "u.js:39-45"), P([307, 770], "auth.js:30-49"))[1] is False
         assert pair_judgement(P([770], "up.js:14"), P([306, 770], "up.js:10-18"))[1] is True
-        assert pair_judgement(P([79], "v.ejs:8"), P([79], "c.js:6-34"))[1] is True  # LOCAL以外は別ファイルでも統合
+        assert pair_judgement(P([79], "v.ejs:8"), P([79], "c.js:6-34"))[1] is True  # outside LOCAL: merged even across files
         assert pair_judgement(P([269, 915], "auth.js:14-18"), P([269, 862], "u.js:48-58"))[1] is False
-        assert pair_judgement(P([89], "inv.js:14-16"), P([89], "cust.js:26-30"))[1] is False  # 別ファイルのSQLi
-        # 同じファイルでも別の箇所（status 14-16とsort 21、export 39-44と二次SQLi 46-53）は不成立。重なり・隣接は成立
+        assert pair_judgement(P([89], "inv.js:14-16"), P([89], "cust.js:26-30"))[1] is False  # SQLi in different files
+        # different locations in the same file (status 14-16 vs sort 21, export 39-44 vs second-order SQLi 46-53) do not
+        # qualify; overlap or adjacency does
         assert pair_judgement(P([89], "inv.js:14-16"), P([89], "inv.js:21"))[1] is False
         assert pair_judgement(P([89], "inv.js:39-44"), P([89], "inv.js:46-53"))[1] is False
         assert pair_judgement(P([89], "inv.js:21"), P([89], "inv.js:21-22"))[1] is True
-        assert pair_judgement(P([943], "c.js:49-54"), P([943], "c.js:55"))[1] is True  # 隣接
-        assert pair_judgement(P([89], "s.js:8-18,db.js:24-26"), P([89], "db.js:25"))[1] is True  # 共通の関数
-        assert pair_judgement(P([89], "c.js:13-15,32-37"), P([89], "c.js:26-30"))[1] is False  # 範囲の間は重ならない
+        assert pair_judgement(P([943], "c.js:49-54"), P([943], "c.js:55"))[1] is True  # adjacent
+        assert pair_judgement(P([330], "auth.js:40-44"), P([330], "server.js:20"))[1] is False  # weak randomness in different files
+        assert pair_judgement(P([94], "calc.js:10"), P([94], "deser.js:5"))[1] is False  # code injection in different files
+        assert pair_judgement(P([89], "s.js:8-18,db.js:24-26"), P([89], "db.js:25"))[1] is True  # common function
+        assert pair_judgement(P([89], "c.js:13-15,32-37"), P([89], "c.js:26-30"))[1] is False  # the gap between ranges does not overlap
         assert pair_judgement(P([770], "c.js:6-17"), P([770], "c.js:22-33"))[1] is False
-        assert pair_judgement(P([89], "inv.js:全体"), P([89], "inv.js:21"))[1] is False  # 行が非数値
-        # 5b補足6: 短い方の半分以上の重なりは、要約が近いときだけ成立
+        assert pair_judgement(P([89], "inv.js:全体"), P([89], "inv.js:21"))[1] is False  # non-numeric lines
+        # 5b supplement 6: an overlap of at least half of the shorter range qualifies only with close summaries
         Q = lambda c, fl, s: {"cwe": c, "file_line": fl, "summary": s}  # noqa: E731
         s1 = "GET /search が未認証かつ件数上限なしで、q 未指定時に全ユーザーの id・email を返す。"
         s2 = "GET /search が未認証・件数無制限で、q未指定（空文字）なら全ユーザーのメールアドレスを返す。"
         s3 = "POST /loginがdb.getのerrを無視し、DB障害を「未登録」と誤応答してログにも残さない。"
         j = pair_judgement(Q([200], "s.js:8-11", s1), Q([200], "s.js:8-18", s2))
-        assert j[1] is True and "短い方の半分以上" in j[2], j
-        assert pair_judgement(Q([200], "s.js:8-11", s1), Q([200], "s.js:8-18", s3))[1] is False  # 要約が遠い
-        assert pair_judgement(Q([200], "s.js:8-9", s1), Q([200], "s.js:9-18", s2))[1] is True  # 短い方2行の1行
-        assert pair_judgement(Q([200], "s.js:8-11", s1), Q([200], "s.js:11-18", s2))[1] is False  # 4行の1行は不足
-        assert pair_judgement(Q([614], "a.js:43-47", s1), Q([1004], "a.js:46", s2))[1] is True  # 同族にも適用
-        assert pair_judgement(Q([352], "a.js:43-47", s1), Q([942], "a.js:46", s2)) is None  # 族の外は対象外
-        # 5b補足7: CWEの関係が無いペアは、長い方の半分以上の重なりと要約の近さ SIM_ANY 以上で成立
+        assert j[1] is True and "at least half of the shorter range" in j[2], j
+        assert pair_judgement(Q([200], "s.js:8-11", s1), Q([200], "s.js:8-18", s3))[1] is False  # summaries far apart
+        assert pair_judgement(Q([200], "s.js:8-9", s1), Q([200], "s.js:9-18", s2))[1] is True  # 1 of the shorter 2 lines
+        assert pair_judgement(Q([200], "s.js:8-11", s1), Q([200], "s.js:11-18", s2))[1] is False  # 1 of 4 lines is not enough
+        assert pair_judgement(Q([614], "a.js:43-47", s1), Q([1004], "a.js:46", s2))[1] is True  # also applies to the same family
+        assert pair_judgement(Q([352], "a.js:43-47", s1), Q([942], "a.js:46", s2)) is None  # outside the families: not considered
+        # 5b supplement 7: a pair with no CWE relation qualifies with an overlap of at least half of the longer range and
+        # summary closeness >= SIM_ANY
         s4 = "パスワードを平文のままusersテーブルに保存している。"
         s5 = "パスワードを平文のままDBに保存している。"
         j = pair_judgement(Q([521], "a.js:14-27", s4), Q([256], "a.js:14-24", s5))
-        assert j[1] is True and "CWEの関係なし" in j[2], j
-        assert pair_judgement(Q([521], "a.js:14-27", s4), Q([256], "a.js:14-24", s3)) is None  # 要約が遠い
-        assert pair_judgement(Q([521], "a.js:14-27", s4), Q([256], "a.js:24-30", s5)) is None  # 重なり不足
+        assert j[1] is True and "no CWE relation" in j[2], j
+        assert pair_judgement(Q([521], "a.js:14-27", s4), Q([256], "a.js:14-24", s3)) is None  # summaries far apart
+        assert pair_judgement(Q([521], "a.js:14-27", s4), Q([256], "a.js:24-30", s5)) is None  # insufficient overlap
         assert summary_sim("（要検証: x）", "") == 0 and summary_sim(s1, s1) == 1.0
         assert "check_5b_clique: rc0" in out and "DECISION: sequential" in out, out
-        # --rows（モード2等）: 同じ指摘を1行1指摘で渡すと、同じ5b・5cの結果になり findings-log.jsonl は書かない
+        # --rows (mode 2 etc.): the same findings passed one per row give the same 5b/5c results; findings-log.jsonl is not
+        # written
         w2 = os.path.join(d, "w2")
         os.makedirs(w2)
         rp = os.path.join(w2, "rows.jsonl")
         conv = [{"tmp_id": r["tmp_id"], "file_line": r["file_line"],
-                 "cwe": r["cwe"] if k % 2 else ["CWE-%d" % c for c in r["cwe"]],  # 整数でも「CWE-n」でもよい
-                 "summary": r["summary"], "verdict": r["verdict"] + "（根拠）", "diff": r["diff"]}
+                 "cwe": r["cwe"] if k % 2 else ["CWE-%d" % c for c in r["cwe"]],  # integers or "CWE-n" both work
+                 "summary": r["summary"], "verdict": r["verdict"] + " (rationale)", "diff": r["diff"]}
                 for k, r in enumerate(rows)]
         with open(rp, "w", encoding="utf-8") as f:
             f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in conv))
@@ -499,9 +545,9 @@ def self_test():
         assert json.load(open(os.path.join(w2, "members.json"), encoding="utf-8")) == mem
         assert open(os.path.join(w2, "5b-pair-table.md"), encoding="utf-8").read() == table
         assert sorted(os.listdir(w2)) == ["5b-pair-table.md", "5c-components.txt", "members.json", "rows.jsonl"]
-        with open(rp, "w", encoding="utf-8") as f:  # JSON配列も読む。欠け・形式違い・重複はNGで何も書かない
-            json.dump([dict(conv[0], tmp_id="R01-01"), {"tmp_id": "X1"}, dict(conv[1], cwe="なし"),
-                       dict(conv[2], verdict="要確認"), conv[3], conv[3]], f, ensure_ascii=False)
+        with open(rp, "w", encoding="utf-8") as f:  # JSON arrays are read too; missing keys, wrong formats and duplicates are NG and nothing is written
+            json.dump([dict(conv[0], tmp_id="R01-01"), {"tmp_id": "X1"}, dict(conv[1], cwe="none"),
+                       dict(conv[2], verdict="to be confirmed"), conv[3], conv[3]], f, ensure_ascii=False)
         buf = io.StringIO()
         sys.stdout = buf
         try:
@@ -512,7 +558,7 @@ def self_test():
         for x in ("tmp_id 'R01-01'", "row 2: missing file_line", "no CWE number", "is not CONFIRMED", "duplicate tmp_id R0201"):
             assert x in out2, (x, out2)
         assert rc == 1 and json.load(open(os.path.join(w2, "members.json"), encoding="utf-8")) == mem, out2
-        # 対象の変更とBLUEの欠けはNGで、何も書かない
+        # a changed target and a missing BLUE file are NG and nothing is written
         with open(os.path.join(tgt, "routes", "a.js"), "a", encoding="utf-8") as f:
             f.write("x\n")
         os.remove(os.path.join(work, "out", "blue-02.jsonl"))
@@ -533,6 +579,8 @@ def main(argv=None):
     ap.add_argument("--work")
     ap.add_argument("--target")
     ap.add_argument("--rows", help="mode 2 etc.: findings as JSON Lines/array (5b and 5c only)")
+    ap.add_argument("--mask-file", help="additional secret values, one per line (as check_secret_leak.py --extra-file)")
+    ap.add_argument("--legacy", action="store_true", help="accept RED rows without checklist_ids (saved runs)")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
@@ -540,7 +588,7 @@ def main(argv=None):
         return self_test()
     if not (a.work and a.target):
         ap.error("--work and --target are required")
-    return run(a.work, a.target, a.force, a.rows)
+    return run(a.work, a.target, a.force, a.rows, a.mask_file, a.legacy)
 
 
 if __name__ == "__main__":

@@ -1,63 +1,63 @@
-# Python 向け実装例 (Django, FastAPI, Flask等)
+# Implementation examples for Python (Django, FastAPI, Flask, etc.)
 
-## データベース
+## Database
 ```python
-# NG: 文字列フォーマットでSQLiに脆弱
+# NG: vulnerable to SQLi through string formatting
 cursor.execute(f"SELECT * FROM users WHERE email = '{email}'")
 
-# OK: プレースホルダ (DB-API標準)
+# OK: placeholder (DB-API standard)
 cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
 
-# OK: Django ORM（常にパラメータ化される）
+# OK: Django ORM (always parameterized)
 User.objects.filter(email=email)
 
 # OK: SQLAlchemy Core/ORM
 select(User).where(User.email == email)
 
-# 動的にORDER BYを組み立てる場合は allowlist で変換
+# When building ORDER BY dynamically, convert it through an allowlist
 SORTABLE_COLUMNS = {"created_at", "name"}
 sort_by = sort_by if sort_by in SORTABLE_COLUMNS else "created_at"
 ```
-接続情報は環境変数（`os.environ`）や `django-environ` 等から読み込み、`settings.py` に直書きしない。
-本番DBはTLSで接続し、証明書を検証する（`sslmode=verify-full`）。
+Read connection information from environment variables (`os.environ`) or `django-environ`, etc.; do not hard-code it in `settings.py`.
+Connect to the production DB with TLS and verify the certificate (`sslmode=verify-full`).
 
-## 入力値検証
-- Django: `forms.Form` / `ModelForm` / DRFの `Serializer` でバリデーションする。
-- FastAPI: Pydanticモデルで型・制約を宣言し、自動検証させる。
-- テンプレート（Django Template, Jinja2）はデフォルトで自動エスケープされる。`|safe` フィルタや
-  `mark_safe()` の使用は必要最小限にし、外部入力に対しては使わない。
+## Input validation
+- Django: validate with `forms.Form` / `ModelForm` / DRF `Serializer`.
+- FastAPI: declare types and constraints in Pydantic models and let them be validated automatically.
+- Templates (Django Template, Jinja2) escape automatically by default. Keep the use of the `|safe` filter and
+  `mark_safe()` to the minimum necessary, and never use them on external input.
 
-## 認証・パスワード
+## Authentication and passwords
 ```python
 from django.contrib.auth.hashers import make_password, check_password
-hashed = make_password(raw_password)  # PBKDF2/Argon2等
+hashed = make_password(raw_password)  # PBKDF2/Argon2, etc.
 check_password(raw_password, hashed)
 ```
-Djangoを使わない場合は `passlib` や `bcrypt` パッケージでハッシュ化する。
+Without Django, hash with the `passlib` or `bcrypt` package.
 
-## セッション
+## Sessions
 - Django: `SESSION_COOKIE_HTTPONLY = True`, `SESSION_COOKIE_SECURE = True`, `SESSION_COOKIE_SAMESITE = 'Lax'`
-- `SESSION_EXPIRE_AT_BROWSER_CLOSE` やタイムアウト設定を用途に応じて有効化する。
+- Enable `SESSION_EXPIRE_AT_BROWSER_CLOSE` and timeout settings as appropriate for the use case.
 
-## CSRF / セキュリティ設定
-- Django: `CsrfViewMiddleware` はデフォルト有効。フォームには `{% csrf_token %}` を必ず入れる。
-- `DEBUG = False` を本番設定で徹底し、`ALLOWED_HOSTS` を適切に設定する。
-- `django-csp` 等でCSPヘッダを設定する。
+## CSRF / security configuration
+- Django: `CsrfViewMiddleware` is enabled by default. Always put `{% csrf_token %}` in forms.
+- Enforce `DEBUG = False` in the production settings and set `ALLOWED_HOSTS` properly.
+- Set the CSP header with `django-csp`, etc.
 
-## 秘密情報管理
-- `SECRET_KEY` やDB認証情報を `settings.py` にハードコードせず、環境変数か `python-decouple`/`django-environ` 経由。
-- 環境変数が未設定の場合、既知の固定文字列へ静かにフォールバックしない（fail-fast）。`os.environ['SECRET_KEY']`
-  のように添字アクセスを使えば未設定時に`KeyError`で即座に止まる。`os.environ.get('SECRET_KEY')`は
-  デフォルト値を与えなくても例外を送出せず`None`を静かに返してしまうため、この用途では使わない
-  （使う場合は戻り値が`None`かを自分でチェックして例外を送出する）。詳細な考え方は
-  `references/lang/nodejs-typescript.md`の「秘密情報管理」節を参照。
+## Secrets management
+- Do not hard-code `SECRET_KEY` or DB credentials in `settings.py`; go through environment variables or `python-decouple`/`django-environ`.
+- When an environment variable is not set, do not silently fall back to a known fixed string (fail fast). Subscript access such as
+  `os.environ['SECRET_KEY']` stops immediately with a `KeyError` when it is not set. `os.environ.get('SECRET_KEY')`
+  raises no exception even without a default value and silently returns `None`, so do not use it for this purpose
+  (if you do use it, check yourself whether the return value is `None` and raise an exception). For the reasoning in detail, see the
+  "Secrets management" section of `references/lang/nodejs-typescript.md`.
 
-## 依存関係
+## Dependencies
 ```bash
 pip install pip-audit
 pip-audit
 ```
 
-## エラー処理
-- 本番では `DEBUG=False` にし、詳細なトレースバックをユーザーに見せない。カスタム500ページを用意する。
-- ログには詳細を残しつつ、パスワードやトークンをログ出力しない（DjangoならログフィルタでSensitive情報をマスク）。
+## Error handling
+- In production, set `DEBUG=False` and do not show detailed tracebacks to users. Provide a custom 500 page.
+- Keep details in the logs but do not log passwords or tokens (in Django, mask sensitive information with a log filter).

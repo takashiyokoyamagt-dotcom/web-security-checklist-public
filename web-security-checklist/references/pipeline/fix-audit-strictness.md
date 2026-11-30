@@ -1,65 +1,65 @@
 <!--split:add-->
-# 修正案監査レビューの厳格度
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
-- 専用監査Agentの種別・モデル・実行制約 → references/core/agent-roles.md
+# Strictness of the proposed-fix audit review
+This file holds the part moved out of SKILL.md. For the files that references in this text point to ("mode 2 step N", "5a–5f", "mode 3 step N", "the ... section", etc.), look them up in SKILL.md's required-reading lists and gate lists for mode 2 and mode 3 (which file covers what).
+- Type, model and execution constraints of the dedicated audit agent → references/core/agent-roles.md
+- Machine values (`fix_audit_verdict`, a leading `needs-decision` in `fix_suggestion`) are canonical English (`pass`/`fail`, `needs-re-review`, `needs-decision`; `scripts/enums.py`; legacy 合格/不合格, 要再検討, 要検討 are still read); scripts localize them. In prose (`fix_audit_evidence`, reason) write the `report_lang` word (ja 検証済み/要再検討/要検討/合格/不合格).
 <!--split:end-->
-## 修正案監査レビューの厳格度（モード2/3共通）
+## Strictness of the proposed-fix audit review (common to modes 2 and 3)
 
-**注記（呼称の混同防止）**: 本節の「修正案監査レビュー」は、指摘ごとの`fix_suggestion`（修正案）が
-実際に機能するかを検証する手順5eのみを指す下位概念であり、モード2自体の呼称「マルチエージェント
-監査レビュー」（差分全体に対するレビュー工程）とは指す範囲が異なる。両者は「監査レビュー」という
-語を共有するが別概念であることに注意する。
+**Note (to avoid confusing the names)**: "proposed-fix audit review" in this section refers only to step 5e, which verifies
+whether each finding's `fix_suggestion` (proposed fix) actually works. It differs in scope from
+"multi-agent audit review", the name of mode 2 itself (the review of the whole diff).
 
-モード2手順2・モード3手順0で、着手前の規模感確認と同じタイミング（同じAskUserQuestion呼び出し）で、
-以下の3段階からユーザーに選択してもらう。選択結果は5e・実施メタデータで使う。
+In mode 2 step 2 and mode 3 step 0, together with the confirmation of scale before starting (in the same AskUserQuestion call),
+have the user choose one of the following three levels. The choice is used in 5e and in the run metadata.
 
-- **標準（推奨・既定値）**: 追加の監査専用エージェントは起動しない。5eの検証は、下記で強化した
-  Blue Teamの`fix_suggestion_check`をそのまま採用し、`fix_audit_method`には「Blue Teamによる
-  強化検証」と記載する。5cの合成diff（Blue Teamを経ていない）のみ、Arbiter自身のセルフチェックで
-  別途検証する（5e参照。`fix_audit_method`は「Arbiterによるセルフチェック（5c合成diff）」）。
-- **高**: 標準の検証に加え、Critical/High重大度の指摘（5b/5cでの統合・合成後の最終`fix_suggestion`）
-  についてのみ、下記「専用監査エージェント」を1体ずつ追加起動し、独立した文脈で再検証する。
-- **最大**: 採用した全指摘（CONFIRMED/PLAUSIBLE）について、下記「専用監査エージェント」を
-  1体ずつ追加起動する。モード3では対象指摘数だけエージェント数が増えるため、手順0の規模感案内で
-  この点も明記する（例:「加えて、修正案監査レビュー(最大)により指摘件数分の専用監査エージェントを
-  追加起動します」）。
+- **Standard (recommended, default)**: Do not launch any additional dedicated audit agent. For the 5e verification, adopt as-is
+  the Blue Team's `fix_suggestion_check` strengthened as described below, and write "Enhanced verification by Blue Team"
+  in `fix_audit_method`. Only the composite diffs of 5c (not checked by the Blue Team) are verified separately by
+  the Arbiter's own self-check (see 5e; `fix_audit_method` is "Self-check by the Arbiter (5c composite diff)").
+- **High**: In addition to the standard verification, only for findings of Critical/High severity (the final `fix_suggestion`
+  after merging and composition in 5b/5c), launch one additional "dedicated audit agent" (below) per finding and re-verify
+  in an independent context.
+- **Maximum**: For every adopted finding (CONFIRMED/PLAUSIBLE), launch one additional "dedicated audit agent" (below)
+  per finding. In mode 3 the agent count grows with the findings, so state this in the
+  scale notice of step 0 as well (e.g. "In addition, the proposed-fix audit review (maximum) launches one dedicated audit
+  agent per finding").
 
-**Blue Teamの`fix_suggestion_check`の強化（標準厳格度の基盤）**: モード2のBlue Teamプロンプト骨子に
-ある`fix_suggestion_check`は、単に「妥当か確認する」だけでなく、次の3点を明示的に確認し、
-`合格`/`不合格`の形で判定を残すこと（`不合格`の場合は理由を明記し、可能な範囲で`fix_suggestion`を
-補強する）:
-1. 構文的妥当性: 対象言語として明らかな構文エラーがないか
-2. 既存コードとの整合性: 実際に存在するライブラリ・ミドルウェア・変数名等を前提にしているか
-3. 脆弱性の解消: 適用した場合に`failure_scenario`で示した攻撃が実際に防げるか
-この3点の確認結果を、Arbiterが5eの`fix_audit_evidence`にそのまま転記する（要約しすぎて
-確認内容が分からなくならないようにする）。
+**Strengthening the Blue Team's `fix_suggestion_check` (the basis of standard strictness)**: The `fix_suggestion_check` in the
+mode 2 Blue Team prompt skeleton must explicitly check the following three points (not merely "that it is appropriate")
+and record the decision as `pass`/`fail` (for `fail`, state the reason and strengthen the `fix_suggestion` as far as possible):
+1. Syntactic validity: whether there is no obvious syntax error in the target language
+2. Consistency with the existing code: whether it relies on libraries, middleware, variable names etc. that actually exist
+3. Resolution of the vulnerability: whether, once applied, it actually prevents the attack shown in `failure_scenario`
+The Arbiter transcribes the results of these three checks as-is into `fix_audit_evidence` in 5e (`pass`/`fail` in
+`report_lang`; do not summarize so much that what was checked can no longer be seen).
 
-**専用監査エージェントのプロンプト骨子（厳格度「高」「最大」のみで起動）**:
+**Prompt skeleton of the dedicated audit agent (launched only at strictness "high" and "maximum")**:
 ````text
-あなたは提示された修正案（コード差分）が、指摘された脆弱性を実際に解消するかを独立した立場で
-監査するセキュリティレビュアーです。Red Team/Blue Teamの判定結果は渡されていません。以下の
-情報だけから、あなた自身の判断で検証してください。
-対象の脆弱性: <technical_detail相当の技術的説明>
-攻撃シナリオ: <failure_scenario>
-提示された修正案:
+You are a security reviewer who audits, from an independent standpoint, whether the presented proposed fix (code diff)
+actually resolves the reported vulnerability. You have not been given the Red Team/Blue Team decisions. Verify by your
+own judgement from the information below only.
+Target vulnerability: <technical explanation equivalent to technical_detail>
+Attack scenario: <failure_scenario>
+Presented proposed fix:
 ```diff
 <fix_suggestion>
 ```
-対象リポジトリの関連コード: <必要な範囲。呼び出し元・ミドルウェア等、Red/Blue Team同様に
-自分でRead/Grepしてよい>
+Relevant code of the target repository: <as much as needed. Callers, middleware etc.; like the Red/Blue Team, you may
+Read/Grep on your own>
 
-次の固定フィールドで判定してください（長い前置き・まとめの地の文は避ける）:
-- vulnerable_code_check_2: 提示された`fix_suggestion`の適用前コードが、実際のファイル内容と
-  一致しているか（新規ファイルの場合はdiff自体を現状とみなす）
-- attack_still_possible: この修正を適用した後も、上記の攻撃シナリオが成立しうるか
-  （再度攻撃者視点で検討する）。成立する場合はどう回避されるかを具体的に書く
-- regression_risk: この修正が既存の正常な機能を壊す可能性がないか（構文・呼び出し元との
-  整合性・意図しない挙動変化の観点で確認する）
-- verdict: 検証済み（修正案は機能する） / 要再検討（不十分な点あり、理由を明記）
+Decide in the following fixed fields (avoid long preambles and summarizing prose). Write the prose of the fields in {report_lang}:
+- vulnerable_code_check_2: whether the pre-application code of the presented `fix_suggestion` matches the actual file
+  contents (for a new file, treat the diff itself as the current state)
+- attack_still_possible: whether the attack scenario above can still succeed after this fix is applied
+  (consider it again from the attacker's point of view). If it can, write concretely how the fix is bypassed
+- regression_risk: whether this fix could break existing normal functionality (check from the viewpoints of syntax,
+  consistency with callers, and unintended behavior changes)
+- verdict: verified (the proposed fix works) / needs-re-review (there are insufficient points; state the reason)
 ````
-Arbiterは、`attack_still_possible`が「成立する」または`regression_risk`が無視できない場合は
-`fix_audit_verdict`を「要再検討」とし、`fix_audit_evidence`に理由をまとめた上で、可能なら
-`fix_suggestion`をこの監査結果を踏まえて再修正する（それでも解決できない場合は「要検討」として
-正直にその旨を報告書に残す。「誠実な報告」の原則に従い、検証に失敗した事実を隠さない）。
-`fix_audit_method`には「専用監査エージェントによる独立検証」と明記する。専用監査エージェントも
-モード2/3共通の「サブエージェントは能動的に連絡を取らない」原則に従う。
+If `attack_still_possible` is "can succeed" or `regression_risk` is not negligible, the Arbiter sets
+`fix_audit_verdict` to `needs-re-review`, summarizes the reason in `fix_audit_evidence`, and if possible re-fixes
+`fix_suggestion` in light of this audit result (if it still cannot be resolved, report it honestly in the report as
+`needs-decision`. Following the principle of "honest reporting", do not hide the fact that verification failed).
+State "Independent verification by a dedicated audit agent" in `fix_audit_method`. The dedicated audit agent also
+follows the principle common to modes 2 and 3 that "subagents do not initiate contact".

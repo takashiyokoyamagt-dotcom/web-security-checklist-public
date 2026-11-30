@@ -1,31 +1,36 @@
 #!/usr/bin/env python3
-"""CVSS-JUDGE・WRITERに渡す入力パケットを、保存済みのファイルだけから作る（モード3。handoff-files.md）。
+"""Build the input packets for CVSS-JUDGE and WRITER from saved files only (mode 3; handoff-files.md).
 
 Usage:
   python3 make_packets.py --work WORK --target TARGET --role judge  --mask-file FILE [--batch 10] [--force]
   python3 make_packets.py --work WORK --target TARGET --role writer --mask-file FILE --idmap idmap.json [--batch 10] [--force]
   python3 make_packets.py --self-test
 
-入力（WORK）: `out/red-NN.jsonl`・`out/blue-NN.jsonl`・`members.json`・`findings-log.jsonl`
-（`aggregate_findings.py`の出力）。writerはさらに`cvss-raw-output.jsonl`・`5b-pair-table.md`と、
-`--idmap`（`make_idmap.py --out-json`。構成一時IDを昇順に+で連結→5.N）。
-出力: `WORK/<role>-in/batch-K.jsonl`（1項目＝JSON1行、`--batch`件ずつ。writerは最終番号順、judgeは`members.json`順）。
-1項目のキー:
-- 共通: `id`（作業用ID）・`tmp`（構成一時IDの昇順+連結。`cvss-decisions.jsonl`の`tmp`）・`members`
-  （REDの`file_line`・`category`・`summary`・`vulnerable_code`・`root_cause`・`failure_scenario`、BLUEの`verdict`・
-  `evidence`・`vulnerable_code_check`・`needs_repro`。writerはBLUEの`fix_suggestion_check`と設計の項目も。
-  代表の`fix_suggestion_check.diff`が`representative_diff`と同じなら「（確定diffと同じ。省略）」にする）。
-- writer: `final`（5.N）・`cvss_v3`・`cvss_v4`（`cvss-raw-output.jsonl`の主行）・`representative`（代表の構成ID:
-  CONFIRMEDを先に、REDの重大度の高い順、`members.json`の順）・`representative_diff`（代表のBLUE確定diff）・
-  `chain`・`same`（5b-pair-table.mdの「連鎖切断」「同一箇所」の相手の`{"n":"5.M","summary":…}`）・
-  `code`（finding-final.md 5d補足の該当コード。各構成のREDの`vulnerable_code`を`file_line`のファイルで
-  `locate_snippet.py`と同じ方法で照合し、一致した範囲を`{"file","start_line","end_line","chunks","code"}`で。
-  一致しないものは`{"file","matched":false,"hint":…}`。WRITERが実ファイルを読んで書く）・
-  `synth`（`synth-out.jsonl`があるとき。その項目の行から`work_id`・`members`を除いたもの。`fix_suggestion`が最終の修正案、
-  `intent`〜`open_points`が群の新項目の最終版。WRITERに`synth-out.jsonl`を読ませなくてよい）。
-秘密値は`render_findings_s56.py`と同じく、対象の設定ファイルから集めた値と`--mask-file`の値を`<マスク>`にする。
-指示書の本文（役割・文体・出力キー・Arbiterの補足）はパケットに入れない。既存の出力先があれば`--force`が無い限り rc2。
-判断を含まない。Stdlib only, Python 3.9+.
+Input (WORK): `out/red-NN.jsonl`, `out/blue-NN.jsonl`, `members.json`, `findings-log.jsonl` (the output of
+`aggregate_findings.py`). writer also reads `cvss-raw-output.jsonl`, `5b-pair-table.md` and `--idmap`
+(`make_idmap.py --out-json`; member temporary IDs joined with + in ascending order -> 5.N).
+Output: `WORK/<role>-in/batch-K.jsonl` (one item = one JSON line, `--batch` items per file; writer in final-number order,
+judge in `members.json` order).
+Keys of an item:
+- common: `id` (working ID), `tmp` (member temporary IDs in ascending order joined with +; the `tmp` of
+  `cvss-decisions.jsonl`), `members` (RED's `file_line`, `category`, `summary`, `vulnerable_code`, `root_cause`,
+  `failure_scenario`; BLUE's `verdict`, `evidence`, `vulnerable_code_check`, `needs_repro`. writer also gets BLUE's
+  `fix_suggestion_check` and the design fields. If the representative's `fix_suggestion_check.diff` equals
+  `representative_diff`, it becomes "(same as the final diff; omitted)").
+- writer: `final` (5.N), `cvss_v3`, `cvss_v4` (the main row of `cvss-raw-output.jsonl`), `representative` (the
+  representative member ID: CONFIRMED first, then RED's severity from high to low, then `members.json` order),
+  `representative_diff` (the representative's BLUE final diff), `chain`, `same` (`{"n":"5.M","summary":...}` of the
+  partners in `chain-cut` / `same-location` rows of 5b-pair-table.md; the legacy values 連鎖切断 / 同一箇所 are also
+  read), `code` (the affected code of finding-final.md 5d supplement: each member's RED `vulnerable_code` is matched in
+  the files of `file_line` the same way as `locate_snippet.py`, and the matched range is given as
+  `{"file","start_line","end_line","chunks","code"}`. Unmatched ones are `{"file","matched":false,"hint":...}`; WRITER
+  reads the actual file and writes it), `synth` (when `synth-out.jsonl` exists: that item's row without `work_id` and
+  `members`; `fix_suggestion` is the final proposed fix and `intent` to `open_points` are the final new fields of the
+  group, so WRITER does not need to read `synth-out.jsonl`).
+Secret values (values collected from the target's configuration files and the values of `--mask-file`, as in
+`render_findings_s56.py`) become `<masked>`.
+The body of the instructions (role, style, output keys, Arbiter's supplements) is not put into the packets. If the
+output directory exists, rc2 unless `--force`. No judgement involved. Stdlib only, Python 3.9+.
 """
 import argparse
 import glob
@@ -40,6 +45,7 @@ sys.path.insert(0, HERE)
 import check_5b_clique as c5b  # noqa: E402
 import check_secret_leak  # noqa: E402
 import locate_snippet  # noqa: E402
+from enums import canon  # noqa: E402
 
 SEV = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 RED_K = ("file_line", "category", "summary", "vulnerable_code", "root_cause", "failure_scenario")
@@ -56,8 +62,34 @@ def sid(s):
     return re.sub(r"[^0-9A-Za-z.]", "", str(s))
 
 
+# mask token by report_lang: canonical "<masked>" (enums.py); Japanese runs keep the display form "<マスク>".
+# Readers accept both (enums.canon maps "<マスク>" to "<masked>")
+MASK = {"en": "<masked>", "ja": "<マスク>"}
+
+
+def work_lang(work, cli=None):
+    """report_lang: --lang if given, else WORK/run-config.json, else en (report_i18n.report_lang when available)"""
+    try:
+        import report_i18n  # noqa: PLC0415  (arrives with the English edition's report scripts)
+        return report_i18n.report_lang(work, cli)
+    except ImportError:
+        pass
+    if cli:
+        if cli not in MASK:
+            raise ValueError("--lang must be ja or en, not %r" % (cli,))
+        return cli
+    p = os.path.join(work, "run-config.json") if work else ""
+    if p and os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            v = json.load(f).get("report_lang")
+        if v in MASK:
+            return v
+    return "en"
+
+
 class Masker:
-    def __init__(self, target, mask_file):
+    def __init__(self, target, mask_file, lang="ja"):  # default ja: report renderers (LangMasker) set their own token
+        self.token = MASK[lang]
         cands, _, _ = check_secret_leak.collect(target, 8)
         vals = set(cands)
         with open(mask_file, encoding="utf-8") as f:
@@ -67,7 +99,7 @@ class Masker:
     def __call__(self, x):
         if isinstance(x, str):
             for v in self.vals:
-                x = x.replace(v, "<マスク>")
+                x = x.replace(v, self.token)
             return x
         if isinstance(x, list):
             return [self(v) for v in x]
@@ -93,7 +125,7 @@ def load_outputs(work):
             for b in load_jsonl(p):
                 key = sid(b.get("n"))
                 if key not in red and key.isdigit() and 1 <= int(key) <= len(ids):
-                    key = ids[int(key) - 1]  # nをREDの行番号（1始まり）で書いた場合（aggregate_findingsと同じ）
+                    key = ids[int(key) - 1]  # n written as RED's row number (1-based; same as aggregate_findings)
                 blue[key] = b
     return red, blue
 
@@ -109,18 +141,19 @@ def member(m, red, blue, writer):
     return out
 
 
-SAME_DIFF = "（確定diffと同じ。省略）"
+SAME_DIFF = "(same as the final diff; omitted)"
 
 
 def drop_same_diff(check, diff):
-    """BLUEの`fix_suggestion_check`の`diff`が確定diffと同じなら、その欄だけ省略の印にする（情報は失わない）"""
+    """If the `diff` of BLUE's `fix_suggestion_check` equals the final diff, replace only that field with the omission
+    marker (no information is lost)"""
     if isinstance(check, dict) and diff and str(check.get("diff") or "").strip() == str(diff).strip():
         return {**check, "diff": SAME_DIFF}
     return check
 
 
 def representative(ms, log):
-    """代表の構成ID: CONFIRMEDを先に、REDの重大度の高い順、`members.json`の順。"""
+    """Representative member ID: CONFIRMED first, then RED's severity from high to low, then `members.json` order."""
     return sorted(ms, key=lambda m: (0 if log[m]["verdict"] == "CONFIRMED" else 1,
                                      SEV.get(str(log[m].get("severity", "")).lower(), 9), ms.index(m)))[0]
 
@@ -128,17 +161,18 @@ def representative(ms, log):
 def read_lines(target, rel):
     try:
         return locate_snippet.read_target(target, rel)
-    except Exception:  # noqa: BLE001  （repoの外・読めない）
+    except Exception:  # noqa: BLE001  (outside the repo / unreadable)
         return None
 
 
-# REDの`vulnerable_code`の、ファイルごとの見出し行（`routes/a.js:`・`--- db.js:9-14 ---`・`// server.js:12`等）
+# per-file header lines in RED's `vulnerable_code` (`routes/a.js:`, `--- db.js:9-14 ---`, `// server.js:12`, etc.;
+# full-width colons and parentheses are accepted too)
 FILE_HEAD = re.compile(r"^\s*(?:-{2,}\s*|//\s*)?(\.?[\w./-]+\.[A-Za-z0-9]+)\s*(?:[:：]\s*([\d,\-\s/]*))?"
                        r"(?:（[^）]*）)?\s*[:：]?\s*(?:-{2,})?\s*$")
 
 
 def sections(code):
-    """[(ファイル or None, 見出しの行番号 or None, 断片)]。見出し行が無ければ全体を1つ"""
+    """[(file or None, header line number or None, fragment)]. Without header lines, the whole text is one fragment"""
     out, cur, hint, buf = [], None, None, []
     for ln in code.split("\n"):
         m = FILE_HEAD.match(ln)
@@ -156,8 +190,8 @@ def sections(code):
 
 
 def code_packets(target, rows):
-    """5d補足の該当コード。断片（見出し行で分けたもの）ごとに、見出しのファイル（無ければ`file_line`の
-    ファイルを順に）で照合する。照合できない断片は`matched:false`で1件だけ示す"""
+    """Affected code of the 5d supplement. Match each fragment (split at header lines) in the header's file (else the
+    files of `file_line` in order). An unmatched fragment is shown once with `matched:false`"""
     out, seen = [], set()
     for r in rows:
         sp = c5b.spans(r.get("file_line"))
@@ -200,8 +234,8 @@ def partners(work, unit_of, idmap_n, summary_of):
             c = [x.strip() for x in line.strip().strip("|").split("|")]
             if len(c) < 3 or "-" not in c[0]:
                 continue
-            j = c[2]
-            tgt = chain if j == "連鎖切断" else same if j == "同一箇所" else None
+            j = canon(c[2])
+            tgt = chain if j == "chain-cut" else same if j == "same-location" else None
             a, _, b = c[0].partition("-")
             if tgt is None or a not in unit_of or b not in unit_of or unit_of[a] == unit_of[b]:
                 continue
@@ -215,8 +249,8 @@ def partners(work, unit_of, idmap_n, summary_of):
     return fmt(chain), fmt(same)
 
 
-def build(work, target, role, mask_file, idmap=None, batch=10):
-    mask = Masker(target, mask_file)
+def build(work, target, role, mask_file, idmap=None, batch=10, lang=None):
+    mask = Masker(target, mask_file, work_lang(work, lang))
     red, blue = load_outputs(work)
     with open(os.path.join(work, "members.json"), encoding="utf-8") as f:
         members = json.load(f)
@@ -258,7 +292,7 @@ def build(work, target, role, mask_file, idmap=None, batch=10):
                           "representative": reps[u], "representative_diff": log[reps[u]].get("diff"),
                           "chain": chain.get(u, []), "same": same.get(u, []), "code": code_packets(target, rows),
                           "members": [member(m, red, blue, True) for m in ms]})
-            if u in synth:  # 5c補足3: SYNTHの戻り値（最終の修正案と新項目）。WRITERに synth-out.jsonl を読ませない
+            if u in synth:  # 5c supplement 3: SYNTH's return value (final proposed fix and new fields); WRITER does not read synth-out.jsonl
                 items[-1]["synth"] = {k: v for k, v in synth[u].items() if k not in ("work_id", "members")}
             rep = next(x for x in items[-1]["members"] if x["member"] == reps[u])
             rep["fix_suggestion_check"] = drop_same_diff(rep.get("fix_suggestion_check"), log[reps[u]].get("diff"))
@@ -269,12 +303,12 @@ def build(work, target, role, mask_file, idmap=None, batch=10):
     return [mask(b) for b in batches], []
 
 
-def run(work, target, role, mask_file, idmap=None, batch=10, force=False):
+def run(work, target, role, mask_file, idmap=None, batch=10, force=False, lang=None):
     outdir = os.path.join(work, "%s-in" % role)
     if os.path.exists(outdir) and os.listdir(outdir) and not force:
         print("error: %s already exists (use --force)" % outdir)
         return 2
-    batches, problems = build(work, target, role, mask_file, idmap, batch)
+    batches, problems = build(work, target, role, mask_file, idmap, batch, lang)
     if problems:
         for p in problems:
             print("NG: " + p)
@@ -316,8 +350,8 @@ def self_test():
                 "summary": "secret super-secret-value-123", "vulnerable_code": "nope", "root_cause": "r",
                 "failure_scenario": "f", "fix_suggestion": "-"}]
         blue = [{"n": "R01-01", "verdict": "CONFIRMED", "evidence": "e",
-                 "fix_suggestion_check": {"result": "合格", "diff": "d1\n"}},
-                {"n": 2, "verdict": "PLAUSIBLE", "evidence": "e", "fix_suggestion_check": "ok"}]  # 整数のn＝REDの行番号
+                 "fix_suggestion_check": {"result": "pass", "diff": "d1\n"}},
+                {"n": 2, "verdict": "PLAUSIBLE", "evidence": "e", "fix_suggestion_check": "ok"}]  # an integer n = RED's row number
         put("out/red-01.jsonl", red)
         put("out/blue-01.jsonl", blue)
         put("findings-log.jsonl", [{"tmp_id": "R0101", "verdict": "CONFIRMED", "severity": "Critical", "diff": "d1"},
@@ -325,7 +359,7 @@ def self_test():
         with open(os.path.join(work, "members.json"), "w", encoding="utf-8") as f:
             json.dump({"F1": ["R0101"], "F2": ["R0102"]}, f)
         with open(os.path.join(work, "5b-pair-table.md"), "w", encoding="utf-8") as f:
-            f.write("| ペア | 共有CWE | 判定 |\n| --- | --- | --- |\n| R0101-R0102 | CWE-20 | 連鎖切断 |\n")
+            f.write("| Pair | Shared CWE | Decision |\n| --- | --- | --- |\n| R0101-R0102 | CWE-20 | chain-cut |\n")
         put("cvss-raw-output.jsonl", [{"id": t, "raw": {"v3": {"base_score": 9.8, "base_severity": "CRITICAL", "vector": "v"},
                                                         "v4": {"score": 9.3, "severity": "Critical", "vector": "w"}}}
                                       for t in ("R0101", "R0102")])
@@ -338,24 +372,43 @@ def self_test():
             assert run(work, tgt, "judge", mf, batch=1) == 0
             assert run(work, tgt, "judge", mf) == 2
             assert run(work, tgt, "writer", mf, idm) == 0
-            assert "synth" not in load_jsonl(os.path.join(work, "writer-in", "batch-1.jsonl"))[0]  # synth-out無し
+            assert "synth" not in load_jsonl(os.path.join(work, "writer-in", "batch-1.jsonl"))[0]  # no synth-out
             put("synth-out.jsonl", [{"work_id": "F1", "members": ["R0101"], "fix_suggestion": "fd super-secret-value-123",
                                      "intent": "i", "open_points": ["o"]}])
             assert run(work, tgt, "writer", mf, idm, force=True) == 0
         finally:
             sys.stdout = old
         j = load_jsonl(os.path.join(work, "judge-in", "batch-2.jsonl"))
-        assert j[0]["id"] == "F2" and j[0]["tmp"] == "R0102" and "<マスク>" in j[0]["members"][0]["summary"], j
+        assert j[0]["id"] == "F2" and j[0]["tmp"] == "R0102" and "<masked>" in j[0]["members"][0]["summary"], j
         w = load_jsonl(os.path.join(work, "writer-in", "batch-1.jsonl"))
         assert [x["final"] for x in w] == ["5.1", "5.2"], w
         x = w[1]
-        assert x["chain"] == [{"n": "5.1", "summary": "secret <マスク>"}] and x["representative"] == "R0101", x
+        assert x["chain"] == [{"n": "5.1", "summary": "secret <masked>"}] and x["representative"] == "R0101", x
         assert x["code"][0]["start_line"] == 2 and x["code"][0]["end_line"] == 3, x["code"]
         assert w[0]["code"][0]["matched"] is False, w[0]["code"]
-        assert x["synth"] == {"fix_suggestion": "fd <マスク>", "intent": "i", "open_points": ["o"]} and "synth" not in w[0], x
+        assert x["synth"] == {"fix_suggestion": "fd <masked>", "intent": "i", "open_points": ["o"]} and "synth" not in w[0], x
         assert "super-secret" not in json.dumps(w, ensure_ascii=False)
-        # 代表のBLUE検証欄のdiffがrepresentative_diffと同じなら省略の印。他の欄は残す
-        assert x["members"][0]["fix_suggestion_check"] == {"result": "合格", "diff": SAME_DIFF}, x["members"]
+        # if the diff in the representative's BLUE check field equals representative_diff: omission marker; other fields stay
+        assert x["members"][0]["fix_suggestion_check"] == {"result": "pass", "diff": SAME_DIFF}, x["members"]
+        # legacy pair table (Japanese header and value) gives the same partners
+        with open(os.path.join(work, "5b-pair-table.md"), "w", encoding="utf-8") as f:
+            f.write("| ペア | 共有CWE | 判定 |\n| --- | --- | --- |\n| R0101-R0102 | CWE-20 | 連鎖切断 |\n")
+        old, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            assert run(work, tgt, "writer", mf, idm, force=True) == 0
+        finally:
+            sys.stdout = old
+        assert load_jsonl(os.path.join(work, "writer-in", "batch-1.jsonl"))[1]["chain"] == x["chain"]
+        # report_lang ja (run-config.json): the Japanese mask token
+        with open(os.path.join(work, "run-config.json"), "w", encoding="utf-8") as f:
+            json.dump({"report_lang": "ja"}, f)
+        old, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            assert run(work, tgt, "judge", mf, force=True) == 0
+        finally:
+            sys.stdout = old
+        assert "<マスク>" in load_jsonl(os.path.join(work, "judge-in", "batch-1.jsonl"))[1]["members"][0]["summary"]
+        assert work_lang(work, "en") == "en" and work_lang(None) == "en"
         assert drop_same_diff({"diff": "other"}, "d1") == {"diff": "other"} and drop_same_diff("ok", "d1") == "ok"
     print("self-test OK")
     return 0
@@ -369,6 +422,7 @@ def main(argv=None):
     ap.add_argument("--mask-file")
     ap.add_argument("--idmap")
     ap.add_argument("--batch", type=int, default=10)
+    ap.add_argument("--lang", choices=("en", "ja"), help="report_lang for the mask token (default: WORK/run-config.json, else en)")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
@@ -376,7 +430,7 @@ def main(argv=None):
         return self_test()
     if not (a.work and a.target and a.role and a.mask_file) or (a.role == "writer" and not a.idmap) or a.batch < 1:
         ap.error("--work, --target, --role and --mask-file are required (writer also --idmap); --batch >= 1")
-    return run(a.work, a.target, a.role, a.mask_file, a.idmap, a.batch, a.force)
+    return run(a.work, a.target, a.role, a.mask_file, a.idmap, a.batch, a.force, a.lang)
 
 
 if __name__ == "__main__":

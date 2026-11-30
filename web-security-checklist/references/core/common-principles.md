@@ -1,48 +1,48 @@
 <!--split:add-->
-# 全モード共通の原則
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
+# Principles common to all modes
+This file holds the part moved out of SKILL.md. For the files that references in the text such as "mode 2 step N", "5a–5f", "mode 3 step N" and "section ..." point to, look them up in SKILL.md's required-reading lists and gate lists for mode 2 and mode 3 (which file covers what).
 <!--split:end-->
-## 全モード共通の原則
+## Principles common to all modes
 
-- **誠実な報告**: ツールが実行できない・スキャンが未完了・判断がつかない場合は「わからない/未実施」と正直に書き、
-  存在しない結果を作らない。実施メタデータ（解析日時・エージェント起動数・使用ツール等）も同じで、正確な値が
-  分からなければ記憶や概算で埋めず、「不明」と書くか実測（起動回数のカウント、日時の記録）する。
-- **ツールに拒否されたら別の手段で回避しない**: Writeツール等が操作を拒否した場合（例:「成果物ファイルはテキストの
-  戻り値で返すべき」）、Bashのheredoc等の別の手段で代替・回避しない。拒否の事実と理由をそのままユーザー/呼び出し元
-  （オーケストレータ）へ報告し、制約に従う（例: 内容をテキストとして返す、保存方法をユーザーに確認する）。
-  このSKILLに沿った作業自体にも適用し、モード2/3のサブエージェントにも徹底させる。
-- **サブエージェントは能動的に連絡を取らない**: モード2/3のRed/Blue Teamサブエージェントは、進捗確認や結果の受け渡しの
-  ために`SendMessage`等でオーケストレータや他のサブエージェントへ連絡を取らない。結果は常にタスク完了時の
-  戻り値としてのみ返す（詳細・背景はモード2の「Red Team起動→結果収集→Blue Team起動」節）。
-- **根拠の明示**: 指摘には可能な限り IPA章番号 / OWASP ASVS項番 / Cheat Sheet名 / CWE番号のいずれかを添える
-  （`references/sources/ipa-secure-website.md`, `owasp-cheatsheets.md`, `cwe-top25.md` 参照）。モード2/3では
-  構造化タグ`sources`（`type`+`citation`のリスト）としても保持し、出典別まとめ・出典別レポートの元データにする
-  （詳細はモード2手順5・モード3手順3/7）。
-- **指摘は該当コードの引用と技術的な説明をセットにする**: file:lineだけでなく、該当箇所の実コードを`vulnerable_code`
-  として引用し、何が具体的に問題か（`root_cause`）を攻撃シナリオ（`failure_scenario`）とは別に説明する。CONFIRMEDの
-  指摘には修正案（`fix_suggestion`）を必ずunified diff形式（`-`/`+`行、変更箇所だけ）で付ける。差分にするのは、
-  読者が`vulnerable_code`と見比べずに変更点を一目で分かるようにするため（詳細はモード2の
-  Red/Blue Teamプロンプトの骨子）。この原則はモード2/3の**レビュー**（既存コードの欠陥の指摘）に適用し、モード1の
-  **生成**（欠陥のないコードを新規に書く）にはそのまま当てはめない。モード1では手順2の「満たすべき項目を実装前に
-  短く列挙」「該当箇所に根拠をコメントで残す」を対応する適用先とする。
-- **説明は読者層に応じて多層化し、修正案は監査レビューを経てから提示する**: Red/Blue Teamの簡潔な技術的フィールド
-  （`root_cause`/`failure_scenario`）に加え、Arbiterが採用指摘ごとに専門知識を前提としない解説（`plain_explanation`）・
-  技術的詳細解説（`technical_detail`）・該当コードの問題点（`code_issue_annotation`）・修正内容の解説（`fix_explanation`）
-  を書き、技術者・非技術者の両方の読者が理解できるようにする（詳細はモード2手順5d）。確定した`fix_suggestion`は
-  必ず監査レビュー（`fix_audit_*`）で機能することを検証してから報告書に載せる（詳細はモード2手順5e・
-  「修正案監査レビューの厳格度」節）。
-- **重大度はCVSSの定量的区分を正とする**: Arbiterの主観で決めず、採用指摘ごとにCVSS v3.1・v4.0のベクターを技術的根拠に
-  基づいて判定し、`scripts/calculate_cvss.py`で算出したスコアの重大度区分（v3.1を正、v4.0は併記）をそのまま採用する
-  （詳細はモード2手順5f・「CVSSスコアの算定」節）。算出できない場合は推測で埋めず、その旨を正直に報告する。
-- **推測より実証**: Red Teamの指摘はBlue Teamが実コードの文脈（呼び出し元・ミドルウェア・既存のサニタイズ処理等）で
-  検証してから採用し、推測だけでCONFIRMED/REFUTEDと判定しない。SCAも可能な限り実際にツール（`npm audit`等）を実行し、
-  実行できない場合のみ`dependency-sca.md`に従って推測ベースであることを明記する。この裏取りが単純なチェックリスト
-  適合確認との最大の違いである。「再現しなかった」を根拠に評価を下げる条件は`references/core/agent-roles.md`「非再現を根拠にした評価の引き下げ」に従う。実証に必要な追加ファイルの読み込みは
-  下記の「コスト意識」より優先して許容する（ただし無制限にリポジトリ全体を読み漁らない）。
-- **過剰な足かせにしない**: チェックリストは判断材料であり、機械的な全項目強制ではない。適用する項目の範囲・厳格さは
-  リポジトリの性質（社内ツール／個人情報を扱う本番サービス等）に応じて調整してよい（重大度は含まない。
-  重大度はCVSSの定量的区分を正とし、リポジトリの性質・システムの重要度は「CVSSスコアの算定」節の環境メトリクス
-  確認で反映する）。
-- **コスト意識**: モード2は関連カテゴリのみに絞る（`category-map.md`）。モード3は全カテゴリ対象だが、各サブエージェントには
-  関連ファイルだけを渡し、リポジトリ全文を毎回読ませない。モード2/3とも、着手前にユーザーへ規模感（起動するエージェント数・
-  概算所要時間）を一言伝えてから始める。
+- **Honest reporting**: when a tool cannot be run, a scan is incomplete or you cannot reach a judgement, write "unknown/not performed" honestly
+  and do not create results that do not exist. The same applies to run metadata (analysis date and time, number of agents launched, tools used, etc.): if the exact value
+  is not known, do not fill it in from memory or an estimate; write "unknown" or measure it (count the launches, record the date and time).
+- **Do not work around a tool refusal by other means**: if the Write tool or similar refuses an operation (for example: "deliverable files
+  should be returned as the text return value"), do not substitute or bypass it with a Bash heredoc or other means. Report the refusal and its reason as they are to the user / the caller
+  (the orchestrator) and follow the constraint (for example: return the content as text, or ask the user how to save it).
+  This also applies to the work done under this SKILL, and subagents in modes 2/3 must follow it as well.
+- **Subagents do not initiate contact**: the Red/Blue Team subagents in modes 2/3 do not contact the orchestrator or other subagents
+  with `SendMessage` or similar to report progress or hand over results. Results are always returned only as the
+  return value at task completion (details and background: the "Red Team launch → collect results → Blue Team launch" section of mode 2).
+- **State the basis**: attach to each finding, wherever possible, one of IPA chapter number / OWASP ASVS item number / Cheat Sheet name / CWE number
+  (see `references/sources/ipa-secure-website.md`, `owasp-cheatsheets.md`, `cwe-top25.md`). In modes 2/3,
+  also keep them as the structured tag `sources` (a list of `type`+`citation`), the source data for the by-source summary and the by-source report
+  (details: mode 2 step 5, mode 3 steps 3/7). Reports in English omit IPA; the `OWASP_TOP10`, `OWASP_API` (only when the target exposes an HTTP API) and `NIST_800_63B` (Authentication / Session Management findings) tags are added by script from the CWEs.
+- **Pair each finding with a quote of the relevant code and a technical explanation**: not only file:line, but quote the actual code at that location as `vulnerable_code`,
+  and explain what exactly is wrong (`root_cause`) separately from the attack scenario (`failure_scenario`). CONFIRMED
+  findings must always have a proposed fix (`fix_suggestion`) in unified diff format (`-`/`+` lines, changed parts only). It is a diff so that
+  readers can see the change at a glance without comparing it with `vulnerable_code` (details: the
+  Red/Blue Team prompt skeletons in mode 2). This principle applies to **review** in modes 2/3 (pointing out defects in existing code), and does not apply as-is to
+  **generation** in mode 1 (writing new code without defects). In mode 1, step 2's "list the items to satisfy briefly before
+  implementing" and "leave the rationale as a comment at the relevant place" are the corresponding application.
+- **Layer the explanations by audience, and present proposed fixes only after an audit review**: in addition to the concise technical fields of the Red/Blue Teams
+  (`root_cause`/`failure_scenario`), the Arbiter writes for each adopted finding an explanation that assumes no expert knowledge (`plain_explanation`),
+  a detailed technical explanation (`technical_detail`), the problems in the relevant code (`code_issue_annotation`) and an explanation of the fix (`fix_explanation`),
+  so that both technical and non-technical readers can understand it (details: mode 2 step 5d). A finalized `fix_suggestion` must
+  always be verified to work by an audit review (`fix_audit_*`) before it goes into the report (details: mode 2 step 5e and the
+  "Strictness of the proposed-fix audit review" section).
+- **Severity follows the quantitative CVSS rating**: do not decide it by the Arbiter's subjective view. For each adopted finding, judge the CVSS v3.1 and v4.0 vectors on
+  technical grounds and adopt as-is the severity rating of the score calculated with `scripts/calculate_cvss.py` (v3.1 is authoritative, v4.0 is shown alongside)
+  (details: mode 2 step 5f and the "CVSS scoring" section). If it cannot be calculated, do not fill it in by guesswork; report that honestly.
+- **Proof over guesswork**: a Red Team finding is adopted only after the Blue Team has verified it in the context of the real code (callers, middleware, existing sanitization, etc.);
+  do not judge CONFIRMED/REFUTED on guesswork alone. For SCA too, run the actual tools (`npm audit` etc.) wherever possible, and
+  only when they cannot be run, state per `dependency-sca.md` that the result is guesswork-based. This corroboration is the biggest difference from a simple checklist
+  conformance check. The conditions for lowering a rating on the grounds that "it did not reproduce" follow "Lowering a rating on the grounds of non-reproduction" in `references/core/agent-roles.md`. Reading additional files needed for proof
+  is allowed with priority over the "Cost awareness" below (but do not read through the whole repository without limit).
+- **Do not make it an excessive burden**: the checklist is input for judgement, not mechanical enforcement of every item. The range and strictness of the items applied
+  may be adjusted to the nature of the repository (internal tool / production service handling personal information, etc.) (this does not include severity.
+  Severity follows the quantitative CVSS rating, and the nature of the repository and the importance of the system are reflected through the confirmation of environmental metrics
+  in the "CVSS scoring" section).
+- **Cost awareness**: mode 2 is limited to the relevant categories (`category-map.md`). Mode 3 covers all categories, but each subagent is given
+  only the relevant files, not the full repository every time. In both modes 2/3, tell the user the scale (number of agents to launch,
+  estimated time) in a sentence before starting.

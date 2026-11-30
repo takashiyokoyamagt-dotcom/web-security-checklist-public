@@ -1,253 +1,327 @@
-# 参照元・更新時の確認先
+# Sources and where to check when updating
 
-このドキュメントの目的は、将来このSKILLを更新するAgent（または人間）が「`references/`配下の
-各ファイルは何を根拠にしているか」「最新化するには何をチェックすればよいか」を、毎回ゼロから
-調べ直さずに把握できるようにすることです。不正確な推測や存在しないバージョン番号は書かず、
-確認できた事実と、確認できなかった事実を明確に区別しています。
+The purpose of this document is to let an agent (or a person) who updates this skill in the future understand "what each file under
+`references/` is based on" and "what to check to bring it up to date" without researching it from scratch
+every time. It does not contain inaccurate guesses or version numbers that do not exist, and it clearly distinguishes
+facts that could be confirmed from facts that could not be confirmed.
 
-**この整理を行った日**: 2026年8月30日（WebSearch/WebFetchで実際にネットワーク確認を行えたため、
-以下は憶測ではなく実際の検索結果に基づく記載です）。
+**Date this overview was made**: August 30, 2026 (network checks with WebSearch/WebFetch were actually possible, so
+what follows is based on actual search results, not speculation).
 
 ---
 
-## 0. 全体方針: バージョンはピン留めしていない
+## 0. Overall policy: versions are not pinned
 
-`references/`配下のどのファイルも、外部基準の**特定のバージョン番号に厳密に紐付ける形にはなっていません**。
-`ipa-secure-website.md`・`owasp-cheatsheets.md`・`cwe-top25.md`はいずれも「公開されている最新版を
-参照すること」「最新の内容が古いと疑われる場合はWebSearch等で確認してよい」という案内を含んでおり、
-これは意図的な設計です（理由: これらの外部資料は改訂・更新頻度がそれぞれ異なり、SKILL側に
-固定のバージョン番号を書き込むと、時間が経つほど「古い版を参照している」という誤りが発生しやすくなるため）。
+None of the files under `references/` is **strictly tied to a specific version number of an external standard**.
+`ipa-secure-website.md`, `owasp-cheatsheets.md` and `cwe-top25.md` all include guidance such as "refer to the latest
+published edition" and "if the content is suspected to be outdated, you may check with WebSearch, etc.",
+and this is an intentional design (reason: these external documents are revised and updated at different frequencies, and writing
+fixed version numbers into the skill makes the error of "referring to an old edition" more likely as time passes).
 
-以下、各referenceファイルごとに、根拠にしている外部基準・現状のピン留め状況・次に取るべき
-具体的アクションを整理します。
+Below, for each reference file, the external standards it is based on, the current pinning status and the concrete
+next actions are summarized.
 
-**[2026-10-12 追記] 採用版は`references/sources/VERSIONS.json`で管理するようになった。** 上の「ピン留めしていない」は
-記述時点（2026-08-30）の状況で、現在は`VERSIONS.json`が、原典ごとの採用版（ASVS=v5.0.0、CWE Top 25=2025年版、
-IPA=改訂第7版、Cheat Sheet=確認時点のシート一覧）・確認日・確認先・影響を受けるreferencesのファイルとカテゴリを
-持つ。`scripts/check_sources.py`が、モード3の終了時（報告書の確定直前）に最新版を取得して採用版と比べ（A）、確認日から6か月を
-過ぎた原典も警告する（B。B はモード3とモード2の開始時にも、通信なしで実行する）。手順は`references/sources/source-versions.md`、設計の経緯は
-`docs/HISTORY.md`46節にある。この文書の「次に更新するAgentが取るべき具体的アクション」は、手作業で確認するときの
-手順として残す。IPAとCheat Sheetの確認日は`VERSIONS.json`の導入日（2026-10-12）で、ユーザーが確認した日ではない。
+**[Added 2026-10-12] Adopted editions are now managed in `references/sources/VERSIONS.json`.** "Not pinned" above describes
+the situation at the time of writing (2026-08-30). Now `VERSIONS.json` holds, for each source, the adopted edition (ASVS = v5.0.0, CWE Top 25 = 2025 edition,
+IPA = 7th revised edition (改訂第7版), Cheat Sheets = the sheet list at the time of checking), the confirmation date, the check location, and the references files and categories
+affected. `scripts/check_sources.py` retrieves the latest editions at the end of mode 3 (just before the report is finalized) and compares them with the adopted editions (A), and also
+warns about sources whose confirmation date is more than 6 months old (B. B also runs, without network access, at the start of modes 3 and 2). The procedure is in `references/sources/source-versions.md`, and the history of the design is in
+section 46 of `docs/HISTORY.md`. The "concrete actions for the next agent to update" in this document are kept as the procedure for
+checking by hand. The confirmation dates of IPA and the Cheat Sheets are the introduction date of `VERSIONS.json` (2026-10-12), not dates the user confirmed.
+
+**[Added 2026-11-27] OWASP Top 10:2025 was added as a source for the English edition** (section 8), and OWASP API Security Top 10:2023 (section 9) and NIST SP 800-63B-4 (section 10) were added after it. ISM (Guidelines for Database Systems) is also managed in
+`VERSIONS.json` (entry `ism`).
 
 ---
 
 ## 1. `references/checklists/principles.md`
 
-### 根拠にしている外部基準
-IPA「安全なウェブサイトの作り方」の11種類の脆弱性対策の構成、OWASP ASVS
-(Application Security Verification Standard)のV1〜V14相当のカテゴリ構成、OWASP Cheat Sheet Series
-の各Cheat Sheet、CWE Top 25の代表的なCWE番号を統合し、11カテゴリのチェック項目一覧として
-再構成したファイルです。他の`references/*.md`と異なり、判定基準の実体そのものがここに
-一元化されています。
+### External standards it is based on
+This file reorganizes, as a list of check items in 11 categories, the structure of the countermeasures for the 11 types of vulnerabilities in IPA "How to Secure Your Website",
+the category structure equivalent to V1–V14 of OWASP ASVS (Application Security Verification Standard), the individual Cheat Sheets of the OWASP Cheat Sheet Series,
+and the representative CWE numbers of the CWE Top 25. Unlike the other `references/*.md`, the substance of the criteria itself is
+centralized here.
 
-### バージョンのピン留め状況
-**ピン留めしていない。** カテゴリ内の参照表記は「OWASP ASVS V5」「OWASP ASVS V2/V6」のような
-章番号（V1〜V14）のみで、ASVSのメジャーバージョン番号（4.0系か5.0系か等）は明記されていません。
+### Version pinning status
+**Not pinned.** The references inside the categories use only chapter numbers (V1–V14) such as "OWASP ASVS V5" and "OWASP ASVS V2/V6",
+and the major version number of ASVS (whether 4.0 series or 5.0 series, etc.) is not stated.
 
-### 判明した事実（2026-08-30 WebSearch/WebFetch確認）
-- OWASP ASVSは**v5.0.0が2025年5月30日にGlobal AppSec EU Barcelona 2025で正式リリース**されており、
-  現時点（2026年8月）の最新の安定版です。v5.0は約350項目・**17章構成**に刷新されており、
-  従来のv4.0系（2019年リリース、V1〜V14の14カテゴリ構成、2021年にマイナー更新のv4.0.3）から
-  章立てが変わっています。
-  （出典: https://github.com/OWASP/ASVS/releases, https://owasp.org/blog/2025/04/09/asvs-rc1-review ）
-- `principles.md`の`V1`〜`V14`という章番号表記は、章立てから見て**旧v4.0系のASVS構成に
-  対応している可能性が高い**（v5.0は17章構成のため、単純な対応にならない可能性がある）。
-  ただし本ドキュメント作成にあたり、ASVS v5.0の17章それぞれの正式名称・番号を1つずつ
-  `principles.md`の11カテゴリと突き合わせる詳細な検証までは行っていません。
+### Facts found (checked with WebSearch/WebFetch on 2026-08-30)
+- OWASP ASVS **v5.0.0 was officially released on May 30, 2025 at Global AppSec EU Barcelona 2025** and
+  is the latest stable version at present (August 2026). v5.0 was overhauled to about 350 items and a **17-chapter structure**,
+  so its chapters differ from the former v4.0 series (released 2019, 14 categories V1–V14, minor update v4.0.3 in 2021).
+  (Sources: https://github.com/OWASP/ASVS/releases, https://owasp.org/blog/2025/04/09/asvs-rc1-review )
+- Judging from the chapter structure, the chapter number notation `V1`–`V14` in `principles.md` **very likely corresponds to the
+  structure of the former v4.0 series of ASVS** (v5.0 has 17 chapters, so the mapping may not be simple).
+  However, for this document we did not go as far as a detailed verification that matches the official name and number of each of the 17 chapters
+  of ASVS v5.0, one by one, against the 11 categories of `principles.md`.
 
-### 次に更新するAgentが取るべき具体的アクション
-- [x] OWASP ASVS v5.0（またはそれ以降の版）の章構成（17章）を実際に確認し、`principles.md`の
-      各カテゴリに書かれている`V1`〜`V14`という参照表記が、現行版でも意味の通る対応になっているか
-      照合する。ズレている場合は、v5.0の章番号・章名に合わせて`principles.md`の「参照」行を更新する
-      （ただし依頼者から明示的に許可を得てから`references/`本体を変更すること。このSOURCES.mdの
-      作成自体では`references/`配下は変更していない）。
-      **[2026-08-31 実施]** 依頼者から明示的に許可を得たうえで対応。GitHub公式リポジトリ
-      (`https://api.github.com/repos/OWASP/ASVS/contents/5.0/en?ref=v5.0.0` および
-      `https://raw.githubusercontent.com/OWASP/ASVS/v5.0.0/5.0/en/0x*.md` の各章ファイル本文)
-      を実際にfetchして、v5.0.0の17章（V1: Encoding and Sanitization 〜 V17: WebRTC）の正式な
-      章番号・章名を確認した。そのうえで`principles.md`の11カテゴリのうち、旧`V1`〜`V14`表記を
-      含んでいた7カテゴリ（1.入力値検証、2.認証、3.セッション管理、4.アクセス制御・認可、
-      6.暗号・秘密情報管理、7.エラー処理・ログ、8.通信・セキュリティ設定）の「参照:」行を、
-      各章の実際の項番内容（例: V11.4.2にパスワードハッシュ化要件がある、V13.3が
-      Secret Managementである、セキュリティヘッダー/CORS/CSRF関連の要件がv5.0で新設の
-      V3: Web Frontend Securityに再編されている等）まで確認したうえで、対応するv5.0章番号・章名に
-      書き換えた。1カテゴリに複数章が対応する場合は複数列挙し、旧v4.0系の章番号も参考情報として
-      角括弧内に残した。カテゴリの分類自体（11分類）は変更していない。また`principles.md`冒頭に
-      参照バージョンと確認日を明記する一文を追加した。
-      **未対応として残した領域（新カテゴリ追加はしていないため、ここに記録のみ）**:
-      v5.0で章立てが整理された`V4: API and Web Service`（既存カテゴリ「11. ビジネスロジック・API設計」に
-      明示的なASVS参照を追加する余地がある）、`V5: File Handling`（既存カテゴリ「9. ファイルアップロード・
-      ファイル操作」に同様の余地がある）は、現状その2カテゴリの「参照:」行にそもそもASVS表記がなく、
-      今回の依頼スコープ（既存のASVS版表記の修正のみ）には含まれないため変更していない。
-      追加するかどうかは依頼者の合意を得てから別途検討すること。
-- [x] **[2026-09-02 実施]** 敵対的レビューで指摘された未参照ASVS章の棚卸しを行った。
-      上記2026-08-31時点の記載はV4・V5のみを「未対応」として記録していたが、実際には
-      `principles.md`が一度も参照していなかったASVS v5.0の章は他にもあった。今回の対応内容:
-      - `V9: Self-contained Tokens`（JWT等のトークン検証時のアルゴリズム固定要件）と
-        `V10: OAuth and OIDC`（redirect_uri検証・state/PKCE要件）を、依頼者の合意のもとで
-        「2. 認証」カテゴリの「参照:」行およびチェック項目に新規追加した（本SOURCES.md更新と同時に
-        `principles.md`側も修正済み）。これによりV9・V10は「未参照」から「参照済み」に変わった。
-      - 上記V9・V10を除き（**V4は今回も未対応のまま**、以下参照）、なお`principles.md`のどの
-        カテゴリからも参照されていないASVS v5.0の章は次の5つ:
-        `V4: API and Web Service`（2026-08-31時点から引き続き未参照。「11. ビジネスロジック・API設計」
-        への追加余地あり、既出の指摘どおり）、
-        `V5: File Handling`（同じく2026-08-31時点から引き続き未参照。「9. ファイルアップロード・
-        ファイル操作」への追加余地あり）、
-        `V14: Data Protection`（データの保存・転送・破棄に関する保護要件。既存の
-        「5. データベース」「6. 暗号・秘密情報管理」と重なる内容もあるが明示参照はない）、
-        `V15: Secure Coding and Architecture`（設計・アーキテクチャレベルの要件。特定カテゴリに
-        一対一対応しづらい）、`V17: WebRTC`（一般的なWebアプリケーションではWebRTCを使わないことが
-        多く、対象外として妥当と判断できるが、リアルタイム通信機能を持つアプリでは要検討）。
-      - V4・V5・V14・V15・V17への対応（項目追加）は今回のスコープ外のため見送った。次に更新する
-        Agentは依頼者の合意を得たうえで、V4は「11. ビジネスロジック・API設計」、V5は「9. ファイル
-        アップロード・ファイル操作」、V14は「5. データベース」または「6. 暗号・秘密情報管理」、
-        V15はSKILL全体の設計方針（原則ファイルの構成そのもの）との関連で検討するとよい。
-- [ ] IPA「安全なウェブサイトの作り方」に新しい改訂版が出ていないか、IPA公式サイト
-      (https://www.ipa.go.jp/security/vuln/websecurity/about.html) で確認する。
-- [ ] CWE番号の対応が最新のCWE Top 25（後述）の順位・新規追加項目と齟齬がないか確認する。
+### Concrete actions for the next agent to update
+- [x] Check the actual chapter structure (17 chapters) of OWASP ASVS v5.0 (or a later edition), and check whether the
+      `V1`–`V14` references written in each category of `principles.md` still map meaningfully to the current edition.
+      If they are off, update the "References" lines of `principles.md` to the chapter numbers and names of v5.0
+      (but change the body of `references/` only after obtaining explicit permission from the requester. Writing
+      this SOURCES.md itself did not change anything under `references/`).
+      **[Done 2026-08-31]** Handled after obtaining explicit permission from the requester. We actually fetched the official GitHub repository
+      (`https://api.github.com/repos/OWASP/ASVS/contents/5.0/en?ref=v5.0.0` and the body of each chapter file
+      `https://raw.githubusercontent.com/OWASP/ASVS/v5.0.0/5.0/en/0x*.md`)
+      and confirmed the official chapter numbers and names of the 17 chapters of v5.0.0 (V1: Encoding and Sanitization to V17: WebRTC).
+      Then, of the 11 categories of `principles.md`, the "References:" lines of the 7 categories that contained the old `V1`–`V14` notation
+      (1. Input Validation, 2. Authentication, 3. Session Management, 4. Access Control / Authorization,
+      6. Cryptography & Secrets Management, 7. Error Handling & Logging, 8. Transport & Configuration) were rewritten to the corresponding v5.0
+      chapter numbers and names, after checking down to the actual contents of the items in each chapter (for example: V11.4.2 has the password hashing requirement, V13.3 is
+      Secret Management, the requirements related to security headers / CORS / CSRF were reorganized in v5.0 into the new
+      V3: Web Frontend Security, etc.). Where several chapters correspond to one category, they are all listed, and the chapter numbers of the former v4.0 series
+      were kept in brackets as reference information. The classification of the categories itself (11 categories) was not changed. A sentence
+      stating the reference version and confirmation date was also added at the top of `principles.md`.
+      **Areas left unhandled (no new categories were added, so they are only recorded here)**:
+      `V4: API and Web Service`, whose chapter structure was reorganized in v5.0 (there is room to add an explicit ASVS reference to the existing category
+      "11. Business Logic & API"), and `V5: File Handling` (similar room exists for the existing category "9. File
+      Handling") were not changed, because the "References:" lines of those two categories currently have no ASVS notation at all,
+      and this is outside the scope of this request (only fixing the existing ASVS edition notation).
+      Whether to add them should be considered separately after obtaining the requester's agreement.
+- [x] **[Done 2026-09-02]** Took stock of the ASVS chapters not referenced, as pointed out in an adversarial review.
+      The 2026-08-31 entry above recorded only V4 and V5 as "unhandled", but in fact there were other ASVS v5.0 chapters
+      that `principles.md` never referenced. What was done this time:
+      - `V9: Self-contained Tokens` (the requirement to fix the algorithm when verifying tokens such as JWTs) and
+        `V10: OAuth and OIDC` (redirect_uri validation, state/PKCE requirements) were newly added, with the requester's agreement, to the
+        "References:" line and the check items of the "2. Authentication" category (`principles.md` was fixed at the same time as this
+        SOURCES.md update). With this, V9 and V10 changed from "not referenced" to "referenced".
+      - Apart from V9 and V10 above (**V4 is still unhandled this time**, see below), the ASVS v5.0 chapters still not referenced from any
+        category of `principles.md` are these 5:
+        `V4: API and Web Service` (still not referenced since 2026-08-31. Room to add it to "11. Business Logic & API",
+        as already noted),
+        `V5: File Handling` (likewise still not referenced since 2026-08-31. Room to add it to "9. File
+        Handling"),
+        `V14: Data Protection` (protection requirements for storing, transferring and disposing of data. Some content overlaps the existing
+        "5. Database" and "6. Cryptography & Secrets Management", but there is no explicit reference),
+        `V15: Secure Coding and Architecture` (design- and architecture-level requirements. Hard to map one-to-one to a specific
+        category), `V17: WebRTC` (general web applications often do not use WebRTC, so treating it as out of scope can be judged
+        reasonable, but it needs a decision for applications with real-time communication features).
+      - Handling V4, V5, V14, V15 and V17 (adding items) was outside the scope this time and was deferred. The next agent to update
+        should, after obtaining the requester's agreement, consider V4 for "11. Business Logic & API", V5 for "9. File
+        Handling", V14 for "5. Database" or "6. Cryptography & Secrets Management", and
+        V15 in relation to the design policy of the whole skill (the structure of the principles file itself).
+- [ ] Check on the official IPA site
+      (https://www.ipa.go.jp/security/vuln/websecurity/about.html) whether a new revised edition of IPA "How to Secure Your Website" has been published.
+- [ ] Check that the CWE number mapping does not conflict with the ranks and newly added entries of the latest CWE Top 25 (see below).
 
 ---
 
 ## 2. `references/sources/ipa-secure-website.md`
 
-### 根拠にしている外部基準
-独立行政法人情報処理推進機構(IPA)「安全なウェブサイトの作り方」。
+### External standards it is based on
+Information-technology Promotion Agency, Japan (IPA), "How to Secure Your Website" (安全なウェブサイトの作り方).
 
-### バージョンのピン留め状況
-**部分的にピン留めしている。** ファイル内に「改訂第7版など、公開されている最新版を参照すること」と
-記載されており、特定の版に固定するのではなく「最新版を確認せよ」という指示になっています。
+### Version pinning status
+**Partially pinned.** The file says "refer to the latest published edition, such as the 7th revised edition",
+which is an instruction to "check the latest edition" rather than to fix a specific edition.
 
-### 判明した事実（2026-08-30 WebFetch確認、出典: https://www.ipa.go.jp/security/vuln/websecurity/about.html ）
-- **現時点（2026年8月時点）でのIPA公式サイト上の最新版は「改訂第7版」**であり、これは
-  `ipa-secure-website.md`の記載と一致しています。
-- 改訂第7版の初版公開は2015年3月12日、その後2016年1月27日（誤植修正・第3刷）、
-  2020年7月22日（ウェブアプリケーションセキュリティ実装の抜粋掲載）を経て、
-  **2021年3月31日に第4刷として最終更新**されています（全体的なリンク見直し等）。
-  つまり改訂第7版自体は約10年間、大きな改版（第8版等）は行われていません。
+### Facts found (checked with WebFetch on 2026-08-30, source: https://www.ipa.go.jp/security/vuln/websecurity/about.html )
+- **The latest edition on the official IPA site at present (August 2026) is the "7th revised edition" (改訂第7版)**, which
+  matches what `ipa-secure-website.md` says.
+- The first printing of the 7th revised edition was published on March 12, 2015, followed by January 27, 2016 (typo corrections, 3rd printing)
+  and July 22, 2020 (publication of an excerpt on web application security implementation), and it was
+  **last updated on March 31, 2021 as the 4th printing** (an overall review of links, etc.).
+  In other words, the 7th revised edition itself has not had a major revision (8th edition, etc.) for about 10 years.
 
-### 次に更新するAgentが取るべき具体的アクション
-- [ ] IPA公式サイトで「改訂第8版」等、第7版より新しい版が公開されていないか確認する
-      （2026年8月時点では未公開）。
-- [ ] 公開されていれば、`ipa-secure-website.md`の章構成（1章: 11種類の脆弱性の個別解説、
-      2章: 運用面の安全対策、3章: 失敗例によるコード解説）が新版でも同じ構成かを確認し、
-      `principles.md`の該当カテゴリとの対応関係も見直す。
+### Concrete actions for the next agent to update
+- [ ] Check on the official IPA site whether an edition newer than the 7th, such as an "8th revised edition", has been published
+      (not published as of August 2026).
+- [ ] If it has been published, check whether the new edition keeps the same chapter structure as `ipa-secure-website.md` (chapter 1: individual explanations of the 11 types of vulnerabilities,
+      chapter 2: operational security measures, chapter 3: code explanations through failure examples), and
+      also review the mapping to the corresponding categories of `principles.md`.
 
 ---
 
 ## 3. `references/sources/owasp-cheatsheets.md`
 
-### 根拠にしている外部基準
-OWASP Cheat Sheet Series (https://cheatsheetseries.owasp.org/) 。各セキュリティトピックについて
-実装レベルの推奨事項をまとめた、OWASPが公式に管理するドキュメント群です。
+### External standards it is based on
+OWASP Cheat Sheet Series (https://cheatsheetseries.owasp.org/). A set of documents officially maintained by OWASP that summarize
+implementation-level recommendations for each security topic.
 
-### バージョンのピン留め状況
-**ピン留めしていない（性質上、そもそもバージョン番号を持たないローリングドキュメント）。**
-ファイル内にも「Cheat Sheetは頻繁に更新される。内容が古いと疑われたら最新版をWebSearch等で
-確認する」と明記されています。
+### Version pinning status
+**Not pinned (by nature, a rolling document that has no version number in the first place).**
+The file also states "Cheat Sheets are updated frequently. If the content is suspected to be outdated, check the latest version with WebSearch, etc.".
 
-### 資料の性質
-OWASP Cheat Sheet Seriesは、CWE Top 25のような年次改版やASVSのようなメジャーバージョンを持たず、
-GitHub上で継続的に追記・修正されるローリング（継続更新）ドキュメントです。「最新版」という
-概念自体が「その時点でリポジトリに反映されている内容」を指すため、特定の版番号にピン留めする
-運用にはそもそも馴染みません。`owasp-cheatsheets.md`の設計（カテゴリ→Cheat Sheet名の対応表のみを
-持ち、内容を転記しない）はこの性質を踏まえた妥当な設計です。
+### Nature of the document
+Unlike the CWE Top 25 with its yearly editions or ASVS with its major versions, the OWASP Cheat Sheet Series is a rolling (continuously updated) document
+that is continuously added to and corrected on GitHub. The very concept of the "latest edition" means "the content reflected in the repository
+at that time", so pinning it to a specific version number does not fit at all.
+The design of `owasp-cheatsheets.md` (holding only a category → Cheat Sheet name mapping table and not copying the content) is a sound design
+that takes this nature into account.
 
-### 次に更新するAgentが取るべき具体的アクション
-- [ ] `owasp-cheatsheets.md`の対応表にあるCheat Sheet名（例: "Input Validation",
-      "SQL Injection Prevention"）が、現在のOWASP Cheat Sheet Series目次
-      (https://cheatsheetseries.owasp.org/Glossary.html 等) にまだ同名で存在するか確認する
-      （改名・統合されているCheat Sheetがないか）。
-- [ ] 新しく追加されたCheat Sheet（例: LLM/AIセキュリティ関連等、`principles.md`の11カテゴリに
-      含まれない新領域）がないか確認し、必要であれば新カテゴリ追加を検討する
-      （ただしカテゴリ追加は`principles.md`本体の変更になるため、依頼者の合意を得てから行う）。
+### Concrete actions for the next agent to update
+- [ ] Check whether the Cheat Sheet names in the mapping table of `owasp-cheatsheets.md` (example: "Input Validation",
+      "SQL Injection Prevention") still exist under the same names in the current OWASP Cheat Sheet Series index
+      (https://cheatsheetseries.owasp.org/Glossary.html, etc.) (whether any Cheat Sheet has been renamed or merged).
+- [ ] Check whether new Cheat Sheets have been added (example: new areas not included in the 11 categories of `principles.md`,
+      such as LLM/AI security), and if needed, consider adding a new category
+      (but adding a category changes the body of `principles.md`, so do it after obtaining the requester's agreement).
 
 ---
 
 ## 4. `references/sources/cwe-top25.md`
 
-### 根拠にしている外部基準
+### External standards it is based on
 CWE (Common Weakness Enumeration) Top 25 Most Dangerous Software Weaknesses
-(https://cwe.mitre.org/top25/) 。MITRE/CISAが共同で毎年発表する、実際のCVE(既知の脆弱性情報)の
-集計に基づく「その年、最も危険だった脆弱性の種類トップ25」です。
+(https://cwe.mitre.org/top25/). A "top 25 most dangerous types of weaknesses of the year", published jointly by MITRE/CISA every year
+on the basis of an aggregation of actual CVEs (known vulnerability information).
 
-### バージョンのピン留め状況
-**年度をピン留めしていない。** ファイル内に「年度により順位は変動するため、最新のTop25はWebSearch等で
-確認してよい」と明記されており、意図的に特定年度に固定していません。
+### Version pinning status
+**The year is not pinned.** The file states "the ranks change by year, so you may check the latest Top 25 with WebSearch, etc.",
+and it is intentionally not fixed to a specific year.
 
-### 判明した事実（2026-08-30 WebFetch確認、出典: https://cwe.mitre.org/top25/ ）
-- ページの最終更新は2026年1月29日で、**現時点でも掲載されている最新版は「2025年版
-  (2025 CWE Top 25)」**でした。2026年版はこの確認時点では未公開です。
-- 2025年版では、1位: クロスサイト・スクリプティング(XSS)、2位: SQLインジェクション、
-  3位: クロスサイト・リクエスト・フォージェリ(CSRF)という順位になっており、
-  Use-after-free(8位)やコードインジェクション(10位)が前年より順位上昇、
-  境界外書き込み(5位)・パストラバーサル(6位)・境界外読み取り(8位)・OSコマンドインジェクション(9位)は
-  前年より順位低下、といった変動が報告されています。
-- CWE Top 25は**年1回発表される年次ランキング**という性質上、`owasp-cheatsheets.md`のような
-  ローリングドキュメントとは異なり、「今年版に更新されているか」を定期的にチェックする運用が
-  適しています。
+### Facts found (checked with WebFetch on 2026-08-30, source: https://cwe.mitre.org/top25/ )
+- The page was last updated on January 29, 2026, and **the latest edition still published is the "2025 edition"
+  (2025 CWE Top 25)**. The 2026 edition was not published at the time of this check.
+- In the 2025 edition the ranks are 1: cross-site scripting (XSS), 2: SQL injection,
+  3: cross-site request forgery (CSRF); changes reported include use-after-free (8th) and code injection (10th) rising from the previous year,
+  and out-of-bounds write (5th), path traversal (6th), out-of-bounds read (8th) and OS command injection (9th)
+  falling from the previous year.
+- Because the CWE Top 25 is by nature **a yearly ranking published once a year**, unlike a rolling document such as
+  `owasp-cheatsheets.md`, it suits a practice of regularly checking "whether it has been updated to this year's edition".
 
-### 次に更新するAgentが取るべき具体的アクション
-- [ ] https://cwe.mitre.org/top25/ で、2025年版より新しい年度版（2026年版等）が公開されていないか
-      確認する。
-- [ ] 公開されていれば、`cwe-top25.md`の対応表にあるCWE番号・順位を最新版に合わせて更新し、
-      新たにTop25入りしたCWEで`principles.md`のどのカテゴリにも対応していないものがないか確認する。
+### Concrete actions for the next agent to update
+- [ ] Check at https://cwe.mitre.org/top25/ whether an edition newer than 2025 (the 2026 edition, etc.) has been
+      published.
+- [ ] If it has been published, update the CWE numbers and ranks in the mapping table of `cwe-top25.md` to the latest edition, and
+      check that no CWE newly entering the Top 25 lacks a mapping to some category of `principles.md`.
 
 ---
 
 ## 5. `references/checklists/database.md`
 
-### 根拠にしている外部基準
-特定の単一の外部資料に直接紐付いたファイルではなく、`principles.md`の「5. データベース」カテゴリを
-詳細化したものです。内容としてはIPA「安全なウェブサイトの作り方」のSQLインジェクション対策、
-OWASP Cheat Sheet Seriesの"SQL Injection Prevention"/"Database Security"、CWE-89(SQL Injection)/
-CWE-798(Hard-coded Credentials)等の考え方を統合した独自構成（5-1〜5-9の項目立て）になっています。
+### External standards it is based on
+It is not directly tied to a single specific external document; it details the "5. Database" category of `principles.md`.
+In content, it is an original structure (items 5-1 to 5-9) that combines the ideas of the SQL injection countermeasures of IPA "How to Secure Your Website",
+"SQL Injection Prevention"/"Database Security" of the OWASP Cheat Sheet Series, CWE-89 (SQL Injection) /
+CWE-798 (Hard-coded Credentials), etc.
 
-### バージョンのピン留め状況
-該当なし（外部資料の版に紐付く記載がないため、ピン留め/未ピン留めという区分自体が該当しません）。
+### Version pinning status
+Not applicable (there is no statement tied to an edition of an external document, so the distinction pinned / not pinned does not apply).
 
-### 次に更新するAgentが取るべき具体的アクション
-- [ ] `principles.md`のカテゴリ5および上記のIPA/OWASP Cheat Sheet/CWEの記載が更新された場合、
-      整合性が崩れていないか（項目の抜け漏れ、矛盾がないか）を確認する。
-- [ ] 主要なDB(PostgreSQL, MySQL, MongoDB等)やORM/ドライバに、TLS必須化やデフォルト認証の
-      仕様変更など、記載内容に影響する大きな変更がないか（Web検索で）確認する。
+### Concrete actions for the next agent to update
+- [ ] When category 5 of `principles.md` or the IPA / OWASP Cheat Sheet / CWE statements above are updated, check that
+      consistency has not broken (no missing items, no contradictions).
+- [ ] Check (by web search) whether the major DBs (PostgreSQL, MySQL, MongoDB, etc.) or ORMs / drivers have had large changes that affect
+      the content, such as making TLS mandatory or changing default authentication.
 
 ---
 
 ## 6. `references/checklists/dependency-sca.md`
 
-### 根拠にしている外部基準
-SCA (Software Composition Analysis、依存パッケージの既知脆弱性チェック) の一般的な手法。
-特定の標準文書というより、`npm audit`/`pip-audit`/OWASP Dependency-Check/OSV-Scannerといった
-実在のツールの使い方をまとめたものです。
+### External standards it is based on
+General methods of SCA (Software Composition Analysis, checking dependency packages for known vulnerabilities).
+Rather than a specific standard document, it summarizes how to use real tools such as `npm audit`/`pip-audit`/OWASP Dependency-Check/OSV-Scanner.
 
-### バージョンのピン留め状況
-ツール自体のバージョンはピン留めしていません（`npm audit`等はコマンド名のみを記載しており、
-特定のnpm/pip-auditのバージョン番号には依存しない書き方になっています）。
+### Version pinning status
+The versions of the tools themselves are not pinned (only command names such as `npm audit` are given, and the text does not depend on
+specific version numbers of npm/pip-audit).
 
-### 次に更新するAgentが取るべき具体的アクション
-- [ ] 記載されている各ツール（`npm audit`, `pip-audit`, OWASP Dependency-Check, OSV-Scanner）が
-      現在も存在し、コマンド体系（オプション名等）が変わっていないか確認する。
-- [ ] 新たに広く使われるようになったSCAツール（言語・エコシステムごと）がないか確認し、
-      対応表に追加を検討する。
-- [ ] `scripts/run_sca_scan.sh`が検出するスタックの判定ロジックと、このファイルの「言語別コマンド」表の
-      対応関係が一致しているか確認する。
+### Concrete actions for the next agent to update
+- [ ] Check that each listed tool (`npm audit`, `pip-audit`, OWASP Dependency-Check, OSV-Scanner)
+      still exists and that its command structure (option names, etc.) has not changed.
+- [ ] Check whether new SCA tools have come into wide use (per language and ecosystem), and
+      consider adding them to the table.
+- [ ] Check that the stack detection logic of `scripts/run_sca_scan.sh` and the "Commands by language" table of this file
+      still correspond.
 
 ---
 
-## 7. 各資料の更新頻度・性質のまとめ
+## 7. Summary of the update frequency and nature of each document
 
-このSKILLが参照している4つの外部基準は、更新の頻度・性質がそれぞれ大きく異なります。
-更新Agentは、この違いを踏まえてチェック頻度を調整することを推奨します。
+The 4 external standards this skill refers to differ greatly in update frequency and nature.
+We recommend that the updating agent adjust its checking frequency with these differences in mind.
 
-| 資料 | 更新の性質 | 目安の確認頻度 |
+| Document | Nature of updates | Indicative check frequency |
 | --- | --- | --- |
-| IPA「安全なウェブサイトの作り方」 | 不定期の大規模改版（現行の改訂第7版は約10年間、大きな改版なし。ただし正誤表・軽微更新はあり） | 年1回程度で十分。半年に1回程度WebFetchで確認しても過剰ではない |
-| OWASP ASVS | メジャーバージョンが数年単位で改版される（v4.0: 2019年、v5.0: 2025年）。マイナー更新はその間にも入る | 年1回程度。メジャーバージョンが変わった場合は`principles.md`のカテゴリ対応を要見直し |
-| OWASP Cheat Sheet Series | ローリングドキュメント。バージョン番号を持たず、随時追記・修正される | 特定の版を追うのではなく、「参照しているCheat Sheet名が今も存在するか」を都度軽く確認する運用が適する |
-| CWE Top 25 | **年次更新**（CISA/MITREが例年発表） | 年1回、新年度版が出ていないか確認する |
+| IPA "How to Secure Your Website" | Irregular major revisions (the current 7th revised edition has had no major revision for about 10 years, though there are errata and minor updates) | About once a year is enough. Checking with WebFetch about every six months is not excessive |
+| OWASP ASVS | Major versions are revised every few years (v4.0: 2019, v5.0: 2025). Minor updates come in between | About once a year. When the major version changes, the category mapping of `principles.md` needs review |
+| OWASP Cheat Sheet Series | Rolling document. Has no version number and is added to and corrected at any time | Rather than following a specific edition, a practice of lightly checking each time "whether the referenced Cheat Sheet names still exist" fits |
+| CWE Top 25 | **Yearly updates** (published by CISA/MITRE each year) | Once a year, check whether a new year's edition has been published |
 
-以上より、このSKILLの`references/`は「特定の版に固定して安心する」設計ではなく、
-「参照先を明示しつつ、実際に確認する行為をSKILL自身の指示（`principles.md`, `owasp-cheatsheets.md`,
-`cwe-top25.md`内の『最新版を確認してよい』という文言）に埋め込む」設計を意図的に採用しています。
-このドキュメント(SOURCES.md)は、その「確認する行為」を毎回ゼロから調べ直さずに済むよう、
-確認先と直近の確認結果（2026年8月30日時点）を記録するものです。
+For these reasons, the `references/` of this skill intentionally adopts a design that does not "fix to a specific edition and feel safe" but
+"states the references explicitly and embeds the act of actually checking into the skill's own instructions (the 'you may check the latest edition' wording in
+`principles.md`, `owasp-cheatsheets.md` and `cwe-top25.md`)".
+This document (SOURCES.md) records the check locations and the most recent check results (as of August 30, 2026) so that this "act of checking"
+does not have to be researched from scratch every time.
+
+---
+
+## 8. `references/sources/owasp-top10-2025.md` (added 2026-11-27)
+
+### External standards it is based on
+OWASP Top 10:2025 (https://owasp.org/Top10/2025/, which redirects to https://top10.owasp.org/2025/). The table holds the 10 categories A01–A10
+with their official names and the official "List of Mapped CWEs" of each category page.
+
+### Version pinning status
+**Pinned to the 2025 edition** (`VERSIONS.json` entry `owasp_top10`, adopted `2025`, `confirmed_basis: introduced`, check method `manual`).
+The by-source report assigns the `OWASP_TOP10` tag by script from each finding's CWEs using this table; in English reports it takes the place of IPA.
+
+### Facts found (checked with WebFetch on 2026-11-27, source: each category page of https://top10.owasp.org/2025/ )
+- The per-category CWE counts match the "CWEs Mapped" value of each page (A01 40, A02 16, A03 6, A04 32, A05 37, A06 39, A07 36, A08 14, A09 5, A10 24).
+- A03's official list gives CWE-447 "Use of Obsolete Function", while the page's background text names CWE-477. The table follows the official list
+  (recorded in `known_issues` of `VERSIONS.json`).
+
+### Concrete actions for the next agent to update
+- [ ] Check at https://owasp.org/Top10/ whether an edition newer than 2025 has been published (recent editions: 2017, 2021, 2025).
+- [ ] If it has been published, re-read each category page's "List of Mapped CWEs", update the table of `owasp-top10-2025.md` (or add a file for the new edition)
+      and the `owasp_top10` entry of `VERSIONS.json`, and check whether A03's CWE-447/CWE-477 discrepancy has been corrected.
+
+---
+
+## 9. `references/sources/owasp-api-top10-2023.md` (added 2026-11-27)
+
+### External standards it is based on
+OWASP API Security Top 10, edition 2023 (https://owasp.org/API-Security/editions/2023/en/0x11-t10/, which redirects to
+https://api-security.owasp.org/editions/2023/en/0x11-t10). The table holds the 10 risks API1–API10 with their official names and the CWE
+references listed under "External" on each official risk page.
+
+### Version pinning status
+**Pinned to the 2023 edition** (`VERSIONS.json` entry `owasp_api_top10`, adopted `2023`, `confirmed_basis: introduced`, check method `manual`).
+The by-source report assigns the `OWASP_API` tag by script from each finding's CWEs using this table, **only when the target exposes an HTTP
+API**. The pipeline has no route detection (`detect_stack.sh` reports languages and DB use only), so the rule is: at least one final finding is
+in the Business Logic & API category. Both en and ja reports include it.
+
+### Facts found (checked with WebFetch on 2026-11-27, source: each risk page under https://owasp.org/API-Security/editions/2023/en/ )
+- API1 CWE-285, CWE-639; API2 CWE-204, CWE-307; API3 CWE-213, CWE-915; API4 CWE-770, CWE-400, CWE-799; API5 CWE-285; API7 CWE-918;
+  API8 CWE-2, CWE-16, CWE-209, CWE-319, CWE-388, CWE-444, CWE-942; API9 CWE-1059; API10 CWE-20, CWE-200, CWE-319.
+- API6 (Unrestricted Access to Sensitive Business Flows) lists no CWE (recorded in `known_issues` of `VERSIONS.json`).
+
+### Concrete actions for the next agent to update
+- [ ] Check at https://owasp.org/API-Security/ whether an edition newer than 2023 has been published (editions so far: 2019, 2023).
+- [ ] If it has been published, re-read the CWE references of each risk page, update the table of `owasp-api-top10-2023.md` (or add a file for the
+      new edition) and the `owasp_api_top10` entry of `VERSIONS.json`.
+
+---
+
+## 10. `references/sources/nist-sp800-63b-4.md` (added 2026-11-27)
+
+### External standards it is based on
+NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management, final, July 2025
+(https://csrc.nist.gov/pubs/sp/800/63/b/4/final; HTML edition https://pages.nist.gov/800-63-4/sp800-63b.html). It supersedes SP 800-63B.
+The file lists the sections the checklist cites (password verifiers, rate limiting, multi-factor authentication, reauthentication, session
+bindings, browser cookies, account recovery) and the CWE-to-section table behind the `NIST_800_63B` tag.
+
+### Version pinning status
+**Pinned to revision 4** (`VERSIONS.json` entry `nist_800_63b`, adopted `800-63B-4`, `confirmed_basis: introduced`, check method `manual`).
+`principles.md` categories 2 (Authentication) and 3 (Session Management) cite the section numbers. The by-source report assigns the tag by
+script to findings of those two categories whose CWEs are in the table, grouped by section. Both en and ja reports include it.
+
+### Facts found (checked with WebFetch on 2026-11-27, source: https://csrc.nist.gov/pubs/sp/800/63/b/4/final and the HTML edition)
+- Status final, published July 2025 (finalized 2025-07-31), DOI https://doi.org/10.6028/NIST.SP.800-63b-4.
+- §3.1.1.2 Password Verifiers: minimum 15 characters when the password is the only factor, 8 when used in multi-factor authentication; at least 64
+  characters allowed; no composition rules; no periodic change; blocklist check; salted and hashed storage.
+- §3.2.2 Rate Limiting (Throttling): no more than 100 consecutive failed attempts per authenticator.
+- §2.1.3 / §2.2.3 / §2.3.3 Reauthentication: AAL1 30 days; AAL2 24 hours overall and 1 hour inactivity; AAL3 12 hours overall and 15 minutes
+  inactivity (SHOULD).
+- §5.1 Session Bindings (session secret from an approved random bit generator, at least 64 bits, invalidated at logout), §5.1.1 Browser Cookies,
+  §5.2 Reauthentication (overall and inactivity timeouts).
+- The HTML edition shows the body headings without numbers; the numbers were checked against the document's own "Sec. N" cross-references
+  (recorded in `known_issues`).
+
+### Concrete actions for the next agent to update
+- [ ] Check at https://csrc.nist.gov/publications/sp800 whether a revision newer than 800-63B-4 (or an errata update) has been published.
+- [ ] If so, re-check every section number and value in `nist-sp800-63b-4.md` and in the References lines of `principles.md` (categories 2 and 3)
+      against the PDF edition, and update the `nist_800_63b` entry of `VERSIONS.json`.

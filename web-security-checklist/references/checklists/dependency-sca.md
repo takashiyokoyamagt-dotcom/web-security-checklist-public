@@ -1,68 +1,68 @@
-# 依存関係の脆弱性チェック (SCA: Software Composition Analysis)
+# Dependency vulnerability check (SCA: Software Composition Analysis)
 
-依存パッケージに既知の脆弱性(CVE)がないかを確認する手順です。`scripts/run_sca_scan.sh` が
-スタックを検出して該当コマンドを実行します。手動で行う場合は以下を使用してください。
+This is the procedure for checking dependency packages for known vulnerabilities (CVEs). `scripts/run_sca_scan.sh`
+detects the stack and runs the matching command. To do it by hand, use the commands below.
 
-## 言語別コマンド
+## Commands by language
 
-| スタック | 検出ファイル | コマンド |
+| Stack | Detection file | Command |
 | --- | --- | --- |
-| Node.js | `package.json` / `package-lock.json` | `npm audit --audit-level=high` (yarnなら `yarn audit`, pnpmなら `pnpm audit`) |
-| Python | `requirements.txt` / `pyproject.toml` | `pip-audit` （未インストールなら `pip install pip-audit`） |
-| Java | `pom.xml` / `build.gradle` | `mvn org.owasp:dependency-check-maven:check` または OWASP Dependency-Check CLI |
-| 汎用（複数言語対応） | - | [OSV-Scanner](https://github.com/google/osv-scanner) `osv-scanner -r .` |
+| Node.js | `package.json` / `package-lock.json` | `npm audit --audit-level=high` (`yarn audit` for yarn, `pnpm audit` for pnpm) |
+| Python | `requirements.txt` / `pyproject.toml` | `pip-audit` (if not installed, `pip install pip-audit`) |
+| Java | `pom.xml` / `build.gradle` | `mvn org.owasp:dependency-check-maven:check` or the OWASP Dependency-Check CLI |
+| Generic (multi-language) | - | [OSV-Scanner](https://github.com/google/osv-scanner) `osv-scanner -r .` |
 
-## 実行できない/ツールが無い場合
-- Node.jsでlockfileが無い場合、`scripts/run_sca_scan.sh`は対象を変更せず一時ディレクトリで`package.json`からlockfileを生成して監査する（版が実際の導入版と異なりうるため、報告に「lockfile無し・一時生成lockfileで監査」と明記する）。手動なら`npm install --package-lock-only`を一時ディレクトリで実行する。
-- ネットワークアクセスやツールのインストールができない環境では、`package-lock.json`/`requirements.txt`等の
-  バージョンを目視し、既知の大きな脆弱性が報告されているメジャーバージョンでないか（利用者の記憶やCHANGELOG等）を確認する。
-- 実行できなかった場合は監査結果として「SCAスキャン未実施（理由: ○○）」と正直に報告し、
-  ユーザーに手動実行を促す。存在しない結果を作り上げない。
+## When it cannot run / the tool is missing
+- When a Node.js project has no lockfile, `scripts/run_sca_scan.sh` does not modify the target; it generates a lockfile from `package.json` in a temporary directory and audits that (the versions may differ from the versions actually installed, so state "no lockfile; audited with a temporarily generated lockfile" in the report). By hand, run `npm install --package-lock-only` in a temporary directory.
+- In an environment where network access or tool installation is not possible, inspect the versions in `package-lock.json`/`requirements.txt`, etc.
+  by eye and check whether they are major versions with known serious vulnerabilities reported (from the user's memory, CHANGELOGs, etc.).
+- If it could not be run, report honestly as the audit result "SCA scan not performed (reason: ...)" and
+  ask the user to run it by hand. Do not invent results that do not exist.
 
-## 評価基準
-- SCA由来の指摘も他のカテゴリの指摘と同様、重大度はArbiterが自己判断せず、`references/cvss/cvss-scoring.md`「CVSSスコアの
-  算定」節（判定基準・スコアの算出）に従って`scripts/calculate_cvss.py`で算定したCVSS v3.1の定量的区分を正とする（v4.0も
-  併記する）。スキャンツールが報告するCVE自体のCritical/High等のseverityは、CVSSベクター判定時の
-  参考情報（既に公表されているCVSSベクターがあればその値を出発点にしてよい）として扱い、
-  そのまま指摘の重大度として転記しない。
-- 直接依存だけでなく間接依存（transitive dependency）で検出された場合も報告するが、
-  「直接 or 間接」を明記し、アップデート方法（直接依存側のバージョンアップで解決するか等）を添える。
-- 既に世の中でexploitが公開されている脆弱性は最優先で扱う。
+## Evaluation criteria
+- For SCA findings, as for findings in other categories, the Arbiter does not decide the severity on its own; the quantitative band of the CVSS v3.1 score
+  calculated with `scripts/calculate_cvss.py` according to the "Computing the score" section (criteria and score calculation) of `references/cvss/cvss-scoring.md`
+  is authoritative (v4.0 is shown alongside). The severity of the CVE itself reported by the scanning tool (Critical/High, etc.) is
+  reference information for deciding the CVSS vector (if a published CVSS vector exists, you may use it as the starting point)
+  and is not copied over as the finding's severity.
+- Report vulnerabilities detected not only in direct dependencies but also in indirect (transitive) dependencies,
+  but state "direct or indirect" and add how to update (whether upgrading the direct dependency resolves it, etc.).
+- Treat vulnerabilities with a publicly available exploit with the highest priority.
 
-## EPSS・KEV（補助情報）
+## EPSS and KEV (supplementary information)
 
-- 取得は`scripts/run_sca_scan.sh`が自動で行う。スキャン後に出力の脆弱性IDを`scripts/fetch_epss_kev.py`へ渡し、末尾の「== EPSS/KEV ==」節に要約・取得状況の1行・結果JSONの場所を出す（`SCA_EPSS_KEV=0`で省略。`SCA_EPSS_KEV_OUT`で保存先を指定でき、絶対パスを推奨。対象ディレクトリの中は不可）。
-- 送るのはID（CVE・GHSA等）だけで、対象のコードは送らない。接続先は api.osv.dev（GHSA等→CVE）・api.first.org（EPSS）・www.cisa.gov（KEVカタログ）である。オフライン環境や、監査対象の情報を外部に問い合わせたくない場合は`SCA_EPSS_KEV=0`とする。
-- 対象はCVEを持つ勧告だけである。CVEが無いもの（JSONの`entries[].status`が`no_cve`）は「CVEなし（対象外）」と書く。
-- 「スキャン出力に脆弱性IDなし」は、標準出力にIDが無かったという事実だけを表す。スキャンが失敗した、またはツールが脆弱性IDを標準出力に出さない（Dependency-Check等）ときは「未取得（理由）」とし、IDを確認できれば`python3 -I scripts/fetch_epss_kev.py --id <ID> --out <JSON>`で取得する（出力先は対象ディレクトリの外にする）。
-- CVSSの重大度は変えない補助情報である。優先度の判断には使ってよい（KEV掲載は優先対応）が、重大度の帯は変えない。
-- 値は必ず取得日時（`retrieved_at`）・EPSSの基準日（`epss_date`／`sources.epss.score_date`）・KEVカタログ版（`sources.kev.catalog_version`）・参照URL（`urls`）とセットで書く（EPSSは日々変わる）。
-- 取得できなかったとき（「EPSS/KEV: 未取得（理由: …）」、`entries[].status`が`error`（OSVの失敗でCVE不明。`no_cve`とは別）、`epss_status`が`error`、`sources.kev.error`あり、時間切れ・接続失敗による打ち切り、`sources.id_limit`の件数上限による除外）とSCA未実施のときは「未取得（理由）」と書き、推測で埋めない。「一部未取得」なら取得できた値だけを書き、残りを未取得とする。理由が「CA証明書」なら、PythonのCA証明書を設定して再実行する（macOSのpython.org版は`Install Certificates.command`を実行する）。
-- 1指摘に複数の勧告があるときは、指摘側には「最大EPSS」と「KEV掲載数」を書き、勧告ごとの一覧は報告書の8節に置く。8節にはEPSSの出典表記`EPSS data from FIRST`を付ける。
-- 結果JSONは報告書と同じ保存先へ複製する。
+- `scripts/run_sca_scan.sh` retrieves them automatically. After the scan it passes the vulnerability IDs in the output to `scripts/fetch_epss_kev.py` and prints a summary, a one-line retrieval status and the location of the result JSON in the "== EPSS/KEV ==" section at the end (`SCA_EPSS_KEV=0` skips it. `SCA_EPSS_KEV_OUT` sets the output location; an absolute path is recommended. It must not be inside the target directory). Set `SCA_EPSS_KEV_OUT=<work directory>/epss-kev.json` (the directory of `work/run-config.json`), so that the status line is written in `report_lang`; `SCA_REPORT_LANG=<report_lang>` sets the language explicitly.
+- Only IDs (CVE, GHSA, etc.) are sent, never the target's code. The endpoints are api.osv.dev (GHSA etc. → CVE), api.first.org (EPSS) and www.cisa.gov (KEV catalog). In an offline environment, or when you do not want to query outside services about the audit target, set `SCA_EPSS_KEV=0`.
+- Only advisories that have a CVE are covered. For those without a CVE (`entries[].status` in the JSON is `no_cve`), write "no CVE (out of scope)".
+- "No vulnerability IDs in the scan output" states only the fact that there were no IDs in standard output. When the scan failed, or the tool does not print vulnerability IDs to standard output (Dependency-Check, etc.), write "not retrieved (reason)"; if you can identify the IDs, retrieve them with `python3 -I scripts/fetch_epss_kev.py --id <ID> --out <JSON>` (put the output outside the target directory).
+- This is supplementary information that does not change the CVSS severity. You may use it to decide priority (a KEV listing means priority handling), but it does not change the severity band.
+- Always write the values together with the retrieval time (`retrieved_at`), the EPSS score date (`epss_date` / `sources.epss.score_date`), the KEV catalog version (`sources.kev.catalog_version`) and the reference URLs (`urls`) (EPSS changes daily).
+- When retrieval failed ("EPSS/KEV: not retrieved (reason: …)", `entries[].status` is `error` (CVE unknown because OSV failed; different from `no_cve`), `epss_status` is `error`, `sources.kev.error` is present, the run was cut off by a timeout or connection failure, or IDs were excluded by the count limit `sources.id_limit`) and when SCA was not performed, write "not retrieved (reason)" and do not fill in by guessing. For "partially not retrieved", write only the values that were retrieved and mark the rest as not retrieved. If the reason is "CA certificate", configure Python's CA certificates and run it again (for the python.org build on macOS, run `Install Certificates.command`).
+- When one finding has multiple advisories, write the "maximum EPSS" and the "number of KEV listings" in the finding, and put the per-advisory list in section 8 of the report. In section 8, add the EPSS attribution `EPSS data from FIRST`.
+- Copy the result JSON to the same location where the report is saved.
 
-## 到達可能性（採点を下げる条件）
+## Reachability (conditions for lowering the score)
 
-脆弱性が「この使い方では悪用条件を満たさない」（到達しない・再現しない）として採点を下げる（AC:H・v4はAT:P、A:L、影響N等）ときは、次を満たす。
+When you lower the score because the vulnerability "does not meet the exploitation conditions in this usage" (not reachable / does not reproduce) (AC:H, AT:P in v4, A:L, impact N, etc.), meet the following.
 
-- 到達の根拠: 脆弱な関数・機能をアプリが呼ぶ経路を`file:line`で示す。呼ばれないと言うなら、grepの式と0件に加え、フレームワークによる暗黙の呼出しや動的読込も確認した旨を書く。
-- 非再現を根拠にするときは、`references/core/agent-roles.md`「非再現を根拠にした評価の引き下げ」の3条件（アプリが実際に読む入力へ送る／陽性対照かコード根拠で到達を確認する／再現記録を残す）を全て満たす。パーサ系の脆弱性は、フレームワークが全リクエストで入力を解析する場合（Express 4のクエリ文字列等）はどのルートでも到達しうる。ただし到達（どのルートでも解析される）と影響の観測は別で、観測できる経路で確認していない非再現は検証に当たらない。陽性対照（同じ経路で入力の内容・大きさを変えると応答や処理時間が変わること）を取り、アプリが値を読み処理するルートでも試す。
-- 満たさない場合は「未検証」とし、勧告のベクターを維持する（`references/cvss/cvss-scoring.md`基準表「脆弱な依存パッケージ」）。
+- Basis for reachability: show the path by which the application calls the vulnerable function or feature as `file:line`. If you say it is not called, write the grep expression and its 0 hits, and state that you also checked implicit calls by the framework and dynamic loading.
+- When non-reproduction is the basis, meet all three conditions of "Lowering a rating on the grounds of non-reproduction" in `references/core/agent-roles.md` (send to input the application actually reads / confirm reachability with a positive control or code evidence / keep a reproduction record). Parser vulnerabilities can be reached from any route when the framework parses the input on every request (Express 4 query strings, etc.). However, reachability (parsed on every route) and observing the impact are different things, and non-reproduction not checked on a path where the impact can be observed does not count as verification. Take a positive control (changing the content or size of the input on the same path changes the response or processing time), and also try on a route where the application reads and processes the value.
+- If these are not met, treat it as "unverified" and keep the advisory's vector (`references/cvss/cvss-scoring.md` criteria table, "Vulnerable dependency package").
 
 <!--split:add-->
-## 根本原因ごとの指摘の単位
-同じマニフェスト（`package.json`等）を指す依存関係の指摘は、根本原因ごとに1指摘とする。根本原因は (i) 個別の既知脆弱性（勧告・CVEのある版。同じパッケージの複数の勧告は1指摘にまとめてよい）、(ii) 古い・保守終了の依存（勧告の無い古さ・EOL・未使用の依存）、(iii) 供給網（可変参照〔git・URL・`latest`・広い範囲指定〕、lockfile・integrityの欠如、未宣言の依存の自動導入）の3つで、同じ根本原因を複数の指摘に分けず、同じパッケージの同じ問題を2つの指摘で数えない（勧告のある版は(i)で扱い、(ii)には勧告の無い古さだけを残す）。この単位は、依存関係のカテゴリのRed Teamが指摘を出す時点で揃える（Red Teamへの指示に含める）。手順4・5の統合は従来どおり5b・5cの機械判定だけで行い、この規則で指摘を手で統合しない。共有CWEがあれば5bで判定し（5b補足・5b補足2に従う）、観点が違って統合されないまま同じ行を指すもの（例: 同じ`package.json`の行を(i)と(iii)が指す）は、`references/pipeline/finding-arbiter.md`5b補足4の「同一箇所」の相互参照にする（参考表に記し、双方の「修正内容の解説」に相手の最終番号と、この指摘に固有の欠陥を1文で書く）。CVSSの前提条件（開発依存のみ・lockfile等の既存の防御）は`references/cvss/cvss-scoring.md`「前提条件の確認」で確かめる。
+## Finding units by root cause
+Dependency findings that point to the same manifest (`package.json`, etc.) are one finding per root cause. The root causes are three: (i) an individual known vulnerability (a version with an advisory / CVE; multiple advisories of the same package may be combined into one finding), (ii) old or end-of-life dependencies (age without an advisory, EOL, unused dependencies), and (iii) supply chain (mutable references [git, URL, `latest`, wide version ranges], missing lockfile or integrity, automatic installation of undeclared dependencies). Do not split one root cause into multiple findings, and do not count the same problem of the same package in two findings (a version with an advisory is handled under (i), and (ii) keeps only age without an advisory). Align this unit at the point where the Red Team of the dependency category produces findings (include it in the instructions to the Red Team). Merging in steps 4 and 5 is done, as before, only by the mechanical decisions of 5b and 5c; do not merge findings by hand under this rule. If there is a shared CWE, decide it in 5b (following 5b supplement and 5b supplement 2); findings with different viewpoints that remain unmerged and point to the same line (example: (i) and (iii) point to the same line of the same `package.json`) become "same location" cross-references under 5b supplement 4 of `references/pipeline/finding-arbiter.md` (record them in the reference table, and in the "Explanation of the fix" of both findings write the other's final number and, in one sentence, the defect specific to this finding). Check the CVSS preconditions (development dependency only, existing defenses such as a lockfile) with "Checking preconditions" in `references/cvss/cvss-scoring.md`.
 <!--split:end-->
 
-## サプライチェーン攻撃対策
-- lockfile（`package-lock.json`/`yarn.lock`/`pnpm-lock.yaml`、`poetry.lock`、`Pipfile.lock`等）を
-  必ずリポジトリにコミットし、意図しないバージョン変更・改ざんをレビュー・CIで検知できるようにする。
-- 新規依存追加時、パッケージ名が有名パッケージに酷似したtyposquatting（例: `reqeusts`,
-  `python3-dateutil`もどき等）でないか、公開元・ダウンロード数・GitHubリポジトリの実在を確認する。
-- 可能であればビルド成果物のSBOM (Software Bill of Materials、CycloneDXやSPDX形式)を生成し、
-  依存関係の全体像を追跡可能にする。
+## Supply chain attack countermeasures
+- Always commit the lockfile (`package-lock.json`/`yarn.lock`/`pnpm-lock.yaml`, `poetry.lock`, `Pipfile.lock`, etc.)
+  to the repository so that unintended version changes and tampering can be detected in review and CI.
+- When adding a new dependency, check that it is not typosquatting with a name very similar to a well-known package (example: `reqeusts`,
+  `python3-dateutil` look-alikes, etc.), and check the publisher, download count and that the GitHub repository exists.
+- If possible, generate an SBOM (Software Bill of Materials, CycloneDX or SPDX format) for the build artifacts
+  so that the full picture of the dependencies can be tracked.
 
-## 除外・受容の扱い
-- 修正版が存在しない、または業務影響が大きく即時対応できない脆弱性がある場合、
-  「受容リスクとして記録し、監視を継続する」という選択肢があることをレポートに明記してよい。
-  ただし黙って除外せず、必ずレポートに記載すること。
+## Handling exclusions and acceptance
+- When a vulnerability has no fixed version, or cannot be handled immediately because of large business impact,
+  you may state in the report that there is the option to "record it as an accepted risk and keep monitoring it".
+  However, never exclude it silently; always include it in the report.

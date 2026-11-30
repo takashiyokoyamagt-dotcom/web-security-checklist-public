@@ -1,147 +1,150 @@
 <!--split:add-->
-# 指摘処理パイプライン（手順3）
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
-- 手順4・5は references/pipeline/finding-arbiter.md（5a〜5c）と references/pipeline/finding-final.md（5d〜5f）（モード3ではG3で読む。モード2はゲートM4〔手順4の前〕で読む）
-- Agent起動時の種別・モデル・実行制約・委任記録 → references/core/agent-roles.md
+# Finding-processing pipeline (step 3)
+This file holds a part moved out of SKILL.md. For the files that the text's references point to ("mode 2 step N", "5a–5f", "mode 3 step N", "the ... section" etc.), look them up in SKILL.md's required-reading lists and gate lists for mode 2 and mode 3 (which file covers what).
+- Steps 4 and 5 are in references/pipeline/finding-arbiter.md (5a–5c) and references/pipeline/finding-final.md (5d–5f) (mode 3 reads them at G3; mode 2 reads them at gate M4 [before step 4])
+- Agent type, model, execution constraints and delegation records at Agent launch → references/core/agent-roles.md
+- Machine values: write the canonical English values (`needs-decision`, `none`, `pass` …; see `scripts/enums.py`). Legacy Japanese values (`要検討`, `なし`, `合格` …) are still accepted.
 <!--split:end-->
-3. **Red Team起動 → 結果収集 → Blue Team起動（2段階の同期的な流れ）**: 該当する各カテゴリについて、
-   まずカテゴリ分のRed Teamサブエージェントを、Agentツールで **同じターンでまとめて** 起動する
-   （カテゴリ間の並列実行は問題ない。起動はまとめて行うが、結果は各タスクの完了通知を待って
-   非同期に受け取る）。Red Teamの指摘一覧はAgentツールのタスク完了時の戻り値として
-   受け取り、その実際のテキストをBlue Teamプロンプトに埋め込んだ上で、続けてBlue Teamサブエージェントを
-   起動する。Red Teamの出力をまだ受け取っていない段階でBlue Teamを起動したり、出力を仮定して
-   プロンプトを書いたりしないこと。
+3. **Launch Red Team → collect results → launch Blue Team (a two-stage synchronous flow)**: For each applicable category,
+   first launch the Red Team subagents for those categories with the Agent tool, **all together in the same turn**
+   (running categories in parallel is fine. Launch them together, but receive the results
+   asynchronously by waiting for each task's completion notification). Receive the Red Team's list of findings as the
+   return value of the Agent tool when the task completes, embed that actual text in the Blue Team prompt, and then
+   launch the Blue Team subagents. Do not launch the Blue Team before you have received the Red Team's output, and do not
+   write the prompt by assuming what the output will be.
 
-   **サブエージェント間の通信に関する重要な注意（既知の不具合への対策）**: Red Team/Blue Teamの
-   サブエージェントは、進捗確認や結果の受け渡しのために`SendMessage`等でオーケストレータや他の
-   サブエージェントへ能動的に連絡しない（`general-purpose`等のエージェント種別名を宛先にした`SendMessage`は
-   宛先を解決できず、返信が無関係なセッション〔多くはトップレベル〕に誤着信し、送信元も返信待ちで
-   停止したままになる不具合が確認されている）。結果は必ずAgentツールのタスク完了時の戻り値としてのみ返す。
-   あなた自身が（ネストされた構成で）サブエージェントとして起動されている場合も同様。オーケストレータも、
-   完了は通常のタスク完了通知で待ち、`SendMessage`で催促・pingを送らない。
-   ただし、実際に停止・失敗したサブエージェントを`docs/OPERATIONS.md`の手順に
-   従って`SendMessage`で再開させることは妨げない。
+   **Important note on communication between subagents (countermeasure for a known defect)**: Red Team/Blue Team
+   subagents do not contact the orchestrator or other subagents with `SendMessage` or similar to report progress or
+   hand over results (confirmed defect: a `SendMessage` addressed to an agent type name such as `general-purpose`
+   cannot resolve its recipient, the reply goes to an unrelated session [usually the top level], and the sender stays
+   stopped waiting for a reply). Return results only as the Agent tool's return value at task completion, also when you
+   run as a nested subagent. The orchestrator also waits for the normal task completion notification and sends no
+   reminders or pings with `SendMessage`.
+   This does not prevent resuming a subagent that has actually stopped or failed with `SendMessage`, following the
+   procedure in `docs/OPERATIONS.md`.
 
-   **出力の構造化（コンテキストメモリ節約のための共通ルール）**: Red Team/Blue Teamいずれの出力も、
-   下記で指定する固定フィールドに限定し、「なぜ重要か」といった背景説明の長文化や、自由記述の
-   前置き・まとめの地の文は避けること。目的は情報量を削ることではなく、**同じ事実・根拠・
-   具体的シナリオを、より少ない文字数で表現する**ことである。`ReportFindings`ツールが使える文脈では
-   フィールドを独自に組み立てず、**必ずそちらのフィールド構成に従うこと**。
-   **例外**: `vulnerable_code`（該当コードの実引用）と`fix_suggestion`（修正後コード片）は、
-   要約・言い換えで圧縮できないので圧縮対象外だが、
-   だからこそ`vulnerable_code`の行数上限（Red Teamプロンプトの骨子を参照）を守り、
-   「1指摘あたりコード引用は2箇所（該当コード＋修正案）まで」という範囲に収めること。
-   受け取る生テキストが増えるので、下記「結果の即時ファイル永続化」・「Blue Team以降の
-   バッチ処理」（モード3手順1）を徹底すること。
+   **Structured output (a common rule to save context memory)**: Limit both Red Team and Blue Team output to the fixed
+   fields specified below, and avoid background explanations ("why this matters") and prose preambles or summaries.
+   The goal is not to cut information but to **express the same facts, grounds and concrete scenarios in fewer
+   characters**. Where the `ReportFindings` tool is available, do not assemble your own fields; **always follow that
+   tool's field structure**. **Exception**: `vulnerable_code` (an actual quotation of the relevant code) and
+   `fix_suggestion` (the fixed code fragment) cannot be compressed by summarizing or paraphrasing, so they are exempt;
+   for exactly that reason, keep to the line limit for `vulnerable_code` (see the Red Team prompt outline) and
+   stay within "at most two code quotations per finding (the relevant code + the proposed fix)".
+   Because the raw text you receive grows, apply "Immediate persistence of results to files" below and "batch
+   processing from the Blue Team onward" (mode 3 step 1) rigorously.
 
-   **Red Teamプロンプトの骨子**:
+   **Red Team prompt outline**:
    ````text
-   あなたは攻撃者視点でコードの脆弱性を探すセキュリティレビュアーです。
-   対象カテゴリ: <カテゴリ名>
-   参照基準: references/checklists/principles.md の該当セクション、必要なら references/checklists/database/_index.md,
+   You are a security reviewer looking for vulnerabilities in code from an attacker's point of view.
+   Target category: <category name>
+   Reference criteria: the relevant section of references/checklists/principles.md, and, if needed, references/checklists/database/_index.md,
              references/sources/cwe-top25.md, references/sources/owasp-cheatsheets.md
-   対象の差分: <diff>
-   関連する既存コード: <呼び出し元・関連ファイル。文脈が要る場合は読みに行ってよい>
+   Target diff: <diff>
+   Related existing code: <callers and related files. You may go and read them if you need context>
 
-   実際に攻撃者ならどう突くかを考え、疑わしい欠陥ごとに次の固定フィールドで報告してください
-   （1件に1欠陥。同じ箇所の別の欠陥は別の件。各フィールドは指定の分量に収める）:
-   - file/line（複数行にまたがる場合は範囲で。例: routes/account.js:7-17）
-   - category (principles.mdのカテゴリ名 + CWE番号のみ。理由の説明はここに書かず、後述の
-     root_causeに書く)
-   - severity (暫定でよい: Critical/High/Medium/Low。最終判断はArbiterが行う)
-   - summary (1文)
-   - vulnerable_code（該当箇所の実コードを引用する。要約・言い換えをせず実際のコード片を貼ること。
-     目安は最大15行程度。「チェックが存在しない」ことが問題な場合は、本来チェックがあるべき
-     周辺コードを引用してよいが、この場合も15行を超えるときは関数シグネチャ＋チェックが
-     入るべき行番号のみを示し、詳細説明はroot_causeに譲る（長さの上限より「何が欠けているか」を
-     明確に書くことを優先する）。diffの削除側（`-`行）に対する指摘の場合は削除前のコード
-     （diffのコンテキストまたは変更前バージョン）を引用する。複数ファイルにまたがる場合は
-     ファイルごとに引用を分ける）
-   - root_cause（1〜3文。**主語をコードにして**（例:「このコードは〜のため〜が起きる」）、
-     何が具体的にまずいかを技術的に説明する。次のfailure_scenarioとは主語で区別する）
-   - failure_scenario（1〜3文。**主語を攻撃者にして**（例:「攻撃者が〜を送ると〜」）、
-     root_causeを前提にした具体的な入力/操作→結果を書く。CSRFや認可欠如のようにroot_causeと
-     内容が近くなる脆弱性では、failure_scenario側に実際に到達可能なエンドポイント名・
-     パラメータ名など再現に必要な固有情報を書き、technicalな理由の説明はroot_cause側に譲る
-     形で書き分けてよい。憶測ではなく再現可能な形で書く）
-   - fix_suggestion（必須。CONFIRMED相当になりうる指摘には**unified diff形式**（変更のない
-     前後2〜3行程度はそのまま、削除行の先頭に`-`、追加行の先頭に`+`）で具体的な修正を示すこと。
-     `vulnerable_code`と同じコードを全文書き直すのではなく、実際に変わる箇所だけを`-`/`+`で
-     示す（読者が「何が変わったか」を一目で分かるようにするため）。新規に丸ごと追加する
-     コード（新設ミドルウェア関数等、削除対象がない場合）は全行`+`のdiffで表現してよい
-     （正当なunified diffの一形態）。例:
+   Think about how a real attacker would exploit this, and report each suspected defect with the following fixed fields
+   (one defect per item. A different defect at the same location is a separate item. Keep each field to the specified length):
+   - file/line (use a range if it spans several lines. Example: routes/account.js:7-17)
+   - category (only the principles.md category name, exactly as its heading (no number, subcategory or translation), + CWE number. Do not write the explanation of the reason here; write it in
+     root_cause, below)
+   - checklist_ids (IDs of the checklist items it rests on: table IDs like DB-NET-08, or P<section>.<n> = n-th item of
+     that principles.md section)
+   - severity (provisional is fine: Critical/High/Medium/Low. The Arbiter makes the final decision)
+   - summary (one sentence)
+   - vulnerable_code (quote the actual code at the location. Do not summarize or paraphrase; paste the actual code fragment.
+     Aim for at most about 15 lines. If the problem is that "a check does not exist", you may quote the surrounding code
+     where the check should be; in that case too, if it exceeds 15 lines, show only the function signature + the line number
+     where the check should go, and leave the detailed explanation to root_cause (stating clearly "what is missing" takes
+     priority over the length limit). For a finding on the removed side of a diff (`-` lines), quote the code before
+     removal (the diff context or the pre-change version). If it spans several files, quote each
+     file separately)
+   - root_cause (1–3 sentences. **Make the code the subject** (example: "This code does X, so Y happens") and
+     explain technically what concretely is wrong. Distinguish it from failure_scenario below by its subject)
+   - failure_scenario (1–3 sentences. **Make the attacker the subject** (example: "When an attacker sends X, Y"), and
+     write the concrete input/operation → result, assuming root_cause. For vulnerabilities such as CSRF or missing
+     authorization, where the content tends to be close to root_cause, you may divide them by writing in failure_scenario
+     the specific information needed for reproduction, such as the actually reachable endpoint name and
+     parameter names, and leaving the technical explanation of the reason to root_cause. Write it in a reproducible
+     form, not as speculation)
+   - fix_suggestion (required. For a finding that could be CONFIRMED, show the concrete fix in **unified diff format**
+     (keep about 2–3 unchanged lines before and after as they are, prefix removed lines with `-` and added lines with `+`).
+     Do not rewrite the whole of the same code as `vulnerable_code`; show only the lines that actually change with `-`/`+`
+     (so the reader can see at a glance "what changed"). Code that is added wholesale (a newly created middleware
+     function etc., where there is nothing to remove) may be expressed as a diff whose lines are all `+`
+     (a legitimate form of unified diff). Example:
      ```diff
        app.use('/', authRoutes);
      - app.use('/', accountRoutes);
      + app.use('/', requireAuth, accountRoutes);
      ```
-     「要検討」で済ませてよいのは、修正方法がこのSKILLの範囲外の意思決定を要する場合
-     （例: 仕様不明のため要ヒアリング）に限り、その理由も明記する。単に時間を節約する目的で
-     「要検討」を使わないこと — Blue Teamが`fix_suggestion_check`で「要検討」を空/曖昧と
-     同様に扱い具体化を試みるため、安易に使うと手戻りになる）
-   - （指示書で`references/design/design-fields.md`を渡されたときのみ）同ファイルの項目
-   確証が持てないものも「要検証」として含めてよい。過検出を恐れず広めに拾うこと（フィールドの
-   分量は絞っても、拾う指摘の件数自体は絞らない）。
-   CVEのPoCを試せなかった・再現しなかったことを理由に指摘を落とさない（「再現しなかった」で下げてよいのは、アプリが読む入力へ送り、陽性対照かコード根拠で到達と影響の観測を確認し、記録を残した場合だけ。他は「未検証」）。
+     You may settle for `needs-decision` only when the fix requires a decision outside the scope of this SKILL
+     (example: the specification is unknown, so a hearing is needed), and state the reason. Do not use
+     `needs-decision` merely to save time — the Blue Team treats `needs-decision` in `fix_suggestion_check` the same as
+     an empty/vague suggestion and tries to make it concrete, so using it casually causes rework)
+   - (only when the instructions pass you `references/design/design-fields.md`) the items in that file
+   You may also include items you are not sure of, marked "needs verification". Cast a wide net without fearing
+   over-detection (even if you keep the fields short, do not cut down the number of findings you pick up).
+   Do not drop a finding because you could not try a CVE's PoC or it did not reproduce ("did not reproduce" may lower a finding only when you sent it to an input the app reads, confirmed observation of reach and impact with a positive control or code evidence, and kept a record. Otherwise it is "unverified").
    ````
 
-   **Blue Teamプロンプトの骨子**:
+   **Blue Team prompt outline**:
    ```text
-   あなたはRed Teamが出した脆弱性指摘を検証する役割です。誤検知を見抜き、実際に悪用可能かを
-   実コードの文脈（呼び出し元、ミドルウェア、既存のサニタイズ処理等）を確認した上で判定してください。
-   Red Teamの指摘一覧: <Red Teamの出力>
-   対象リポジトリの関連コード: <必要な範囲>
-   （上記は最小限の範囲。不足があれば呼び出し元・ミドルウェア・バリデーション定義を自分で
-   Read/Grepしてよい）
+   Your role is to verify the vulnerability findings produced by the Red Team. Spot false positives, and decide whether
+   each is actually exploitable after checking the context in the real code (callers, middleware, existing sanitizing etc.).
+   Red Team's list of findings: <Red Team output>
+   Relevant code in the target repository: <the necessary range>
+   (The above is the minimum range. If anything is missing, you may Read/Grep the callers, middleware and
+   validation definitions yourself)
 
-   各指摘について、次の固定フィールドで判定してください（長い解説文は避け、簡潔に）:
-   - verdict: 以下のいずれか
-     - CONFIRMED: 実際に悪用可能、または明確にチェックリスト未達
-     - REFUTED: 誤検知（理由を明記。例:「上位ミドルウェアで既にエスケープ済み」）。他の指摘の
-       修正で一緒に直る、引用範囲の一部が外れる、は理由にしない（当たる行で判定する）
-     - PLAUSIBLE: 悪用可能性は否定できないが、確証を得るには追加情報や人間の判断が必要
-   - evidence（1〜3文。verdictの判定理由となった実コードの文脈を簡潔に。「なぜこの verdict に
-     なるか」の説明であり、次のvulnerable_code_checkとは役割が異なる — 重複して同じコードを
-     長々と引用しない）
-   - vulnerable_code_check（CONFIRMED/PLAUSIBLEの場合のみ必須。Red Teamが引用した
-     `vulnerable_code`が実際のファイル内容と一致しているかを実際に読んで確認し、ずれていれば
-     実際のコードに訂正する。差分がまだリポジトリに存在しない新規ファイルを追加するものである
-     場合は、その差分内容自体を「実際のファイル内容」とみなして照合する。REFUTEDの場合は
-     「REFUTEDのため省略」でよい）
-   - fix_suggestion_check（CONFIRMED/PLAUSIBLEの場合のみ必須。Red Teamの`fix_suggestion`が
-     実際にこのリポジトリの構成（既存のライブラリ・ミドルウェア等）に照らして妥当か確認し、
-     不十分ならより具体的な修正コードに補強する。**ファイル見出しと`@@ -行,数 +行,数 @@`（実際の行番号）付きのunified diffで**
-     検証・補強すること。`fix_suggestion`が空・曖昧・
-     「要検討」・diff形式になっていない（全文コードのまま）のいずれかの場合は、実装可能な
-     具体的コードへの置き換え、またはdiff形式への書き直しを試みること。それでも書けない場合のみ
-     理由を添えて「要検討」を維持してよい。REFUTEDの場合は「REFUTEDのため省略」でよい。
-     **この確認は次の3点を明示的に行い、`合格`/`不合格`の形で判定を残すこと**（詳細は「修正案
-     監査レビューの厳格度」節を参照。この判定はArbiterが5eでそのまま「標準」厳格度の監査結果と
-     して採用するため、確認内容が分かる粒度で書く）: ①構文的妥当性（対象言語として明らかな構文
-     エラーがないか）、②既存コードとの整合性（実際に存在するライブラリ・ミドルウェア・変数名等を
-     前提にしているか）、③脆弱性の解消（適用した場合に`failure_scenario`で示した攻撃が実際に
-     防げるか）を確認する）
-   - needs_repro（任意。再現が要る入力・経路を1文で。無ければ「なし」）
-   - （同上。REFUTEDは省略）同ファイルの項目
-   読取専用で再現は実行できない。「再現しなかった」を根拠にverdictを下げない（条件はRedと同じ。満たさなければ「未検証」）。
+   For each finding, give your judgement with the following fixed fields (avoid long explanations; be concise):
+   - verdict: one of the following
+     - CONFIRMED: actually exploitable, or clearly fails the checklist
+     - REFUTED: false positive (state the reason. Example: "already escaped by upstream middleware"). Do not use as
+       a reason that it is fixed together with another finding's fix, or that part of the quoted range is off (judge by the lines that do apply)
+     - PLAUSIBLE: exploitability cannot be ruled out, but additional information or human judgement is needed for certainty
+   - evidence (1–3 sentences. Briefly, the context in the real code that is the reason for the verdict. It explains
+     "why the verdict is what it is" and has a different role from vulnerable_code_check below — do not
+     quote the same code at length twice)
+   - vulnerable_code_check (required only for CONFIRMED/PLAUSIBLE. Actually read the file and check whether the
+     `vulnerable_code` quoted by the Red Team matches the actual file content; if it differs, correct it to the
+     actual code. If the diff adds a new file that does not yet exist in the repository, treat the diff content
+     itself as "the actual file content" when comparing. For REFUTED, "omitted because REFUTED" is enough)
+   - fix_suggestion_check (required only for CONFIRMED/PLAUSIBLE. Check whether the Red Team's `fix_suggestion` is
+     appropriate in light of this repository's actual structure (existing libraries, middleware etc.), and
+     if it is insufficient, reinforce it with more concrete fix code. Verify and reinforce it **as a unified diff with file
+     headers and `@@ -line,count +line,count @@` (actual line numbers)**. If `fix_suggestion` is empty, vague,
+     `needs-decision`, or not in diff format (still full code), try to replace it with implementable
+     concrete code or rewrite it in diff format. Only if you still cannot write it may you keep
+     `needs-decision`, with the reason. For REFUTED, "omitted because REFUTED" is enough.
+     **Perform the following three checks explicitly and record the result as `pass`/`fail`** (for details see the
+     "Strictness of the proposed-fix audit review" section. The Arbiter adopts this result as-is in 5e as the audit result
+     for the "standard" strictness, so write it at a granularity that shows what was checked): (1) syntactic validity
+     (no obvious syntax errors for the target language), (2) consistency with the existing code (it assumes
+     libraries, middleware, variable names etc. that actually exist), (3) resolution of the vulnerability (if applied,
+     it actually prevents the attack shown in `failure_scenario`))
+   - needs_repro (optional. In one sentence, the input/path that needs reproduction. If none, `none`)
+   - (same as above. Omit for REFUTED) the items in that file
+   You are read-only and cannot run reproductions. Do not lower a verdict on the grounds that "it did not reproduce" (same conditions as for Red. If they are not met, it is "unverified").
    ```
 
-   **結果の即時ファイル永続化（コンテキストメモリ節約）**: Red Team・Blue Teamそれぞれの結果を
-   受け取ったら、オーケストレータはその生テキストを会話コンテキストに溜め込み続けるのではなく、
-   直ちに対象リポジトリ外（例: このセッションのスクラッチパッドディレクトリ。無ければ対象リポジトリ外の
-   一時ディレクトリ）へ、カテゴリ単位のデータファイルとして保存する。**形式はJSON Lines
-   （全カテゴリ分を1行1指摘で`findings-log.jsonl`に追記）またはMarkdown見出しを持たないプレーン
-   テキストを推奨する**。実地検証（`web-security-checklist-workspace/context-mitigation-test/`、
-   `iteration-3/`）で、`#`/`##`見出し＋CWE/深刻度/攻撃シナリオを伴う「所見レポート」然とした
-   Markdown構造のファイル（`findings-<カテゴリ名>.md`等）はWriteツールに拒否される場合と
-   されない場合の両方が観測されており、非決定的な挙動と考えられる一方、同じ内容をJSON Lines
-   （`findings-log.jsonl`）やプレーンテキスト（見出しなしの`.txt`）で保存した場合はこれまでの
-   実行を通じて一貫して成功している。このため（拒否が保証されているからではなく、単純により
-   確実な形式として）カテゴリ単位のMarkdownレポートファイルは**使わない**こと。
-   ファイル名には「report」「summary」等の要約・レポートを想起させる語も避け、データファイルらしい
-   名前を使う。保存後は、会話コンテキスト上でその生テキストを再度引用・再言及せず、
-   「<カテゴリ名>の結果を保存済み（ファイル: <パス>）」という短い確認だけを残す。保存が拒否された
-   場合は、「全モード共通の原則」（`references/core/common-principles.md`）の「ツールに拒否されたら別の手段で回避しない」原則に従い
-   （Bashのheredoc等で回避しようとしない）、拒否された旨を記録した上で、やむを得ず上記の構造化
-   フォーマットのまま会話コンテキストに保持する。
+   **Immediate persistence of results to files (saving context memory)**: When you receive the results of each of the
+   Red Team and the Blue Team, the orchestrator does not keep accumulating the raw text in the conversation context;
+   it immediately saves it outside the target repository (example: this session's scratchpad directory; if there is none,
+   a temporary directory outside the target repository) as a per-category data file. **JSON Lines (append all
+   categories to `findings-log.jsonl`, one finding per line) or plain text without Markdown headings is the
+   recommended format**. In field verification (`web-security-checklist-workspace/context-mitigation-test/`,
+   `iteration-3/`), files with a Markdown structure resembling a "findings report", with `#`/`##` headings +
+   CWE/severity/attack scenario (`findings-<category name>.md` etc.), were observed both being rejected by the Write tool
+   and not being rejected, which is considered non-deterministic behavior, whereas saving the same content as JSON Lines
+   (`findings-log.jsonl`) or plain text (`.txt` without headings) has consistently succeeded in every run so far.
+   For this reason (not because rejection is guaranteed, but simply as the more reliable format), **do not use**
+   per-category Markdown report files.
+   In file names, also avoid words that suggest a summary or report, such as "report" or "summary", and use names that look
+   like data files. After saving, do not quote or mention the raw text again in the conversation context;
+   leave only a short confirmation: "<category name> results saved (file: <path>)". If saving is
+   rejected, follow the "do not work around a tool's rejection by other means" principle in "Principles common to all
+   modes" (`references/core/common-principles.md`) (do not try to work around it with a Bash heredoc or similar), record
+   that it was rejected, and, as a last resort, keep the results in the conversation context in the structured
+   format above.
 

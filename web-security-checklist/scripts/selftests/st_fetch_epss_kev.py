@@ -1,6 +1,7 @@
-"""fetch_epss_kev.py の自己検査（--self-test）の本体。本体から分けた（読込を減らすため。P6）。
-単独では実行しない。`python3 scripts/fetch_epss_kev.py --self-test` が呼ぶ。
-本体のモジュールの名前（関数・定数）をこのモジュールの名前空間に写してから、元のコードをそのまま実行する。"""
+"""Body of the fetch_epss_kev.py self-test (--self-test). Split out of the main file (to reduce reading; P6).
+Not run on its own; `python3 scripts/fetch_epss_kev.py --self-test` calls it.
+Copies the names (functions, constants) of the main module into this module's namespace, then runs the original code
+unchanged. Report fixtures (sections 5 and 8) and failure reasons stay in Japanese: they are the Japanese report format."""
 from __future__ import annotations
 
 import argparse
@@ -23,8 +24,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-_MAIN_FILE = None  # 本体のファイルのパス（_st_entry が入れる）
-_MAIN_GLOBALS = None  # 本体の globals()。本体の定数を一時的に変える検査はここを書き換える
+_MAIN_FILE = None  # path of the main file (set by _st_entry)
+_MAIN_GLOBALS = None  # globals() of the main file; tests that change a main constant temporarily rewrite this
 
 
 def self_test() -> int:
@@ -103,14 +104,14 @@ def self_test() -> int:
 
         return get
 
-    def net(over=None, log=None):  # http_get・再試行を通す（opener だけ差し替える）
+    def net(over=None, log=None):  # goes through http_get and retries (only the opener is replaced)
         f = fake(over, log)
         return with_retry(
             lambda u: http_get(u, 1, None, lambda req, t, ctx: f(req.full_url)),
             lambda s: None,
         )
 
-    def run_main(ids, get, out=None, kev_cache=None, text=None, status=False):
+    def run_main(ids, get, out=None, kev_cache=None, text=None, status=False, lang="ja"):
         with tempfile.TemporaryDirectory() as td:
             src = None
             if text is not None:
@@ -124,6 +125,7 @@ def self_test() -> int:
                 kev_cache=kev_cache,
                 timeout=1.0,
                 status_line=status,
+                lang=lang,
             )
             buf, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
@@ -135,7 +137,7 @@ def self_test() -> int:
             return rc, doc, buf.getvalue() + err.getvalue()
 
     now = "2026-10-09T00:00:00Z"
-    # 正常: GHSA→CVE→EPSS→KEV掲載/非掲載、no_cve、EPSS not_found、CVE直接（OSVを引かない）
+    # Normal: GHSA->CVE->EPSS->KEV listed/not listed, no_cve, EPSS not_found, direct CVE (no OSV lookup)
     log: list[str] = []
     d = build(
         ["GHSA-aaaa-bbbb-cccc", "GHSA-dddd-eeee-ffff", "PYSEC-2020-1", "CVE-2023-0001"],
@@ -145,7 +147,7 @@ def self_test() -> int:
     e = {x["id"]: x for x in d["entries"]}
     it = e["GHSA-aaaa-bbbb-cccc"]["items"][0]
     check(
-        "正常 GHSA→CVE→EPSS→KEV掲載",
+        "normal GHSA->CVE->EPSS->KEV listed",
         it["cve"] == "CVE-2021-44228"
         and it["epss"] == 0.03425
         and it["percentile"] == 0.88588
@@ -161,7 +163,7 @@ def self_test() -> int:
     )
     it = e["CVE-2023-0001"]["items"][0]
     check(
-        "CVE直接・KEV非掲載・OSVを引かない",
+        "direct CVE, not in KEV, no OSV lookup",
         it["kev"] is False
         and it["kev_date_added"] is None
         and it["urls"]["advisory"] == "https://osv.dev/vulnerability/CVE-2023-0001"
@@ -183,15 +185,15 @@ def self_test() -> int:
         e["PYSEC-2020-1"],
     )
     check(
-        "sources（KEV版・sha256・score_date）",
+        "sources (KEV version, sha256, score_date)",
         d["sources"]["kev"]["catalog_version"] == "2026.10.08"
         and d["sources"]["kev"]["sha256"] == hashlib.sha256(js(kev_doc)).hexdigest()
         and d["sources"]["epss"]["score_date"] == "2026-10-08"
         and sum(u == KEV_URL for u in log) == 1,
         d["sources"],
     )
-    check("出力JSONのスキーマ（正常）", validate(d) == [], validate(d))
-    # OSV失敗（通信失敗・不正なJSON）
+    check("output JSON schema (normal)", validate(d) == [], validate(d))
+    # OSV failure (network failure, invalid JSON)
     d2 = build(
         ["GHSA-aaaa-bbbb-cccc", "GHSA-dddd-eeee-ffff"],
         fake(
@@ -204,56 +206,56 @@ def self_test() -> int:
     )
     e2 = {x["id"]: x for x in d2["entries"]}
     check(
-        "OSV失敗",
+        "OSV failure",
         e2["GHSA-aaaa-bbbb-cccc"]["status"] == "error"
         and "タイムアウト" in e2["GHSA-aaaa-bbbb-cccc"]["error"],
         e2,
     )
     check(
-        "不正なJSON応答（OSV）",
+        "invalid JSON response (OSV)",
         e2["GHSA-dddd-eeee-ffff"]["status"] == "error"
         and "不正なJSON" in e2["GHSA-dddd-eeee-ffff"]["error"],
         e2,
     )
     check(
-        "全IDがOSV失敗ならKEVを取得しない",
+        "KEV is not fetched when OSV fails for every ID",
         d2["sources"]["kev"]["catalog_version"] is None and validate(d2) == [],
     )
-    # EPSS失敗（通信失敗・不正なJSON・data無し）
+    # EPSS failure (network failure, invalid JSON, no data)
     for name, r in (
-        ("通信", FetchError("HTTP 503")),
-        ("不正なJSON", b"{"),
-        ("dataが無い", js({"status": "OK"})),
+        ("network", FetchError("HTTP 503")),
+        ("invalid JSON", b"{"),
+        ("no data", js({"status": "OK"})),
     ):
         d3 = build(["CVE-2021-44228"], fake({"EPSS": r}), now=now)
         it = d3["entries"][0]["items"][0]
         check(
-            f"EPSS失敗（{name}）",
+            f"EPSS failure ({name})",
             it["epss"] is None
             and it["epss_status"] == "error"
             and it["epss_error"]
             and it["kev"] is True
             and validate(d3) == []
-            and "EPSS取得失敗" in summary(d3, "o"),
+            and "EPSS failed" in summary(d3, "o"),
             it,
         )
-    # KEV取得失敗・不正なKEV
+    # KEV fetch failure, invalid KEV
     for name, r in (
-        ("通信", FetchError("接続失敗 (x)")),
-        ("不正なJSON", b"\xff\xfe"),
-        ("形が違う", js([])),
+        ("network", FetchError("接続失敗 (x)")),
+        ("invalid JSON", b"\xff\xfe"),
+        ("wrong shape", js([])),
     ):
         d4 = build(["CVE-2021-44228"], fake({KEV_URL: r}), now=now)
         it = d4["entries"][0]["items"][0]
         check(
-            f"KEV取得失敗（{name}）",
+            f"KEV fetch failure ({name})",
             it["kev"] is None
             and d4["sources"]["kev"]["error"]
             and it["epss_status"] == "ok"
             and validate(d4) == [],
             (it, d4["sources"]["kev"]),
         )
-    # HTTP応答の異常（IncompleteRead・BadStatusLine）: 他のIDは続き、rc=0
+    # Abnormal HTTP response (IncompleteRead, BadStatusLine): other IDs continue, rc=0
     log = []
     rc, doc, _ = run_main(
         ["GHSA-aaaa-bbbb-cccc", "CVE-2023-0001"],
@@ -261,7 +263,7 @@ def self_test() -> int:
     )
     ent = {x["id"]: x for x in (doc or {}).get("entries", [])}
     check(
-        "IncompleteRead（OSV）→該当IDだけ error・再試行・rc=0",
+        "IncompleteRead (OSV) -> only that ID is error, retried, rc=0",
         rc == 0
         and "IncompleteRead" in ent["GHSA-aaaa-bbbb-cccc"]["error"]
         and ent["CVE-2023-0001"]["items"][0]["epss_status"] == "ok"
@@ -273,15 +275,15 @@ def self_test() -> int:
     )
     it = doc["entries"][0]["items"][0] if doc else {}
     check(
-        "BadStatusLine（EPSS）→EPSSだけ error・KEVは続く・rc=0",
+        "BadStatusLine (EPSS) -> only EPSS is error, KEV continues, rc=0",
         rc == 0
         and it.get("epss_status") == "error"
         and "BadStatusLine" in it.get("epss_error", "")
         and it.get("kev") is True
-        and "EPSS取得失敗" in out,
+        and "EPSS failed" in out,
         (rc, it, out),
     )
-    # 外部の値の型・範囲（NaN・範囲外・不正な型・日付）と、1行だけ壊れたEPSS応答
+    # Type and range of external values (NaN, out of range, wrong type, date) and an EPSS response with one broken row
     bad_rows = {
         "CVE-2024-00001": {"epss": "NaN", "percentile": "0.5"},
         "CVE-2024-00002": {"epss": "1.5", "percentile": "0.5"},
@@ -336,12 +338,12 @@ def self_test() -> int:
     )
     i8, i9 = its["CVE-2024-00008"], its["CVE-2024-00009"]
     check(
-        "NaN/範囲外/不正な型のEPSSの行はそのCVEだけ error",
+        "an EPSS row with NaN/out of range/wrong type makes only that CVE error",
         bad_ok,
         {c: its[c]["epss_error"] for c in bad_rows},
     )
     check(
-        "1行だけ壊れたEPSS応答で他の行は ok（不正な日付は null）",
+        "with one broken EPSS row the other rows are ok (an invalid date is null)",
         i8["epss_status"] == "ok"
         and i8["epss_date"] is None
         and i9["epss"] == 0.0
@@ -349,7 +351,7 @@ def self_test() -> int:
         (i8, i9),
     )
     check(
-        "KEVの不正な型は null（catalog_version・日付・requiredAction）",
+        "wrong KEV types become null (catalog_version, dates, requiredAction)",
         d8["sources"]["kev"]["catalog_version"] is None
         and i8["kev"] is True
         and i8["kev_date_added"] is None
@@ -359,33 +361,33 @@ def self_test() -> int:
         and json.dumps(d8, allow_nan=False) != "",
         i8,
     )
-    # KEVのキャッシュ保存
+    # KEV cache saving
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "kev.json")
         build(["CVE-2021-44228"], fake(), kev_cache=p, now=now)
         with open(p, "rb") as fb:
-            check("--kev-cache に取得内容を残す", fb.read() == js(kev_doc))
-    # 書き込み先は通信の前に確かめる
+            check("--kev-cache keeps the fetched content", fb.read() == js(kev_doc))
+    # Write destinations are checked before any network access
     log = []
     rc, _, _ = run_main(
         ["CVE-2021-44228"], fake(log=log), out="/nonexistent-dir/o.json"
     )
-    check("--out に書けない→rc=2・通信なし", rc == 2 and log == [], (rc, log))
+    check("--out not writable -> rc=2, no network access", rc == 2 and log == [], (rc, log))
     with tempfile.TemporaryDirectory() as td:
         rc, _, _ = run_main(["CVE-2021-44228"], fake(log=log), kev_cache=td)
-    check("--kev-cache に書けない→rc=2・通信なし", rc == 2 and log == [], (rc, log))
-    # バッチ分割（51件 → 50件+1件）
+    check("--kev-cache not writable -> rc=2, no network access", rc == 2 and log == [], (rc, log))
+    # Batch split (51 -> 50 + 1)
     log = []
     many = [f"CVE-2024-{n:05d}" for n in range(51)]
     d5 = build(many, fake(log=log), now=now)
     q = [u for u in log if u.startswith(EPSS_API)]
     check(
-        "EPSSのバッチ分割（51件）",
+        "EPSS batch split (51)",
         [len(queried(u)) for u in q] == [50, 1]
         and all(i["epss_status"] == "ok" for x in d5["entries"] for i in x["items"]),
         q,
     )
-    # ID抽出（複数形式・重複・境界）
+    # ID extraction (several forms, duplicates, boundaries)
     text = (
         "lodash  GHSA-jf85-cpcp-j695 https://github.com/advisories/"
         "GHSA-jf85-cpcp-j695\n"
@@ -403,8 +405,8 @@ def self_test() -> int:
         "OSV-2020-111",
         "GHSA-aaaa-bbbb-cccc",
     ]
-    check("ID抽出（複数形式・重複・境界）", got == want, got)
-    # IDの前後の境界（日本語・é は境界、全角英数・前の - は語の一部）
+    check("ID extraction (several forms, duplicates, boundaries)", got == want, got)
+    # Boundaries around IDs (Japanese and é are boundaries; full-width letters/digits and a preceding - are part of a word)
     bounds: tuple[tuple[str, list[str]], ...] = (
         ("脆弱性CVE-2021-44228が見つかった", ["CVE-2021-44228"]),
         ("CVE-2021-44228の修正", ["CVE-2021-44228"]),
@@ -423,8 +425,8 @@ def self_test() -> int:
         ),
     )
     for t, w in bounds:
-        check(f"ID境界: {t!r}", extract_ids(t) == w, extract_ids(t))
-    # ID正規化（--id・--from-text とも正規化後に検証・重複除去）
+        check(f"ID boundary: {t!r}", extract_ids(t) == w, extract_ids(t))
+    # ID normalization (both --id and --from-text are validated and de-duplicated after normalization)
     ids, bad = collect_ids(
         "cve-2021-44228 ghsa-JF85-CPCP-J695 pysec-2021-19 Go-2022-0969 "
         "rustsec-2021-0078 osv-2020-111"
@@ -439,7 +441,7 @@ def self_test() -> int:
         ],
     )
     check(
-        "ID正規化（大文字・GHSA本体は小文字・重複除去・GO/OSVは大文字のみ）",
+        "ID normalization (upper case, GHSA body lower case, de-duplication, GO/OSV upper case only)",
         ids
         == [
             "CVE-2021-44228",
@@ -454,13 +456,13 @@ def self_test() -> int:
     )
     rc, doc, _ = run_main(["cve-2021-44228"], fake())
     check(
-        "小文字の --id を受理し出力の id は正規化後",
+        "lower-case --id is accepted and the output id is normalized",
         rc == 0 and doc["entries"][0]["id"] == "CVE-2021-44228",
         doc,
     )
-    # 全角数字のID（--id は rc=2、--from-text は無視、正常なCVEのバッチに影響しない）
+    # IDs with full-width digits (--id gives rc=2, --from-text ignores them, no effect on the batch of valid CVEs)
     rc, _, _ = run_main(["CVE-２０２１-44228"], fake())
-    check("全角数字の --id は rc=2", rc == 2, rc)
+    check("--id with full-width digits gives rc=2", rc == 2, rc)
     log = []
     rc, doc, _ = run_main(
         [],
@@ -468,7 +470,7 @@ def self_test() -> int:
         text="CVE-２０２１-44228 CVE-2021-4422８ CVE-2021-44228 ｃｖｅ-2021-1234",
     )
     check(
-        "全角を含むIDは --from-text で無視・正常なCVEは ok",
+        "IDs containing full-width characters are ignored in --from-text; valid CVEs are ok",
         rc == 0
         and [x["id"] for x in doc["entries"]] == ["CVE-2021-44228"]
         and doc["entries"][0]["items"][0]["epss_status"] == "ok",
@@ -477,7 +479,7 @@ def self_test() -> int:
     log = []
     d9 = build(["CVE-２０２１-44228", "CVE-2021-44228"], fake(log=log), now=now)
     check(
-        "不正なIDは error（通信しない）・同じ処理の正常なCVEは影響なし",
+        "a malformed ID is error (no network access); valid CVEs in the same run are unaffected",
         d9["entries"][0]["status"] == "error"
         and d9["entries"][1]["items"][0]["epss_status"] == "ok"
         and all(u.isascii() for u in log)
@@ -485,7 +487,7 @@ def self_test() -> int:
         (d9["entries"], log),
     )
     check(
-        "epss_url はCVEをエンコードする",
+        "epss_url encodes the CVE",
         epss_url(["CVE-1/2", "CVE-2021-44228"]).endswith(
             "cve=CVE-1%2F2,CVE-2021-44228"
         ),
@@ -493,11 +495,11 @@ def self_test() -> int:
     log = []
     d6 = build([], fake(log=log), now=now)
     check(
-        "IDなし（entries空・通信なし）",
+        "no IDs (entries empty, no network access)",
         d6["entries"] == [] and log == [] and validate(d6) == [],
         log,
     )
-    # 再試行（2回失敗→3回目成功、429は再試行、4xxは再試行しない）
+    # Retries (2 failures -> success on the 3rd; 429 is retried; 4xx is not)
     calls = []
 
     def flaky(url):
@@ -508,7 +510,7 @@ def self_test() -> int:
 
     waits: list[int] = []
     check(
-        "再試行（最大2回・待ち時間あり）",
+        "retries (up to 2, with waits)",
         with_retry(flaky, waits.append)("https://x") == b"ok" and waits == [1, 2],
     )
     calls.clear()
@@ -523,7 +525,7 @@ def self_test() -> int:
 
     waits = []
     r = with_retry(lambda u: http_get(u, 1, None, busy), waits.append)("https://x")
-    check("429は再試行する", r == b"ok" and waits == [1, 2] and len(calls) == 3, calls)
+    check("429 is retried", r == b"ok" and waits == [1, 2] and len(calls) == 3, calls)
     calls.clear()
 
     def nf(url):
@@ -535,13 +537,13 @@ def self_test() -> int:
         ok = False
     except FetchError:
         ok = len(calls) == 1
-    check("4xxは再試行しない", ok, calls)
+    check("4xx is not retried", ok, calls)
     try:
         http_get("http://example.invalid/", 1)
         ok = False
     except FetchError as ex:
         ok = "HTTPS以外" in str(ex)
-    check("HTTPS以外のURLを拒否", ok)
+    check("non-HTTPS URL is rejected", ok)
     h = HttpsOnlyRedirect()
     req = urllib.request.Request("https://api.osv.dev/v1/vulns/X")
     try:
@@ -555,7 +557,7 @@ def self_test() -> int:
         )
         is not None
     )
-    check("HTTPS以外へのリダイレクトを拒否（HTTPSは通す）", ok and ok2)
+    check("redirect to non-HTTPS is rejected (HTTPS passes)", ok and ok2)
     saved = MAX_BYTES
     _MAIN_GLOBALS["MAX_BYTES"] = 10
     try:
@@ -565,8 +567,8 @@ def self_test() -> int:
         ok = "超える" in str(ex) and not ex.retry
     finally:
         _MAIN_GLOBALS["MAX_BYTES"] = saved
-    check("MAX_BYTES超過は error（再試行しない）", ok)
-    # --timeout は正の有限の数のみ
+    check("exceeding MAX_BYTES is error (not retried)", ok)
+    # --timeout accepts positive finite numbers only
     for v in ("inf", "nan", "0", "-1"):
         code: int | str | None
         try:
@@ -577,14 +579,14 @@ def self_test() -> int:
             code = 0
         except SystemExit as ex:
             code = ex.code
-        check(f"--timeout {v} は rc=2", code == 2, code)
+        check(f"--timeout {v} gives rc=2", code == 2, code)
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             parse_args(["--id", "CVE-2021-44228", "--out", "o.json", "--kev-cache", ""])
         code = 0
     except SystemExit as ex:
         code = ex.code
-    check("--kev-cache が空は rc=2", code == 2, code)
+    check("empty --kev-cache gives rc=2", code == 2, code)
     for opt, v in (
         ("--max-seconds", "0"),
         ("--max-seconds", "inf"),
@@ -596,10 +598,10 @@ def self_test() -> int:
             code = 0
         except SystemExit as ex:
             code = ex.code
-        check(f"{opt} {v} は rc=2", code == 2, code)
+        check(f"{opt} {v} gives rc=2", code == 2, code)
     a0 = parse_args(["--id", "CVE-2021-44228", "--out", "o.json"])
     check(
-        "--max-seconds・--max-ids の既定（120・200）",
+        "defaults of --max-seconds and --max-ids (120, 200)",
         (a0.max_seconds, a0.max_ids) == (MAX_SECONDS, MAX_IDS),
     )
     ok = True
@@ -609,8 +611,8 @@ def self_test() -> int:
             ok = False
         except ValueError:
             pass
-    check("unit: 巨大な整数・桁あふれは ValueError（OverflowErrorにしない）", ok)
-    # 要約から制御文字を除く
+    check("unit: huge integers/overflow raise ValueError (not OverflowError)", ok)
+    # Control characters are removed from the summary
     d10 = build(
         ["GHSA-aaaa-bbbb-cccc"],
         fake({OSV_API + "GHSA-aaaa-bbbb-cccc": FetchError("x\x1b[2J\u202ey\n")}),
@@ -618,11 +620,11 @@ def self_test() -> int:
     )
     s10 = summary(d10, "o")
     check(
-        "要約から制御文字を除く",
+        "control characters are removed from the summary",
         "\x1b" not in s10 and "\u202e" not in s10 and "x[2Jy" in s10,
         repr(s10),
     )
-    # CA証明書の切り替え（既定の文脈で検証失敗→既定のCAファイル等が存在しなければ既知のバンドルで1回だけ再試行）
+    # CA switch (verification fails with the default context -> if the default CA file etc. do not exist, retry once with a known bundle)
 
     def tls_case(have, default_ca=None):
         opened = []
@@ -654,19 +656,19 @@ def self_test() -> int:
     )
     d7 = build(["CVE-2021-44228"], fake(), now=now, tls=t)
     check(
-        "CA: 既定で検証失敗→バンドルで成功（以後もバンドル・tls_caと要約に記録）",
+        "CA: default fails verification -> bundle succeeds (bundle used afterwards, recorded in tls_ca and the summary)",
         r == b"ok"
         and r2 == b"ok2"
         and t.cafile == "/private/etc/ssl/cert.pem"
         and opened == [None, ("ctx", t.cafile), ("ctx", t.cafile)]
         and d7["sources"]["tls_ca"] == t.cafile
         and validate(d7) == []
-        and f"CA証明書: {t.cafile}" in summary(d7, "o"),
+        and f"CA bundle: {t.cafile}" in summary(d7, "o"),
         (r, opened, t.cafile),
     )
     t, r, opened = tls_case(set())
     check(
-        "CA: バンドルが無い→従来のエラー（設定を促す）",
+        "CA: no bundle -> the usual error (asks to fix the setup)",
         isinstance(r, FetchError)
         and "Install Certificates" in str(r)
         and t.cafile is None
@@ -677,7 +679,7 @@ def self_test() -> int:
         {"/etc/ssl/cert.pem", "/py/cert.pem"}, default_ca="/py/cert.pem"
     )
     check(
-        "CA: 既定のCAファイルが存在すれば切り替えない",
+        "CA: no switch when the default CA file exists",
         isinstance(r, FetchError) and t.cafile is None and opened == [None],
         r,
     )
@@ -685,7 +687,7 @@ def self_test() -> int:
         {"/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt"}
     )
     check(
-        "CA: 既知のパスの順に最初に存在するものを使う",
+        "CA: the first existing known path is used, in order",
         r == b"ok" and t.cafile == "/etc/ssl/certs/ca-certificates.crt",
         t.cafile,
     )
@@ -698,111 +700,152 @@ def self_test() -> int:
     )
     hit = [b for b in banned if re.search(b, src)]
     check(
-        "CA: 証明書の検証を無効にしていない（無効化の設定がコードに無い）",
+        "CA: certificate verification is not disabled (no disabling setting in the code)",
         hit == [],
         hit,
     )
-    # スキーマ検査の破壊ケース
+    # Schema check failure cases
     breaks = {
-        "epssが文字列": lambda x: x["entries"][0]["items"][0].update(epss="0.03425"),
-        "epssがNaN": lambda x: x["entries"][0]["items"][0].update(epss=float("nan")),
-        "epssが範囲外": lambda x: x["entries"][0]["items"][0].update(epss=1.5),
-        "epss_errorとepss_statusが不整合": lambda x: x["entries"][0]["items"][0].update(
+        "epss is a string": lambda x: x["entries"][0]["items"][0].update(epss="0.03425"),
+        "epss is NaN": lambda x: x["entries"][0]["items"][0].update(epss=float("nan")),
+        "epss out of range": lambda x: x["entries"][0]["items"][0].update(epss=1.5),
+        "epss_error and epss_status inconsistent": lambda x: x["entries"][0]["items"][0].update(
             epss_error="x"
         ),
-        "epss_error欠落（status=error）": lambda x: x["entries"][0]["items"][0].update(
+        "epss_error missing (status=error)": lambda x: x["entries"][0]["items"][0].update(
             epss=None, percentile=None, epss_status="error", epss_error=None
         ),
-        "kev_date_addedの形式": lambda x: x["entries"][0]["items"][0].update(
+        "kev_date_added format": lambda x: x["entries"][0]["items"][0].update(
             kev_date_added="2021/12/10"
         ),
-        "kevが文字列": lambda x: x["entries"][0]["items"][0].update(kev="yes"),
-        "statusが不正": lambda x: x["entries"][0].update(status="unknown"),
-        "errorとstatusが不整合": lambda x: x["entries"][0].update(status="error"),
-        "itemsとcvesが不一致": lambda x: x["entries"][0].update(cves=["CVE-2000-0001"]),
-        "attribution欠落": lambda x: x["sources"]["epss"].pop("attribution"),
-        "sources.kev.sha256欠落": lambda x: x["sources"]["kev"].pop("sha256"),
-        "catalog_versionが数値": lambda x: x["sources"]["kev"].update(
+        "kev is a string": lambda x: x["entries"][0]["items"][0].update(kev="yes"),
+        "invalid status": lambda x: x["entries"][0].update(status="unknown"),
+        "error and status inconsistent": lambda x: x["entries"][0].update(status="error"),
+        "items and cves do not match": lambda x: x["entries"][0].update(cves=["CVE-2000-0001"]),
+        "attribution missing": lambda x: x["sources"]["epss"].pop("attribution"),
+        "sources.kev.sha256 missing": lambda x: x["sources"]["kev"].pop("sha256"),
+        "catalog_version is a number": lambda x: x["sources"]["kev"].update(
             catalog_version=5
         ),
-        "retrieved_atが不正": lambda x: x.update(retrieved_at="2026-10-09 00:00"),
-        "tls_ca欠落": lambda x: x["sources"].pop("tls_ca"),
-        "urlsがhttp": lambda x: x["entries"][0]["items"][0]["urls"].update(
+        "invalid retrieved_at": lambda x: x.update(retrieved_at="2026-10-09 00:00"),
+        "tls_ca missing": lambda x: x["sources"].pop("tls_ca"),
+        "urls use http": lambda x: x["entries"][0]["items"][0]["urls"].update(
             nvd="http://nvd.nist.gov/"
         ),
     }
     for name, brk in breaks.items():
         x = json.loads(json.dumps(d))
         brk(x)
-        check(f"スキーマ破壊: {name}", validate(x) != [], name)
+        check(f"schema broken: {name}", validate(x) != [], name)
     s = summary(d, "out.json")
     check(
-        "要約（1行1ID・末尾）",
+        "summary (one line per ID, trailer)",
         len(s.splitlines()) == 1 + 4 + 1
         and "0.03425/0.88588/2026-10-08" in s
-        and "KEV版: 2026.10.08" in s,
+        and "KEV version: 2026.10.08" in s,
         s,
     )
     check(
-        "要約にスキーマ違反を WARN で出す",
-        "WARN: 出力JSONの検査: x" in summary(d, "o", ["x"]),
+        "schema violations are shown in the summary as WARN",
+        "WARN: output JSON check: x" in summary(d, "o", ["x"]),
     )
-    # --status-line（run_sca_scan.sh の末尾の1行）
+    # --status-line (the last line of run_sca_scan.sh; report text, Japanese)
     cert = FetchError("証明書を検証できない（x）", retry=False, cert=True)
 
-    def one(over):  # CVE 1件（KEV掲載）を over の失敗で作る
+    def one(over):  # one CVE (in KEV) built with the failure in over
         return build(["CVE-2021-44228"], fake(over), now=now)
 
     cases = (
         (
-            "取得済み（not_found・no_cve は失敗に数えない）",
+            "retrieved (not_found and no_cve are not failures)",
             d,
             "取得済み（CVE 3件、KEV掲載 1件）",
         ),
-        ("ID 0件", build([], fake(), now=now), "スキャン出力に脆弱性IDなし"),
+        ("zero IDs", build([], fake(), now=now), "スキャン出力に脆弱性IDなし"),
         (
-            "CVEなしの勧告だけ",
+            "only advisories without CVE",
             build(["PYSEC-2020-1"], fake(), now=now),
             "対象のCVEなし（CVEなしの勧告1件は対象外）",
         ),
-        ("全IDがOSV失敗", d2, "未取得（理由: OSV: タイムアウト）"),
+        ("OSV fails for every ID", d2, "未取得（理由: OSV: タイムアウト）"),
         (
-            "EPSSだけ失敗",
+            "only EPSS fails",
             one({"EPSS": FetchError("HTTP 503")}),
             "一部未取得（理由: EPSS: HTTP 503）",
         ),
         (
-            "EPSS・KEVとも失敗",
+            "both EPSS and KEV fail",
             one({"EPSS": FetchError("HTTP 503"), KEV_URL: FetchError("x")}),
             "未取得（理由: EPSS: HTTP 503）",
         ),
         (
-            "証明書の検証失敗",
+            "certificate verification failure",
             one({"EPSS": cert, KEV_URL: cert}),
             "未取得（理由: CA証明書）",
         ),
         (
-            "KEVだけ証明書の検証失敗",
+            "certificate verification failure for KEV only",
             one({KEV_URL: cert}),
             "一部未取得（理由: CA証明書）",
         ),
     )
     for name, doc_, want_line in cases:
         line = status_line(doc_)
-        check(f"状況行: {name}", line == "EPSS/KEV: " + want_line, line)
+        check(f"status line: {name}", line == "EPSS/KEV: " + want_line, line)
+    en_wants = (
+        "retrieved (3 CVE(s), KEV-listed 1)",
+        "no vulnerability IDs in the scan output",
+        "no applicable CVEs (advisories without a CVE, out of scope: 1)",
+        "not retrieved (reason: OSV: タイムアウト)",
+        "partly not retrieved (reason: EPSS: HTTP 503)",
+        "not retrieved (reason: EPSS: HTTP 503)",
+        "not retrieved (reason: CA certificate)",
+        "partly not retrieved (reason: CA certificate)",
+    )
+    for (name, doc_, _), want_line in zip(cases, en_wants):
+        line = status_line(doc_, "en")
+        check(f"status line (en): {name}", line == "EPSS/KEV: " + want_line, line)
+    cert_en = FetchError("certificate verification failed (x)", retry=False, cert=True)
+    check(
+        "status line (en): an English certificate failure reason is also CA certificate",
+        status_line(one({"EPSS": cert_en, KEV_URL: cert_en}), "en") == "EPSS/KEV: not retrieved (reason: CA certificate)"
+        and status_line(one({"EPSS": cert_en, KEV_URL: cert_en})) == "EPSS/KEV: 未取得（理由: CA証明書）",
+    )
+    rc, _, out = run_main(["CVE-2021-44228"], fake(), status=True, lang="en")
+    check(
+        "status line (en): --lang en prints the English status line",
+        rc == 0 and out.splitlines()[-1] == "EPSS/KEV: retrieved (1 CVE(s), KEV-listed 1)",
+        out,
+    )
+    with tempfile.TemporaryDirectory() as td:
+        rc_d, _, out_d = run_main(["CVE-2021-44228"], fake(), out=os.path.join(td, "e.json"), status=True, lang=None)
+        with open(os.path.join(td, "run-config.json"), "w", encoding="utf-8") as f:
+            json.dump({"report_lang": "ja"}, f)
+        rc_j, _, out_j = run_main(["CVE-2021-44228"], fake(), out=os.path.join(td, "e.json"), status=True, lang=None)
+        with open(os.path.join(td, "run-config.json"), "w", encoding="utf-8") as f:
+            json.dump({"report_lang": "fr"}, f)
+        rc_x, _, _ = run_main(["CVE-2021-44228"], fake(), out=os.path.join(td, "e.json"), status=True, lang=None)
+    check(
+        "report language: default en; report_lang in run-config.json next to --out; an invalid value gives rc=2",
+        (rc_d, rc_j, rc_x) == (0, 0, 2)
+        and out_d.splitlines()[-1].startswith("EPSS/KEV: retrieved")
+        and out_j.splitlines()[-1].startswith("EPSS/KEV: 取得済み"),
+        (out_d, out_j, rc_x),
+    )
+    check("report language: main restores the reason language (library default ja)", _MAIN_GLOBALS["REASON_LANG"] == "ja")
     rc, _, out = run_main(["CVE-2021-44228"], fake(), status=True)
     check(
-        "状況行: --status-line で要約の後の最終行に出す",
+        "status line: --status-line prints it as the last line after the summary",
         rc == 0 and out.splitlines()[-1].startswith("EPSS/KEV: 取得済み"),
         out,
     )
     rc, _, out = run_main(["CVE-2021-44228"], fake())
     check(
-        "状況行: --status-line なしでは出さない",
+        "status line: not printed without --status-line",
         rc == 0 and "EPSS/KEV:" not in out,
         out,
     )
-    # 打ち切り（Guard）: 同じホストへの接続レベルの失敗の連続・時間切れ（時刻は差し替え）
+    # Cut-off (Guard): consecutive connection-level failures to the same host, time limit (clock replaced)
     refused = FetchError("接続失敗 ([Errno 61] Connection refused)", conn=True)
 
     def guarded(over, clock=None, tick=0.0, max_seconds=MAX_SECONDS, calls=None):
@@ -828,12 +871,12 @@ def self_test() -> int:
         return None
 
     kinds = {
-        "接続拒否": (
+        "connection refused": (
             urllib.error.URLError(ConnectionRefusedError(61, "refused")),
             True,
         ),
-        "名前解決失敗": (urllib.error.URLError(socket.gaierror(8, "nodename")), True),
-        "タイムアウト": (urllib.error.URLError(socket.timeout("t")), True),
+        "name resolution failure": (urllib.error.URLError(socket.gaierror(8, "nodename")), True),
+        "timeout": (urllib.error.URLError(socket.timeout("t")), True),
         "OSError": (OSError("x"), True),
         "HTTP 503": (
             urllib.error.HTTPError(
@@ -841,11 +884,11 @@ def self_test() -> int:
             ),
             False,
         ),
-        "証明書": (urllib.error.URLError(ssl.SSLCertVerificationError("x")), False),
+        "certificate": (urllib.error.URLError(ssl.SSLCertVerificationError("x")), False),
     }
     conns = {k: conn_of(v[0]) for k, v in kinds.items()}
     check(
-        "接続レベルの失敗だけを conn にする",
+        "only connection-level failures set conn",
         all(conns[k] is v[1] for k, v in kinds.items()),
         conns,
     )
@@ -856,7 +899,7 @@ def self_test() -> int:
     e11 = {x["id"]: x for x in d11["entries"]}
     osv_calls = [u for u, _ in calls if u.startswith(OSV_API)]
     check(
-        "打ち切り: 同じホストへの接続失敗が3回続いたら残りを同じ理由の error（再試行も止める）",
+        "cut-off: after 3 consecutive connection failures to a host the rest are error with the same reason (retries stop too)",
         len(osv_calls) == CONN_FAILS
         and all(
             e11[x]["status"] == "error" and "Connection refused" in e11[x]["error"]
@@ -868,7 +911,7 @@ def self_test() -> int:
     )
     it = e11["CVE-2021-44228"]["items"][0]
     check(
-        "打ち切り: 他のホスト（EPSS・KEV）は続く",
+        "cut-off: other hosts (EPSS, KEV) continue",
         it["epss_status"] == "ok"
         and it["kev"] is True
         and status_line(d11).startswith("EPSS/KEV: 一部未取得"),
@@ -896,7 +939,7 @@ def self_test() -> int:
     )
     d12 = build(["GHSA-aaaa-bbbb-cccc", "GHSA-dddd-eeee-ffff"], get, now=now)
     check(
-        "打ち切り: HTTPの応答で数え直す（接続失敗が続いていなければ打ち切らない）",
+        "cut-off: an HTTP response resets the count (no cut-off unless the connection failures are consecutive)",
         g.cut == {}
         and d12["entries"][0]["error"] == "OSV: HTTP 503"
         and d12["entries"][1]["status"] == "no_cve"
@@ -906,14 +949,14 @@ def self_test() -> int:
     get, g = guarded({OSV_API + x: FetchError("HTTP 503") for x in ghsa})
     d13 = build(ghsa, get, now=now)
     check(
-        "打ち切り: 接続レベルでない失敗（HTTP 503）は数えない",
+        "cut-off: non-connection failures (HTTP 503) are not counted",
         g.cut == {} and all(e["error"] == "OSV: HTTP 503" for e in d13["entries"]),
         d13["entries"],
     )
     get, g = guarded({OSV_API + x: cert for x in ghsa})
     build(ghsa, get, now=now)
     check(
-        "打ち切り: 証明書の検証失敗は数えない（既存の扱いのまま）", g.cut == {}, g.cut
+        "cut-off: certificate verification failures are not counted (existing handling)", g.cut == {}, g.cut
     )
     calls = []
     get, _ = guarded({}, tick=50.0, max_seconds=100.0, calls=calls)
@@ -925,7 +968,7 @@ def self_test() -> int:
     e14 = {x["id"]: x for x in d14["entries"]}
     it = e14["CVE-2023-0001"]["items"][0]
     check(
-        "時間切れ: 上限を過ぎたら残りを「時間切れ」の error にし、出力は作る",
+        "time limit: after the limit the rest are 「時間切れ」 errors and the output is still written",
         e14["GHSA-aaaa-bbbb-cccc"]["status"] == "ok"
         and e14["GHSA-dddd-eeee-ffff"]["status"] == "ok"
         and e14["PYSEC-2020-1"]["status"] == "error"
@@ -938,7 +981,7 @@ def self_test() -> int:
         (calls, e14, d14["sources"]["kev"]),
     )
     check(
-        "時間切れ: 各回のタイムアウトは残り時間以下",
+        "time limit: each request timeout is at most the remaining time",
         [t for _, t in calls] == [10.0, 10.0],
         calls,
     )
@@ -946,11 +989,11 @@ def self_test() -> int:
     get, _ = guarded({}, tick=115.0, calls=calls)
     build(["GHSA-aaaa-bbbb-cccc", "GHSA-dddd-eeee-ffff"], get, now=now)
     check(
-        "時間切れ: 残りが少なければタイムアウトを縮める",
+        "time limit: the timeout shrinks when little time remains",
         [t for _, t in calls] == [10.0, 5.0],
         calls,
     )
-    # 件数上限
+    # ID limit
     ids5 = [
         "CVE-2021-0001",
         "CVE-2021-0002",
@@ -963,7 +1006,7 @@ def self_test() -> int:
     d15 = build(ids5, fake(log=log), now=now, max_ids=2)
     lim = d15["sources"]["id_limit"]
     check(
-        "件数上限: 超過分は処理せず sources.id_limit と要約に記録",
+        "ID limit: the excess is not processed and is recorded in sources.id_limit and the summary",
         [e["id"] for e in d15["entries"]] == ids5[:2]
         and lim
         == {
@@ -973,34 +1016,34 @@ def self_test() -> int:
             "note": "件数上限により除外: 4件",
         }
         and not any("CVE-2021-0003" in u for u in log)
-        and "件数上限により除外: 4件（--max-ids 2。CVE-2021-0003" in summary(d15, "o")
+        and "件数上限により除外: 4件 (--max-ids 2; CVE-2021-0003" in summary(d15, "o")
         and validate(d15) == [],
         (lim, summary(d15, "o")),
     )
     check(
-        "件数上限: 状況行は一部未取得",
+        "ID limit: the status line is 一部未取得",
         status_line(d15) == "EPSS/KEV: 一部未取得（理由: 件数上限により除外: 4件）",
         status_line(d15),
     )
     check(
-        "件数上限: 未指定・上限内では記録が空で要約に出さない",
+        "ID limit: when not set or within the limit, the record is empty and not shown in the summary",
         d["sources"]["id_limit"]
         == {"max_ids": MAX_IDS, "excluded": 0, "excluded_ids": [], "note": None}
         and "件数上限" not in summary(d, "o"),
         d["sources"]["id_limit"],
     )
     for name, brk in (
-        ("id_limit欠落", lambda x: x["sources"].pop("id_limit")),
+        ("id_limit missing", lambda x: x["sources"].pop("id_limit")),
         (
-            "excludedと一覧が不一致",
+            "excluded and the list do not match",
             lambda x: x["sources"]["id_limit"].update(excluded=1),
         ),
-        ("noteが除外0件で文字列", lambda x: x["sources"]["id_limit"].update(note="x")),
+        ("note is a string with 0 excluded", lambda x: x["sources"]["id_limit"].update(note="x")),
     ):
         x = json.loads(json.dumps(d))
         brk(x)
-        check(f"スキーマ破壊: {name}", validate(x) != [], name)
-    # --check-report: 模擬報告書（report_template.md の8節・5節の表記）とJSONの照合
+        check(f"schema broken: {name}", validate(x) != [], name)
+    # --check-report: a mock report (section 8 and 5 notation of templates/ja/report_template.md) against the JSON
     dr = build(
         [
             "GHSA-aaaa-bbbb-cccc",
@@ -1093,7 +1136,7 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(rep, dr)
     check(
-        "報告書照合: 正常（丸め・no_cve・error・コメントとコードフェンス内の行を除外）",
+        "report check: normal (rounding, no_cve, error, lines in comments and code fences excluded)",
         ng == [] and warn == [],
         (ng, warn),
     )
@@ -1103,199 +1146,199 @@ def self_test() -> int:
     )
     row5 = "最大EPSS 0.03425（CVE-2021-44228）、KEV掲載 1件（CVE-2021-44228）"
     rbreaks = (
-        ("値の改ざん（EPSS）", a_rep, a_rep.replace("0.03425", "0.04425"), "EPSS"),
+        ("tampered value (EPSS)", a_rep, a_rep.replace("0.03425", "0.04425"), "EPSS"),
         (
-            "値の改ざん（丸めが小数第2位）",
+            "tampered value (rounded to 2 decimal places)",
             "| 0.034 | 0.886 |",
             "| 0.03 | 0.886 |",
             "EPSS",
         ),
         (
-            "値の改ざん（パーセンタイル）",
+            "tampered value (percentile)",
             a_rep,
             a_rep.replace("0.88588", "0.8"),
             "パーセンタイル",
         ),
-        ("値の改ざん（KEV登録日）", "2021-12-10登録", "2021-12-11登録", "KEV"),
+        ("tampered value (KEV date added)", "2021-12-10登録", "2021-12-11登録", "KEV"),
         (
-            "値の改ざん（KEV非掲載→掲載）",
+            "tampered value (KEV not listed -> listed)",
             "| 0.886 | 非掲載 |",
             "| 0.886 | 掲載（登録日不明） |",
             "KEV",
         ),
         (
-            "URL欠落（NVD）",
+            "URL missing (NVD)",
             " [NVD](https://nvd.nist.gov/vuln/detail/CVE-2021-44228)",
             "",
             "根拠URL",
         ),
         (
-            "URL欠落（no_cveの勧告）",
+            "URL missing (no_cve advisory)",
             "[勧告](https://osv.dev/vulnerability/PYSEC-2020-1)",
             "",
             "根拠URL",
         ),
-        ("取得日欠落", "取得日時: 2026-10-09T00:00:00Z、", "", "取得日時"),
+        ("retrieval date missing", "取得日時: 2026-10-09T00:00:00Z、", "", "取得日時"),
         (
-            "取得日時の不一致",
+            "retrieval date mismatch",
             "2026-10-09T00:00:00Z",
             "2026-10-08T00:00:00Z",
             "取得日時",
         ),
         (
-            "KEVカタログ版の不一致",
+            "KEV catalog version mismatch",
             "KEVカタログ版: 2026.10.08",
             "KEVカタログ版: 2026.10.01",
             "KEVカタログ版",
         ),
-        ("EPSS基準日の欠落", "、EPSSの基準日: 2026-10-08", "", "取得日時の行の形"),
+        ("EPSS score date missing", "、EPSSの基準日: 2026-10-08", "", "wrong form of the 取得日時 line"),
         (
-            "出典表記欠落",
+            "attribution missing",
             "EPSS data from FIRST (https://www.first.org/epss/)",
             "",
-            "出典表記",
+            "attribution",
         ),
         (
-            "no_cveの誤記（不明と書く）",
+            "no_cve written wrongly (as 不明)",
             "| CVEなし（対象外） |",
             "| 不明（OSV: x） |",
-            "JSONと合わない",
+            "does not match the JSON",
         ),
         (
-            "no_cveの誤記（値の列に未取得）",
+            "no_cve written wrongly (未取得 in value columns)",
             "| CVEなし（対象外） | ― |",
             "| CVEなし（対象外） | 未取得（x） |",
             "―",
         ),
         (
-            "未取得の誤記（値があるのに未取得）",
+            "未取得 written wrongly (未取得 although there is a value)",
             "| 0.034 | 0.886 |",
             "| 未取得（x） | 0.886 |",
             "未取得",
         ),
         (
-            "未取得の誤記（理由なし）",
+            "未取得 written wrongly (no reason)",
             "未取得（同上） | 未取得（同上） | 未取得（同上）",
             "未取得 | 未取得（同上） | 未取得（同上）",
             "未取得",
         ),
         (
-            "値が無いのに数値（error）",
+            "number although there is no value (error)",
             "未取得（同上） | 未取得（同上） | 未取得（同上）",
             "0.1 | 未取得（同上） | 未取得（同上）",
             "未取得",
         ),
         (
-            "値が無いのに数値（not_found）",
+            "number although there is no value (not_found)",
             "| 該当なし | 該当なし | 非掲載 |",
             "| 0.0 | 該当なし | 非掲載 |",
             "該当なし",
         ),
         (
-            "errorを未取得と書かない（CVE列）",
+            "error is not written as 未取得 (CVE column)",
             "| 不明（OSV: HTTP 404 \\| x） |",
             "| CVEなし（対象外） |",
-            "JSONと合わない",
+            "does not match the JSON",
         ),
         (
-            "最大EPSSの不一致",
+            "maximum EPSS mismatch",
             row5,
             row5.replace("最大EPSS 0.03425", "最大EPSS 0.01"),
             "最大EPSS",
         ),
         (
-            "最大EPSSのCVEの不一致",
+            "maximum EPSS CVE mismatch",
             row5,
             row5.replace("0.03425（CVE-2021-44228）", "0.03425（CVE-2099-0001）"),
-            "最大EPSSのCVE",
+            "the CVE of 最大EPSS",
         ),
         (
-            "KEV掲載件数の不一致",
+            "KEV-listed count mismatch",
             row5,
             row5.replace("KEV掲載 1件", "KEV掲載 2件"),
             "KEV掲載",
         ),
         (
-            "値があるのに最大EPSS未取得",
+            "最大EPSS 未取得 although there is a value",
             "最大EPSS 0.034（CVE-2023-0001）",
             "最大EPSS 未取得（x）",
             "最大EPSS",
         ),
         (
-            "値が無いのに最大EPSSが数値",
+            "最大EPSS is a number although there is no value",
             "最大EPSS 未取得（OSV: HTTP 404）",
             "最大EPSS 0.1（CVE-2023-0001）",
             "最大EPSS",
         ),
         (
-            "CVEの無い指摘に行",
+            "row on a finding without CVE",
             "## 6. リスク分析",
             (
                 "### 5.4 [Low] x\n| 悪用状況（EPSS/KEV） | 対象: PYSEC-2020-1。最大EPSS 該当なし、"
                 "KEV掲載 0件。"
                 "詳細は8節 |\n## 6."
             ),
-            "CVEの無い指摘",
+            "a finding without CVE",
         ),
         (
-            "対象がJSONに無い",
+            "target not in the JSON",
             "対象: CVE-2023-0001。",
             "対象: CVE-2023-0001、GHSA-9999-9999-9999。",
-            "JSONに無い",
+            "not in the JSON",
         ),
         (
-            "表の行の欠落",
+            "table row missing",
             "| CVE-2023-0001 | CVE-2023-0001 |",
             "| GHSA-9999-9999-9999 | CVE-2023-0001 |",
-            "表に無い",
+            "is not in the section 8 table",
         ),
         (
-            "状況行の欠落",
+            "status line missing",
             "**EPSS・KEV（悪用状況）**: 一部",
             "EPSS/KEV: 一部",
-            "1個であるべき",
+            "must be exactly 1",
         ),
         (
-            "状況行がJSONと不一致",
+            "status line does not match the JSON",
             "一部未取得（理由: OSV: HTTP 404）",
             "取得済み（CVE 3件、KEV掲載 1件）",
-            "状況",
+            "status",
         ),
         (
-            "状況行の理由が空",
+            "empty reason in the status line",
             "一部未取得（理由: OSV: HTTP 404）",
             "一部未取得（理由: ）",
-            "理由が無い",
+            "has no reason",
         ),
         (
-            "KEV掲載の括弧の欠落（全件を挙げる）",
+            "parentheses of KEV掲載 missing (list all)",
             row5,
             row5.replace("1件（CVE-2021-44228）", "1件"),
-            "括弧内",
+            "the text in parentheses",
         ),
         (
-            "取得日時の行が2つ（2つ目の誤り）",
+            "two 取得日時 lines (the second is wrong)",
             "## 9. 自己レビュー",
             (
                 "取得日時: 2026-10-09T00:00:00Z、KEVカタログ版: 2026.10.01、EPSSの基準日: 2026-10-08。"
                 "\n## 9. 自己レビュー"
             ),
-            "2個",
+            "has 2 取得日時 lines",
         ),
         (
-            "全角コロン（対象）",
+            "full-width colon (対象)",
             "対象: CVE-2023-0001。",
             "対象：CVE-2023-0001。",
-            "表記の揺れ",
+            "notation variants",
         ),
         (
-            "全角コロン（取得日時の行）",
+            "full-width colon (取得日時 line)",
             "KEVカタログ版: 2026.10.08",
             "KEVカタログ版：2026.10.08",
-            "表記の揺れ",
+            "notation variants",
         ),
         (
-            "「詳細は8節を参照」の行のKEV件数",
+            "KEV count on a row with 「詳細は8節を参照」",
             "0001）、KEV掲載 0件。詳細は8節",
             "0001）、KEV掲載 2件。詳細は8節を参照",
             "「2件」",
@@ -1304,7 +1347,7 @@ def self_test() -> int:
     for name, old, new, word in rbreaks:
         ng, _ = check_report_text(rep.replace(old, new, 1), dr)
         check(
-            f"報告書照合の破壊: {name}",
+            f"report check broken: {name}",
             old in rep and ng != [] and any(word in x for x in ng),
             ng,
         )
@@ -1313,7 +1356,7 @@ def self_test() -> int:
         dr,
     )
     check(
-        "報告書照合: 8節のIDがJSONに無ければWARN（NGにしない）",
+        "report check: an ID in section 8 that is not in the JSON is WARN (not NG)",
         ng == [] and len(warn) == 1 and "GHSA-zzzz" in warn[0],
         (ng, warn),
     )
@@ -1322,7 +1365,7 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(alias, dr)
     check(
-        "報告書照合: 対象に勧告のCVEを併記してもよい",
+        "report check: the advisory CVE may be written next to the target",
         ng == [] and warn == [],
         (ng, warn),
     )
@@ -1333,7 +1376,7 @@ def self_test() -> int:
         dr,
     )
     check(
-        "報告書照合: 「詳細は8節を参照」でもよい", ng == [] and warn == [], (ng, warn)
+        "report check: 「詳細は8節を参照」 is also accepted", ng == [] and warn == [], (ng, warn)
     )
     lack = rep.replace(
         "### 5.2 [Medium] CVEを直接持つ指摘",
@@ -1341,14 +1384,14 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(lack, dr)
     check(
-        "報告書照合: 同じ指摘に現れるJSONのIDが対象に無ければWARN（列挙漏れ）",
+        "report check: a JSON ID appearing in the same finding but not in the target is WARN (left out)",
         ng == []
         and len(warn) == 1
-        and "列挙漏れ" in warn[0]
+        and "left out" in warn[0]
         and "GHSA-dddd-eeee-ffff" in warn[0],
         (ng, warn),
     )
-    # 理由の中の「。」（CA証明書の失敗）: 括弧の外の最初の「。」で切る（取得日時の行・5節の行・状況行）
+    # A 「。」 inside a reason (CA certificate failure): split at the first 「。」 outside parentheses (取得日時 line, section 5 row, status line)
     why_ca = (
         "OSV: 証明書を検証できない（PythonのCA証明書の設定を確認。macOSのpython.org版なら「Install "
         "Certificates.command」を実行）"
@@ -1375,7 +1418,7 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(rep_ca, dca)
     check(
-        "報告書照合: 理由に「。」を含むCA証明書の失敗（取得日時の行・5節の行・状況行）→OK",
+        "report check: CA certificate failure with 「。」 in the reason (取得日時 line, section 5 row, status line) -> OK",
         ng == [] and warn == [],
         (ng, warn),
     )
@@ -1383,18 +1426,18 @@ def self_test() -> int:
         rep_ca.replace(f"KEV掲載 未取得（{why_ca}）", "KEV掲載 0件"), dca
     )
     check(
-        "報告書照合: 理由に「。」を含む行でも値の誤りはNG",
-        any("KEV掲載「0件」" in x for x in ng),
+        "report check: a wrong value is NG even on a line whose reason contains 「。」",
+        any("KEV掲載 「0件」" in x for x in ng),
         ng,
     )
-    # 地の文の「取得日時は…」・インラインコード・字下げの ``` は取得日時の行・フェンスとして扱わない
+    # 「取得日時は…」 in prose, inline code and indented ``` are not treated as the 取得日時 line or a fence
     prose = rep.replace(
         "**EPSS・KEV（悪用状況）**: 一部",
         "取得日時はJSONを参照。\n```x```\n    ```\n**EPSS・KEV（悪用状況）**: 一部",
     )
     ng, warn = check_report_text(prose, dr)
     check(
-        "報告書照合: 地の文の取得日時・インラインコード・字下げの```を誤検出しない",
+        "report check: no false detection of 取得日時 in prose, inline code or indented ```",
         ng == [] and warn == [],
         (ng, warn),
     )
@@ -1402,16 +1445,16 @@ def self_test() -> int:
         rep.replace("0001）、KEV掲載 0件。", "0001）、KEV掲載 0 件。"), dr
     )
     check(
-        "報告書照合: 「KEV掲載 0 件」（件の前の空白）は形の誤りとして分かるメッセージ",
-        any("空白" in x for x in ng),
+        "report check: 「KEV掲載 0 件」 (space before 件) gives a message that identifies the form error",
+        any("no space" in x for x in ng),
         ng,
     )
     a2 = parse_args(["--self-test"])
     check(
-        "--self-test でも既定値（20・120・200）が入る",
+        "defaults (20, 120, 200) are also set with --self-test",
         (a2.timeout, a2.max_seconds, a2.max_ids) == (20.0, MAX_SECONDS, MAX_IDS),
     )
-    # 小さい値: 書いた桁で許容差を決める（0.00162 の改ざん・行どうしの入れ替えを見逃さない）
+    # Small values: the tolerance follows the digits written (tampering with 0.00162 or swapping rows is not missed)
     dr_s = json.loads(json.dumps(dr))
     es_ = {e["id"]: e for e in dr_s["entries"]}
     es_["GHSA-aaaa-bbbb-cccc"]["items"][0]["epss"] = 0.00162
@@ -1424,25 +1467,25 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(rep_s, dr_s)
     check(
-        "報告書照合: 小さい値の正常（そのまま・書いた桁での丸め）",
+        "report check: small values, normal (as is, rounded to the digits written)",
         ng == [] and warn == [],
         (ng, warn),
     )
     for name, old, new, word in (
         (
-            "小さい値の改ざん（0.00162→0.00201）",
+            "tampered small value (0.00162->0.00201)",
             "| 0.00162 | 0.88588 |",
             "| 0.00201 | 0.88588 |",
             "EPSS",
         ),
         (
-            "小さい値の改ざん（0.00162→0.00126）",
+            "tampered small value (0.00162->0.00126)",
             "| 0.00162 | 0.88588 |",
             "| 0.00126 | 0.88588 |",
             "EPSS",
         ),
         (
-            "最大EPSSの小さい値の不一致",
+            "small maximum EPSS mismatch",
             "最大EPSS 0.00162（",
             "最大EPSS 0.00156（",
             "最大EPSS",
@@ -1450,7 +1493,7 @@ def self_test() -> int:
     ):
         ng, _ = check_report_text(rep_s.replace(old, new, 1), dr_s)
         check(
-            f"報告書照合の破壊: {name}", old in rep_s and any(word in x for x in ng), ng
+            f"report check broken: {name}", old in rep_s and any(word in x for x in ng), ng
         )
     swap = (
         rep_s.replace("| 0.00162 |", "| @ |")
@@ -1459,11 +1502,11 @@ def self_test() -> int:
     )
     ng, _ = check_report_text(swap, dr_s)
     check(
-        "報告書照合の破壊: 行どうしの入れ替え（0.00162⇔0.00156）",
-        sum("のEPSS" in x for x in ng) == 2,
+        "report check broken: rows swapped (0.00162<->0.00156)",
+        sum(" EPSS: " in x for x in ng) == 2,
         ng,
     )
-    # 長い入力でも線形に終わる（正規表現の破滅的なバックトラックが無い）
+    # Long input still finishes in linear time (no catastrophic regex backtracking)
     t0 = time.monotonic()
     long_rep = (
         "## 5. x\n### 5.1 x\n| 悪用状況（EPSS/KEV） | 対象: "
@@ -1492,51 +1535,51 @@ def self_test() -> int:
     check_report_text(long_rep, dr)
     check_report_text(long_rep, None)
     check(
-        "報告書照合: 長い入力（200回以上の繰り返し）でも1秒以内",
+        "report check: long input (200+ repetitions) within 1 second",
         time.monotonic() - t0 < 1.0,
         time.monotonic() - t0,
     )
     check(
-        "報告書照合: 数値の許容（小数第3位までの丸め・指数表記）",
+        "report check: number tolerance (rounding to 3 decimal places, exponent notation)",
         num_near("0.123", 0.12345)
         and num_near("9e-05", 0.00009)
         and not num_near("0.12", 0.12345),
     )
-    # JSONが無い場合（状況の1行だけ）・IDなし・全IDがOSV失敗
+    # No JSON (only the status line), no IDs, OSV fails for every ID
     nojson = (
         "## 8. SCA\nnpm audit: 実施\n**EPSS・KEV（悪用状況）**: 未取得（理由: SCA_EPSS_KEV=0 "
         "で省略）\n## 9. x\n"
     )
     check(
-        "報告書照合: JSONなし・未取得の1行だけ→OK",
+        "report check: no JSON, only the 未取得 line -> OK",
         check_report_text(nojson, None) == ([], []),
     )
     table_line = "| 勧告ID | CVE | EPSS（確率） | パーセンタイル | KEV（掲載・登録日） | 根拠URL |\n"
     for name, txt in (
-        ("表がある", nojson.replace("## 9.", table_line + "## 9.")),
+        ("has a table", nojson.replace("## 9.", table_line + "## 9.")),
         (
-            "取得日時の行がある",
+            "has a 取得日時 line",
             nojson.replace(
                 "## 9.", "取得日時: x、KEVカタログ版: x、EPSSの基準日: x。\n## 9."
             ),
         ),
         (
-            "5節に数値",
+            "numbers in section 5",
             "## 5. x\n| 悪用状況（EPSS/KEV） | 対象: CVE-2023-0001。最大EPSS 0.1、KEV掲載 0件 |\n"
             + nojson,
         ),
         (
-            "状況が取得済み",
+            "status is 取得済み",
             nojson.replace(
                 "未取得（理由: SCA_EPSS_KEV=0 で省略）",
                 "取得済み（CVE 1件、KEV掲載 0件）",
             ),
         ),
-        ("状況行が無い", nojson.replace("**EPSS・KEV（悪用状況）**", "EPSS/KEV")),
-        ("8節が無い", nojson.replace("## 8. SCA", "## 7. SCA")),
+        ("no status line", nojson.replace("**EPSS・KEV（悪用状況）**", "EPSS/KEV")),
+        ("no section 8", nojson.replace("## 8. SCA", "## 7. SCA")),
     ):
         check(
-            f"報告書照合: JSONなし・{name}→NG",
+            f"report check: no JSON, {name} -> NG",
             check_report_text(txt, None)[0] != [],
             name,
         )
@@ -1546,7 +1589,7 @@ def self_test() -> int:
         "EPSS data from FIRST (https://www.first.org/epss/)\n"
     )
     check(
-        "報告書照合: IDなし（なし（理由））→OK",
+        "report check: no IDs (なし（reason）) -> OK",
         check_report_text(empty, d6) == ([], []),
         check_report_text(empty, d6),
     )
@@ -1557,7 +1600,7 @@ def self_test() -> int:
         d6,
     )
     check(
-        "報告書照合: JSONでnullのKEVカタログ版に値→NG",
+        "report check: a value for KEVカタログ版 that is null in the JSON -> NG",
         any("KEVカタログ版" in x for x in ng),
         ng,
     )
@@ -1576,7 +1619,7 @@ def self_test() -> int:
     )
     ng, warn = check_report_text(osvf, d2)
     check(
-        "報告書照合: 全IDがOSV失敗（未取得（理由））→OK",
+        "report check: OSV fails for every ID (未取得（reason）) -> OK",
         ng == [] and warn == [],
         (ng, warn),
     )
@@ -1588,11 +1631,11 @@ def self_test() -> int:
         d2,
     )
     check(
-        "報告書照合: 取得失敗なのに「なし（理由）」→NG",
+        "report check: 「なし（理由）」 although retrieval failed -> NG",
         any("EPSSの基準日" in x for x in ng),
         ng,
     )
-    # 入出力（ファイル・終了コード・引数）
+    # I/O (files, exit codes, arguments)
     with tempfile.TemporaryDirectory() as td:
         rp, jp = os.path.join(td, "r.md"), os.path.join(td, "e.json")
         with open(rp, "w", encoding="utf-8") as f:
@@ -1615,20 +1658,20 @@ def self_test() -> int:
         sink = io.StringIO()
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             codes.append(check_report(rp, jp))
-        # 不正な形のJSON: validate() で検出し、トレースバックを出さず rc=2
+        # Malformed JSON: detected by validate(), rc=2 without a traceback
         jbreaks = {
-            "sourcesが配列": lambda x: x.update(sources=[]),
-            "epssが文字列": lambda x: x["sources"].update(epss="x"),
-            "urlsが配列": lambda x: x["entries"][0]["items"][0].update(urls=[]),
-            "urlsに数値の追加キー": lambda x: x["entries"][0]["items"][0][
+            "sources is an array": lambda x: x.update(sources=[]),
+            "epss is a string": lambda x: x["sources"].update(epss="x"),
+            "urls is an array": lambda x: x["entries"][0]["items"][0].update(urls=[]),
+            "extra numeric key in urls": lambda x: x["entries"][0]["items"][0][
                 "urls"
             ].update(extra=5, nvd="https://x/"),
-            "score_dateキー欠落": lambda x: x["sources"]["epss"].pop("score_date"),
-            "kev_date_addedキー欠落": lambda x: x["entries"][0]["items"][0].pop(
+            "score_date key missing": lambda x: x["sources"]["epss"].pop("score_date"),
+            "kev_date_added key missing": lambda x: x["entries"][0]["items"][0].pop(
                 "kev_date_added"
             ),
-            "cvesにnull": lambda x: x["entries"][0].update(cves=[None]),
-            "kevが1": lambda x: x["entries"][0]["items"][0].update(kev=1),
+            "null in cves": lambda x: x["entries"][0].update(cves=[None]),
+            "kev is 1": lambda x: x["entries"][0]["items"][0].update(kev=1),
         }
         jcodes = {}
         for name, brk in jbreaks.items():
@@ -1637,8 +1680,8 @@ def self_test() -> int:
             found: bool | str
             try:
                 found = validate(x) != []
-            except Exception as ex:  # validate 自体が落ちたら失敗
-                found = f"例外 {type(ex).__name__}"
+            except Exception as ex:  # fail if validate itself crashes
+                found = f"exception {type(ex).__name__}"
             with open(jp, "w", encoding="utf-8") as fp:
                 json.dump(x, fp)
             buf = io.StringIO()
@@ -1652,19 +1695,19 @@ def self_test() -> int:
             fp.write("[" * 100000 + "]" * 100000)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            jcodes["入れ子が深いJSON"] = (
+            jcodes["deeply nested JSON"] = (
                 True,
                 check_report(rp, jp),
                 "Traceback" in buf.getvalue(),
             )
     for name, jgot in jcodes.items():
         check(
-            f"報告書照合: 不正な形のJSON（{name}）→ validate で検出・rc=2",
+            f"report check: malformed JSON ({name}) -> detected by validate, rc=2",
             jgot == (True, 2, False),
             jgot,
         )
     check(
-        "報告書照合: 終了コード（OK=0・NG=1・読めない=2・JSONの形が不正=2）",
+        "report check: exit codes (OK=0, NG=1, unreadable=2, malformed JSON=2)",
         codes == [0, 1, 2, 2, 2],
         codes,
     )
@@ -1686,16 +1729,162 @@ def self_test() -> int:
         except SystemExit as ex:
             arg_codes.append(ex.code)
     check(
-        "報告書照合: 引数（--out不要・--json単独と取得の引数の併用は rc=2）",
+        "report check: arguments (--out not needed; --json alone or with fetch arguments gives rc=2)",
         a1.check_report == "r.md" and arg_codes == [2] * 7,
         arg_codes,
     )
+    # English reports (templates/en/report_template.md; labels as in scripts/report_i18n.py)
+    rep_en = "\n".join(
+        [
+            "# Web Application Security Audit Report",
+            "## 5. Finding Details (by Severity)",
+            "### 5.1 [High] Known vulnerabilities in dependencies",
+            "| Item | Details |",
+            "| --- | --- |",
+            "| File | `package.json:1` |",
+            "| Exploitation status (EPSS/KEV) | Advisories: GHSA-aaaa-bbbb-cccc, GHSA-dddd-eeee-ffff. Max EPSS "
+            "0.03425 (CVE-2021-44228), KEV-listed 1 (CVE-2021-44228). Details in section 8 |",
+            "### 5.2 [Medium] Finding with a direct CVE",
+            "| Exploitation status (EPSS/KEV) | Advisories: CVE-2023-0001. Max EPSS 0.034 (CVE-2023-0001), "
+            "KEV-listed 0. Details in section 8 |",
+            "### 5.3 [Low] Advisory where OSV failed",
+            "| Exploitation status (EPSS/KEV) | Advisories: GHSA-1111-2222-3333. Max EPSS not retrieved (OSV: HTTP 404), "
+            "KEV-listed not retrieved (same as above). Details in section 8 |",
+            "## 6. Risk Analysis (CVSS Metric Details)",
+            "## 8. SCA (Dependency Vulnerability) Scan Results",
+            "npm audit: GHSA-aaaa-bbbb-cccc (CVE-2021-44228) and others",
+            "**EPSS and KEV (exploitation status)**: partly not retrieved (reason: OSV: HTTP 404)",
+            "",
+            "| Advisory ID | CVE | EPSS (probability) | Percentile | KEV (listed, date added) | Evidence URLs |",
+            "| --- | --- | --- | --- | --- | --- |",
+            "| GHSA-aaaa-bbbb-cccc | CVE-2021-44228 | 0.03425 | 0.88588 | listed (added 2021-12-10) | "
+            + links("GHSA-aaaa-bbbb-cccc", "CVE-2021-44228") + " |",
+            "| GHSA-dddd-eeee-ffff | CVE-2099-0001 | not found | not found | not listed | "
+            + links("GHSA-dddd-eeee-ffff", "CVE-2099-0001") + " |",
+            "| PYSEC-2020-1 | No CVE (out of scope) | — | — | — | " + links("PYSEC-2020-1") + " |",
+            "| CVE-2023-0001 | CVE-2023-0001 | 0.034 | 0.886 | not listed | "
+            + links("CVE-2023-0001", "CVE-2023-0001") + " |",
+            "| GHSA-1111-2222-3333 | unknown (OSV: HTTP 404) | not retrieved (same as above) | "
+            "not retrieved (same as above) | not retrieved (same as above) | " + links("GHSA-1111-2222-3333") + " |",
+            "",
+            "Retrieved at: 2026-10-09T00:00:00Z, KEV catalog version: 2026.10.08, EPSS score date: 2026-10-08. "
+            "EPSS data from FIRST (https://www.first.org/epss/)",
+            "## 9. Self-Review (Omission Check)",
+        ]
+    )
+    check("report language detection (ja / en)", detect_report_lang(rep) == "ja" and detect_report_lang(rep_en) == "en")
+    ng, warn = check_report_text(rep_en, dr)
+    check("report check (en): normal (rounding, no_cve, error)", ng == [] and warn == [], (ng, warn))
+    ng, _ = check_report_text(rep_en, dr, "ja")
+    check("report check (en): forcing ja on an English report is NG", ng != [], ng)
+    for name, old, new, word in (
+        ("tampered EPSS", "| 0.03425 | 0.88588 |", "| 0.04425 | 0.88588 |", "EPSS"),
+        ("tampered KEV date", "listed (added 2021-12-10)", "listed (added 2021-12-11)", "KEV"),
+        ("number although not found", "| not found | not found | not listed |", "| 0.0 | not found | not listed |",
+         "not found"),
+        ("Japanese cell in an English report", "| not found | not found | not listed |",
+         "| 該当なし | 該当なし | not listed |", "not found"),
+        ("no_cve written as unknown", "| No CVE (out of scope) |", "| unknown (OSV: x) |", "does not match the JSON"),
+        ("table row missing", "| CVE-2023-0001 | CVE-2023-0001 |", "| GHSA-9999-9999-9999 | CVE-2023-0001 |",
+         "is not in the section 8 table"),
+        ("status does not match", "partly not retrieved (reason: OSV: HTTP 404)", "retrieved (3 CVE(s), KEV-listed 1)",
+         "status"),
+        ("empty reason", "partly not retrieved (reason: OSV: HTTP 404)", "partly not retrieved (reason: )", "has no reason"),
+        ("status line missing", "**EPSS and KEV (exploitation status)**: partly", "EPSS/KEV: partly", "must be exactly 1"),
+        ("retrieval line form", ", EPSS score date: 2026-10-08", "", "wrong form of the Retrieved at line"),
+        ("KEV catalog version", "KEV catalog version: 2026.10.08", "KEV catalog version: 2026.10.01",
+         "KEV catalog version"),
+        ("attribution missing", "EPSS data from FIRST (https://www.first.org/epss/)", "", "attribution"),
+        ("maximum EPSS", "Max EPSS 0.034 (CVE-2023-0001)", "Max EPSS 0.01 (CVE-2023-0001)", "Max EPSS"),
+        ("maximum EPSS CVE", "0.03425 (CVE-2021-44228), KEV", "0.03425 (CVE-2099-0001), KEV", "the CVE of Max EPSS"),
+        ("maximum EPSS not retrieved although there is a value", "Max EPSS 0.034 (CVE-2023-0001)",
+         "Max EPSS not retrieved (x)", "Max EPSS"),
+        ("KEV-listed count", "KEV-listed 1 (CVE-2021-44228)", "KEV-listed 2 (CVE-2021-44228)",
+         "does not match the count"),
+        ("KEV-listed parentheses missing", "KEV-listed 1 (CVE-2021-44228)", "KEV-listed 1", "the text in parentheses"),
+        ("row form", "Advisories: CVE-2023-0001.", "Advisories CVE-2023-0001.", "wrong form of the Exploitation status row"),
+        ("target not in the JSON", "Advisories: CVE-2023-0001.", "Advisories: CVE-2023-0001, GHSA-9999-9999-9999.",
+         "not in the JSON"),
+    ):
+        ng, _ = check_report_text(rep_en.replace(old, new, 1), dr)
+        check(f"report check broken (en): {name}", old in rep_en and any(word in x for x in ng), ng)
+    nojson_en = (
+        "## 8. SCA\n**EPSS and KEV (exploitation status)**: not retrieved (reason: skipped with SCA_EPSS_KEV=0)\n"
+        "## 9. x\n"
+    )
+    check("report check (en): no JSON, only the not retrieved line -> OK", check_report_text(nojson_en, None) == ([], []))
+    for name, txt in (
+        ("has a table", nojson_en.replace("## 9.", "| Advisory ID | CVE | EPSS (probability) | Percentile | "
+                                                   "KEV (listed, date added) | Evidence URLs |\n## 9.")),
+        ("has a Retrieved at line", nojson_en.replace("## 9.", "Retrieved at: x, KEV catalog version: x, "
+                                                               "EPSS score date: x.\n## 9.")),
+        ("status is retrieved", nojson_en.replace("not retrieved (reason: skipped with SCA_EPSS_KEV=0)",
+                                                  "retrieved (1 CVE(s), KEV-listed 0)")),
+    ):
+        ng, _ = check_report_text(txt, None, "en")
+        check(f"report check (en): no JSON, {name} -> NG", ng != [], ng)
+    d0 = build([], fake(), now=now)
+    rep0 = (
+        "## 8. SCA\n**EPSS and KEV (exploitation status)**: no vulnerability IDs in the scan output\n"
+        "Retrieved at: 2026-10-09T00:00:00Z, KEV catalog version: none (no vulnerability IDs), EPSS score date: "
+        "none (no vulnerability IDs). EPSS data from FIRST (https://www.first.org/epss/)\n"
+    )
+    check("report check (en): no IDs (none (reason), as written by assemble_report --lang en) -> OK",
+          check_report_text(rep0, d0) == ([], []), check_report_text(rep0, d0))
+    why_en = "OSV: certificate verification failed (check the setup. x) (y)"
+    dca_en = build(["GHSA-aaaa-bbbb-cccc"], fake({OSV_API + "GHSA-aaaa-bbbb-cccc": FetchError(why_en[5:], cert=True)}),
+                   now=now)
+    rep_ca_en = (
+        "## 5. Finding Details\n### 5.1 [High] x\n"
+        f"| Exploitation status (EPSS/KEV) | Advisories: GHSA-aaaa-bbbb-cccc. Max EPSS not retrieved ({why_en}), "
+        f"KEV-listed not retrieved ({why_en}). Details in section 8 |\n"
+        "## 8. SCA\n**EPSS and KEV (exploitation status)**: not retrieved (reason: CA certificate)\n"
+        "| Advisory ID | CVE | EPSS (probability) | Percentile | KEV (listed, date added) | Evidence URLs |\n"
+        "|---|---|---|---|---|---|\n"
+        f"| GHSA-aaaa-bbbb-cccc | unknown ({why_en}) | not retrieved (same as above) | not retrieved (same as above) | "
+        f"not retrieved (same as above) | {links('GHSA-aaaa-bbbb-cccc')} |\n"
+        f"Retrieved at: {now}, KEV catalog version: not retrieved ({why_en}), EPSS score date: not retrieved "
+        f"({why_en}). EPSS data from FIRST (https://www.first.org/epss/)\n"
+    )
+    check("report check (en): a reason containing \".\" inside parentheses -> OK",
+          check_report_text(rep_ca_en, dca_en) == ([], []), check_report_text(rep_ca_en, dca_en))
+    # Failure reasons in the report language (REASON_LANG, set by main from --lang)
+    _MAIN_GLOBALS["REASON_LANG"] = "en"
+    try:
+        de = build(["CVE-２０２１-44228", "CVE-2021-44228", "CVE-2021-0002", "CVE-2021-0003"],
+                   fake({"EPSS": b"{"}), now=now, max_ids=3)
+        g = Guard(lambda u, t: b"", 5, 0.0, clock=lambda: 0.0)
+        try:
+            g("https://x/")
+            tu = ""
+        except FetchError as ex:
+            tu = str(ex)
+    finally:
+        _MAIN_GLOBALS["REASON_LANG"] = "ja"
+    check(
+        "reasons (en): malformed ID, invalid JSON response, ID limit, timed out",
+        de["entries"][0]["error"] == "malformed ID"
+        and de["entries"][1]["items"][0]["epss_error"].startswith("ValueError: invalid JSON response (")
+        and de["sources"]["id_limit"]["note"] == "excluded by the ID limit: 1"
+        and tu == "timed out (--max-seconds 0 s exceeded)"
+        and status_line(de, "en") == "EPSS/KEV: partly not retrieved (reason: malformed ID)",
+        (de["entries"][:2], de["sources"]["id_limit"], tu),
+    )
+    with tempfile.TemporaryDirectory() as td:
+        rp_en, jp_en = os.path.join(td, "r.md"), os.path.join(td, "e.json")
+        with open(rp_en, "w", encoding="utf-8") as f:
+            f.write(rep_en)
+        with open(jp_en, "w", encoding="utf-8") as f:
+            json.dump(dr, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            en_codes = [check_report(rp_en, jp_en), check_report(rp_en, jp_en, "en"), check_report(rp_en, jp_en, "ja")]
+    check("report check (en): CLI exit codes (detected en=0, --lang en=0, --lang ja=1)", en_codes == [0, 0, 1], en_codes)
     print("SELF-TEST", "OK" if not fails else f"NG({fails})")
     return 1 if fails else 0
 
 
 def _st_entry(main_globals, *args, **kwargs):
-    """本体のモジュールの名前（globals()）を写し、self_test を実行して戻り値を返す。"""
+    """Copy the names of the main module (globals()), run self_test and return its result."""
     global _MAIN_FILE, _MAIN_GLOBALS
     g = globals()
     for k, v in main_globals.items():

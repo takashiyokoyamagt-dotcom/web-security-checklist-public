@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-"""CVSS v3.1 / v4.0 スコア計算スクリプト。
+"""CVSS v3.1 / v4.0 score calculator.
 
-web-security-checklist SKILLのArbiterが、指摘ごとに判定したCVSSベクター文字列から
-正確な数値スコアを機械的に算出するために使う。CVSSのスコア計算式（特にv4.0のマクロベクター
-補間アルゴリズム）は人手の暗算では誤差が出やすいため、実装が公開されているPythonパッケージ
-`cvss`（PyPI、Red Hat製、CVSS v4.0公式検証用ベクター集で実地検証済み）に計算を委譲する。
-Arbiterの役割は「どのメトリクス値が該当するか」の判定（技術的な裏付けが必要な部分）に限定し、
-「値からスコアを導く」計算そのものはこのスクリプトに任せることで、SKILL全体の「推測より実証」の
-方針を計算結果にも適用する。
+Used by the Arbiter of the web-security-checklist skill to compute exact numeric scores mechanically
+from the CVSS vector string judged for each finding. The CVSS formulas (especially the v4.0 macro-vector
+interpolation) are error-prone when done by hand, so the calculation is delegated to the Python package
+`cvss` (PyPI, by Red Hat, verified against the official CVSS v4.0 reference vectors), whose implementation
+is public. The Arbiter's role is limited to judging which metric values apply (the part that needs
+technical grounds); deriving the score from the values is left to this script, so the skill's
+"evidence over guesswork" policy also applies to the calculated results.
 
-使い方:
+Usage:
     python3 scripts/calculate_cvss.py --v3-vector "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
     python3 scripts/calculate_cvss.py --v4-vector "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
     python3 scripts/calculate_cvss.py --v3-vector "..." --v4-vector "..."
 
-    環境メトリクス（CR/IR/AR等）を含めたい場合は、ベクター文字列自体にそれらを埋め込んで渡す
-    （例: ".../S:U/C:H/I:H/A:H/CR:H/IR:M/AR:L/MAV:N/MAC:L/MPR:N/MUI:N/MS:U/MC:H/MI:H/MA:H"）。
-    v3.1はBaseメトリクスのみのベクターならbase_scoreのみを返し、Environmental系メトリクスが
-    含まれていれば environmental_score も併せて返す。v4.0はBase/Threat/Environmentalの区別なく
-    単一のスコアを返す仕様のため、渡したベクターに含まれるメトリクスがそのまま反映される。
+    To include environmental metrics (CR/IR/AR etc.), embed them in the vector string itself
+    (e.g. ".../S:U/C:H/I:H/A:H/CR:H/IR:M/AR:L/MAV:N/MAC:L/MPR:N/MUI:N/MS:U/MC:H/MI:H/MA:H").
+    For v3.1, a vector with Base metrics only returns base_score only; if Environmental metrics are
+    included, environmental_score is returned as well. v4.0 returns a single score regardless of
+    Base/Threat/Environmental, so the metrics in the given vector are reflected as they are.
 
-出力: 標準出力にJSON1行。パース失敗時は該当バージョンのオブジェクトに `"error"` フィールドを
-含め、スコアを捏造しない（実施メタデータ・指摘本文には、この出力をそのまま転記すること）。
+Output: one JSON line on stdout. On a parse failure the object for that version contains an `"error"`
+field and no score is fabricated (copy this output as is into the run metadata and the finding text).
 
-前提: `pip3 install -r scripts/requirements-cvss.txt` が必要（検証済みバージョンを固定している。
-未導入の場合はエラーメッセージでその旨を報告し、推測でスコアを埋めないこと。`references/core/common-principles.md`の
-「誠実な報告」原則に従う）。
+Prerequisite: `pip3 install -r scripts/requirements-cvss.txt` (pins the verified version. If it is not
+installed, report that through the error message and do not fill in scores by guesswork, per the
+"honest reporting" principle in `references/core/common-principles.md`).
 """
 
 import argparse
@@ -39,10 +39,10 @@ except ImportError:
     print(
         json.dumps(
             {
-                "error": "Pythonパッケージ 'cvss' が見つかりません。"
-                "`pip3 install -r scripts/requirements-cvss.txt` を実行してから"
-                "再実行してください。このエラーが解消できない場合はCVSSスコアを推測で埋めず、"
-                "「CVSS計算ツールが利用できないため未算出」と正直に報告してください。"
+                "error": "Python package 'cvss' not found. "
+                "Run `pip3 install -r scripts/requirements-cvss.txt` and try again. "
+                "If this error cannot be resolved, do not fill in CVSS scores by guesswork; "
+                "report honestly that the score was not calculated because the CVSS calculator is unavailable."
             }
         )
     )
@@ -53,19 +53,19 @@ def score_v3(vector: str) -> dict:
     try:
         c = CVSS3(vector)
     except CVSS3Error as e:
-        return {"vector": vector, "error": f"無効なCVSS v3.1ベクターです: {e}"}
+        return {"vector": vector, "error": f"invalid CVSS v3.1 vector: {e}"}
     except Exception as e:
-        return {"vector": vector, "error": f"CVSS v3.1の計算に失敗しました: {e}"}
+        return {"vector": vector, "error": f"CVSS v3.1 calculation failed: {e}"}
 
     result = {
         "vector": vector,
         "base_score": c.base_score,
         "base_severity": c.severities()[0],
     }
-    # Environmental系メトリクス（CR/IR/AR/MAV等）がベクター文字列に明示的に含まれている場合のみ、
-    # environmental_scoreも併記する（`c.metrics`は未指定分もBase値等で補完済みのため、入力文字列に
-    # 実際に書かれていたメトリクスだけを持つ`c.original_metrics`で判定する。未指定なら
-    # environmental_score は base_score と同値になり冗長なため省略する）。
+    # Add environmental_score only when Environmental metrics (CR/IR/AR/MAV etc.) are explicitly in the
+    # vector string (`c.metrics` is already filled with Base values for unspecified metrics, so decide by
+    # `c.original_metrics`, which holds only the metrics actually written in the input. If none are
+    # specified, environmental_score equals base_score and is omitted as redundant).
     env_metrics = {"CR", "IR", "AR", "MAV", "MAC", "MPR", "MUI", "MS", "MC", "MI", "MA"}
     specified = set(c.original_metrics.keys())
     if specified & env_metrics:
@@ -78,9 +78,9 @@ def score_v4(vector: str) -> dict:
     try:
         c = CVSS4(vector)
     except CVSS4Error as e:
-        return {"vector": vector, "error": f"無効なCVSS v4.0ベクターです: {e}"}
+        return {"vector": vector, "error": f"invalid CVSS v4.0 vector: {e}"}
     except Exception as e:
-        return {"vector": vector, "error": f"CVSS v4.0の計算に失敗しました: {e}"}
+        return {"vector": vector, "error": f"CVSS v4.0 calculation failed: {e}"}
 
     return {
         "vector": vector,
@@ -89,12 +89,12 @@ def score_v4(vector: str) -> dict:
     }
 
 
-# 自己テスト用の既知ベクター（期待値はいずれも一次資料で確認済み）。
-# v3.1側は実在CVEの公表スコア（Log4Shell/CVE-2021-44228、EternalBlue系、Heartbleed/CVE-2014-0160）、
-# v4.0側はFIRST.org公式のCVSS v4.0検証用ベクター集
-# （https://github.com/FIRSTdotorg/cvss-resources 配下 vectorFiles/reference-vectors・
-# reference-scores、全66,331件の中からBaseのみで一致を確認できた代表例）から採った。
-# `cvss`パッケージの新しいバージョンで計算結果が変わっていないかを確認するための回帰テスト。
+# Known vectors for the self-test (every expected value was checked against a primary source).
+# v3.1: published scores of real CVEs (Log4Shell/CVE-2021-44228, EternalBlue family, Heartbleed/CVE-2014-0160);
+# v4.0: FIRST.org's official CVSS v4.0 reference vectors
+# (vectorFiles/reference-vectors and reference-scores under https://github.com/FIRSTdotorg/cvss-resources;
+# representative examples out of all 66,331 confirmed to match with Base metrics only).
+# A regression test that the results do not change with a newer version of the `cvss` package.
 _SELF_TEST_CASES = [
     (
         "v3",
@@ -107,7 +107,7 @@ _SELF_TEST_CASES = [
         "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
         "base_score",
         8.8,
-    ),  # EternalBlue/CVE-2017-0144(NVD公表値)
+    ),  # EternalBlue/CVE-2017-0144 (NVD published value)
     (
         "v3",
         "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
@@ -151,35 +151,35 @@ def run_self_test() -> int:
             failures.append((version, vector, field, expected, result))
     if failures:
         print(
-            f"自己テスト失敗: {len(failures)}/{len(_SELF_TEST_CASES)}件が不一致です。"
-            "`cvss`パッケージのバージョンが想定と異なる可能性があります。",
+            f"self-test failed: {len(failures)}/{len(_SELF_TEST_CASES)} case(s) do not match. "
+            "The `cvss` package version may differ from the expected one.",
             file=sys.stderr,
         )
         for f in failures:
             print(f"  {f}", file=sys.stderr)
         return 1
     print(
-        f"自己テスト成功: {len(_SELF_TEST_CASES)}/{len(_SELF_TEST_CASES)}件が一致しました。"
+        f"self-test passed: {len(_SELF_TEST_CASES)}/{len(_SELF_TEST_CASES)} case(s) match."
     )
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="CVSS v3.1 / v4.0 ベクター文字列からスコアを計算する（web-security-checklist SKILL用）"
+        description="Calculate scores from CVSS v3.1 / v4.0 vector strings (for the web-security-checklist skill)"
     )
     parser.add_argument(
         "--v3-vector",
-        help="CVSS v3.1のベクター文字列（例: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H）",
+        help="CVSS v3.1 vector string (e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H)",
     )
     parser.add_argument(
         "--v4-vector",
-        help="CVSS v4.0のベクター文字列（例: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H）",
+        help="CVSS v4.0 vector string (e.g. CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H)",
     )
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="既知ベクターで計算結果を検証する（依存パッケージの更新確認用。CI/導入確認で実行）",
+        help="verify the results with known vectors (to check dependency updates; run in CI / after installation)",
     )
     args = parser.parse_args()
 
@@ -188,7 +188,7 @@ def main():
 
     if not args.v3_vector and not args.v4_vector:
         parser.error(
-            "--v3-vector と --v4-vector のうち少なくとも一方を指定してください。"
+            "specify at least one of --v3-vector and --v4-vector."
         )
 
     output = {}

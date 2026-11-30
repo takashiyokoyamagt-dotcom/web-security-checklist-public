@@ -1,8 +1,8 @@
 # Claude Code
 
-Claude Codeは基準環境で、環境差分はない。入口は`SKILL.md`で、モードごとの読込と予算は`manifest.json`に定める。
+Claude Code is the reference environment and has no environment differences. The entry point is `SKILL.md`; what each mode reads and its budget are defined in `manifest.json`.
 
-- 導入: `web-security-checklist/`をClaude Codeのスキルの置き場所（例: `~/.claude/skills/`、プロジェクトの`.claude/skills/`）に置く。
-- 提供範囲: モード1・2・3のすべて（AskUserQuestion、サブエージェント、シェル、ファイル書き込み、Artifactを使う）。
+- Installation: put `web-security-checklist/` in a Claude Code skills location (for example `~/.claude/skills/`, or the project's `.claude/skills/`).
+- Scope provided: all of modes 1, 2 and 3 (uses AskUserQuestion, subagents, the shell, file writes and Artifacts).
 
-Claude Code固有の差分が生じたら、このフォルダに置き、`SKILL.md`から参照する。
+If a Claude Code-specific difference arises, put it in this folder and refer to it from `SKILL.md`.

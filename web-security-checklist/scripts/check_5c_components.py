@@ -1,39 +1,51 @@
 #!/usr/bin/env python3
-"""5cの機械判定。修正案のdiffから近接するhunkのペアと連結成分を求め、5c補足3を使うかを決める。
+"""Mechanical 5c decision. Finds pairs of nearby hunks and connected components from the proposed-fix
+diffs and decides whether to use 5c supplement 3.
 
 Usage:
   python3 check_5c_components.py --members members.json --target TARGET_DIR DIFFS.jsonl [DIFFS.jsonl ...]
          [--strip-hyphen] [--json OUT.json]
+  python3 check_5c_components.py --integrated integrated.diff --work WORK [--target TARGET_DIR]
   python3 check_5c_components.py --self-test
 
-入力:
-- members.json: 5b後の項目（群と単独項目）ごとの構成一時ID。例 {"F1": ["I3", "U1"], "F2": ["R0104"]}
-  （finding-arbiter.md 5b補足2の`members.json`と同じ）。
-- DIFFS.jsonl: 1指摘＝JSON1行。一時IDは`tmp_id`・`tmp`・`n`・`id`のどれか、diffは`diff`・
-  `fix_suggestion_check.diff`・文字列の`fix_suggestion_check`内のdiff（最初の`--- `か`@@`の行から後）・
-  `fix_suggestion`（文字列）の順で最初にあるもの、位置のヒントは
-  `corrected_file_line`・`file_line`。BLUEの出力（`out/blue-NN.jsonl`）や`findings-log.jsonl`をそのまま渡せる。
-  JSONとして読めない行は無視する。同じ一時IDが複数の行にあれば、後の行を使う。
-  --strip-hyphenで一時IDのハイフンを除いて members と照合する。
-- --target: 監査対象のディレクトリ。`@@`の無いdiff断片（finding-pipeline.md 手順3で認める形）の位置を、
-  `locate_snippet.py`と同じ方法で対象のファイルから求めるのに使う。
+Input:
+- members.json: the member temp IDs of each item after 5b (groups and single items). E.g.
+  {"F1": ["I3", "U1"], "F2": ["R0104"]} (same as `members.json` in finding-arbiter.md 5b supplement 2).
+- DIFFS.jsonl: one finding = one JSON line. The temp ID is one of `tmp_id` / `tmp` / `n` / `id`; the diff
+  is the first present of `diff`, `fix_suggestion_check.diff`, the diff inside a string
+  `fix_suggestion_check` (from the first `--- ` or `@@` line on), `fix_suggestion` (string); the location
+  hint is `corrected_file_line` / `file_line`. BLUE output (`out/blue-NN.jsonl`) or `findings-log.jsonl`
+  can be passed as is. Lines that are not valid JSON are ignored. If a temp ID is on several lines, the
+  later line wins. --strip-hyphen removes hyphens from temp IDs before matching against members.
+- --target: the audit target directory. Used to locate diff fragments without `@@` (the form allowed in
+  finding-pipeline.md step 3) in the target files, the same way as `locate_snippet.py`.
 
-判定（finding-arbiter.md 5c・5c補足3）:
-- 位置: `@@`付きのhunkは、変更行（削除行の旧行番号。削除を伴わない追加行は挿入位置の前後の旧行）の
-  最小〜最大をhunkの範囲とする。新規ファイル（`/dev/null`）は行0。`@@`の無い断片は、旧側（文脈行と
-  `-`行）を、ファイル見出し（`--- a/…`）か位置のヒントの最初のファイルで探し、旧側が連続して見つかれば
-  変更行の位置、飛び飛びなら見つかった範囲全体とする。見つからないとき・旧側が無いとき（全行`+`）は、
-  位置のヒントの行範囲を使う（`unlocated`に表示）。ファイル名は`a/`・`b/`・`./`を除いて比べる。
-- ペア: 別の項目の、同じファイルの範囲どうしで、重なるか、間が3行以内（差が4以下）のもの。
-- 連結成分: ペアでつながる項目の集まり。diffの無い項目は1件の成分とする。
-- DECISION: 最大の連結成分の項目数が全項目数の過半なら`synth`（5c補足3: 群ごとにSYNTHへ委任）、
-  そうでなければ`sequential`（5c(a)〜(c)の逐次合成。ペアの無い項目は個別提示）。
-  判断を挟まない。Arbiterはこの出力に従い、`synth`のときは報告書9節に規定の手順として書く。
+Decision (finding-arbiter.md 5c, 5c supplement 3):
+- Location: for a hunk with `@@`, the hunk range is the minimum to maximum of the changed lines (old line
+  numbers of removed lines; for additions without removals, the old lines before and after the insertion
+  point). A new file (`/dev/null`) is line 0. For a fragment without `@@`, the old side (context lines and
+  `-` lines) is searched in the file of the file header (`--- a/...`) or the first file of the location
+  hint; if the old side is found contiguously, the changed lines' positions are used, if scattered, the
+  whole found range. If not found, or there is no old side (all lines `+`), the location hint's line range
+  is used (shown under `unlocated`). File names are compared without `a/`, `b/`, `./`.
+- Pair: ranges of different items in the same file that overlap or are at most 3 lines apart
+  (difference 4 or less).
+- Connected component: items linked by pairs. An item without a diff is a component of 1.
+- DECISION: `synth` if the largest connected component holds more than half of all items (5c supplement 3:
+  delegate each group to SYNTH), otherwise `sequential` (sequential merge per 5c(a)-(c); items without
+  pairs are presented individually). No judgement involved. The Arbiter follows this output and, for
+  `synth`, writes it in report section 9 as the prescribed procedure.
 
-BLUEの確定diffは`@@`付きが必須（finding-pipeline.md 手順3）。`@@`の無いdiffの一時IDはWARNで列挙する
-（判定は上の方法で続ける）。
-出力: ペア一覧、連結成分、`DECISION:`の行。rc0=判定完了、rc2=入力エラー。membersに無い一時IDのdiffは
-WARNとして表示し判定に含めない。membersの一時IDに1つもdiffが合わないときもWARN。
+--integrated (5c supplement 2; finding-arbiter.md): every change block (a run of `-`/`+` lines) of BUILDER's integrated
+diff must be tied to a finding: its old-side lines are within NEAR lines of a changed range of a finding's diff (the
+`diff` of the members in WORK/findings-log.jsonl, the `group.diff` files under WORK/synth/) or of a member's
+`file_line`, in the same file. Untied blocks are NG (rc1): BUILDER lists such changes as suggestions in NOTES.md
+instead of applying them.
+BLUE's final diff must have `@@` (finding-pipeline.md step 3). Temp IDs whose diff has no `@@` are listed as
+WARN (the decision continues with the method above).
+Output: pair list, connected components, the `DECISION:` line. rc0 = decision made, rc2 = input error.
+Diffs of temp IDs not in members are shown as WARN and not included in the decision. WARN also when no
+diff matches any temp ID of members.
 Stdlib only, Python 3.9+.
 """
 import argparse
@@ -128,6 +140,52 @@ def header_ranges(path, lines):
         prev = line
     if cur and cur[1] is not None:
         out.append(tuple(cur))
+    return out
+
+
+def change_blocks(lines):
+    """Old-side line ranges [(lo, hi)] of the change blocks of one file's diff lines (pure insertions: the old lines
+    before and after the insertion point)."""
+    out, cur, old_ln = [], None, 0
+    for line in lines:
+        m = HUNK.match(line)
+        if m or not line.startswith(("-", "+")):
+            if cur:
+                out.append(tuple(cur))
+            cur = None
+            if m:
+                old_ln = int(m.group(1))
+            elif line.startswith(" ") or line == "":
+                old_ln += 1
+        elif line.startswith("-"):
+            cur = [old_ln, old_ln] if cur is None else [cur[0], old_ln]
+            old_ln += 1
+        elif cur is None:
+            cur = [max(old_ln - 1, 0), old_ln]
+    if cur:
+        out.append(tuple(cur))
+    return out
+
+
+def untied_changes(work, diff, target=None):
+    """Change blocks of the integrated diff not tied to any finding (see --integrated): ["file:lo-hi", ...]"""
+    with open(os.path.join(work, "members.json"), encoding="utf-8") as f:
+        ids = {str(t) for ts in json.load(f).values() for t in ts}
+    tied = []
+    with open(os.path.join(work, "findings-log.jsonl"), encoding="utf-8") as f:
+        for row in (json.loads(s) for s in f if s.strip()):
+            if str(row.get("tmp_id")) in ids:
+                tied += diff_ranges(row.get("diff") or "", row.get("file_line") or "", target)[0]
+                tied += parse_hint(row.get("file_line") or "")
+    for root, _, files in os.walk(os.path.join(work, "synth")):
+        if "group.diff" in files:
+            with open(os.path.join(root, "group.diff"), encoding="utf-8") as f:
+                tied += diff_ranges(f.read(), "", target)[0]
+    out = []
+    for path, lines in split_files(strip_fence(diff.replace("\r\n", "\n"))):
+        for lo, hi in change_blocks(lines):
+            if not any(f == path and a - NEAR <= hi and lo <= b + NEAR for f, a, b in tied):
+                out.append("%s:%d-%d" % (path, lo, hi))
     return out
 
 
@@ -245,7 +303,8 @@ def row_id(row):
 
 
 def embedded_diff(text):
-    """BLUEの`fix_suggestion_check`は判定文の後にdiffが続く文字列のことがある。最初の`--- `か`@@ `の行から後を返す。"""
+    """BLUE's `fix_suggestion_check` may be a string where the diff follows the verdict text.
+    Returns everything from the first `--- ` or `@@ ` line on."""
     lines = text.split("\n")
     for i, l in enumerate(lines):
         s = l.lstrip()
@@ -405,6 +464,24 @@ def self_test():
         r = analyze({"F1": ["A"], "F2": ["B"]}, {"A": (frag, "r/s.js:8-12"), "B": (miss, "r/s.js:3-4")}, td)
         assert r["pairs"] == [] and r["unlocated"] == ["B"], r  # 10 vs 3-4: 5 lines between
         assert r["no_header"] == ["A", "B"], r
+        # --integrated: change blocks of the integrated diff must lie near a finding's diff or file_line
+        w = os.path.join(td, "w")
+        os.makedirs(os.path.join(w, "synth", "F2"))
+        with open(os.path.join(w, "members.json"), "w", encoding="utf-8") as f:
+            json.dump({"F1": ["A"], "F2": ["B", "C"]}, f)
+        with open(os.path.join(w, "findings-log.jsonl"), "w", encoding="utf-8") as f:
+            for r in ({"tmp_id": "A", "file_line": "x.js:10-12", "diff": d1}, {"tmp_id": "B", "file_line": "d.txt:30"},
+                      {"tmp_id": "Z", "file_line": "z.js:1", "diff": d3.replace("x.js", "z.js")}):
+                f.write(json.dumps(r) + "\n")
+        with open(os.path.join(w, "synth", "F2", "group.diff"), "w", encoding="utf-8") as f:
+            f.write(d4)
+        integ = ("diff --git a/x.js b/x.js\nindex 1..2 100644\n--- a/x.js\n+++ b/x.js\n@@ -1,16 +1,16 @@\n-h\n+H\n"
+                 + "".join(" c%d\n" % i for i in range(2, 9)) + "-i\n+I\n c10\n-b\n+B\n c12\n c13\n c14\n-o\n+O\n c16\n"
+                 + d4 + "--- a/d.txt\n+++ b/d.txt\n@@ -28,3 +28,4 @@\n a\n b\n+c\n d\n"
+                 + d3.replace("x.js", "z.js"))
+        assert change_blocks(dict(split_files(integ.split("\n")))["x.js"]) == [(1, 1), (9, 9), (11, 11), (15, 15)]
+        assert untied_changes(w, integ) == ["x.js:1-1", "z.js:40-40"], untied_changes(w, integ)  # 9, 15: within 3
+        assert main(["--integrated", os.path.join(w, "members.json"), "--work", w]) == 0  # no diff blocks
     print("self-test OK")
     return 0
 
@@ -416,10 +493,22 @@ def main(argv=None):
     ap.add_argument("--target", help="audited directory, used to locate diff fragments without @@")
     ap.add_argument("--strip-hyphen", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--integrated", help="BUILDER's integrated diff: check that every change block is tied to a finding")
+    ap.add_argument("--work", help="with --integrated: the work directory (members.json, findings-log.jsonl, synth/)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
+    if a.integrated:
+        if not a.work:
+            print("error: --integrated needs --work", file=sys.stderr)
+            return 2
+        with open(a.integrated, encoding="utf-8") as f:
+            bad = untied_changes(a.work, f.read(), a.target)
+        for b in bad:
+            print("NG: change not tied to a finding (list it in NOTES.md as a suggestion, not applied): " + b)
+        print("RESULT: %s" % ("NG (%d)" % len(bad) if bad else "OK"))
+        return 1 if bad else 0
     if not a.members or not a.diffs:
         print("error: --members and at least one DIFFS.jsonl are required", file=sys.stderr)
         return 2

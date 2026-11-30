@@ -1,24 +1,24 @@
-# 変更ファイル → チェックカテゴリ 対応表（モード2のスコープ絞り込み用）
+# Changed files → check categories mapping (for narrowing the scope in mode 2)
 
-モード2（監査レビュー）では、差分に含まれるファイルからこの表で関連カテゴリを推定し、
-該当するカテゴリのRed/Blue Teamペアだけを起動します。判断に迷う場合や複数カテゴリにまたがる場合は、
-広めに（関連しそうなものは含める方向で）判定してください。見落としの方が誤検知より悪影響が大きいためです。
+In mode 2 (audit review), estimate the relevant categories from the files in the diff with this table,
+and launch only the Red/Blue Team pairs of the applicable categories. When in doubt, or when a change spans several categories,
+decide broadly (in the direction of including anything that may be relevant), because a miss does more harm than a false positive.
 
-| 変更内容の特徴（ファイル名・内容のパターン） | 起動するカテゴリ |
+| Features of the change (file name and content patterns) | Categories to launch |
 | --- | --- |
-| SQL文字列、ORMのクエリ/リポジトリ層、`*.sql`、マイグレーションファイル、DB接続設定 | 入力値検証、データベース |
-| ログイン、サインアップ、パスワードリセット、認証ミドルウェア、JWT/セッション周り | 認証、セッション管理 |
-| ルーティング定義、権限チェック/ミドルウェア、`role`/`permission`関連、管理画面 | アクセス制御・認可 |
-| フォーム入力処理、APIのリクエストパース、ファイルアップロード処理 | 入力値検証、ファイルアップロード・ファイル操作 |
-| 暗号化処理、トークン生成、APIキー/シークレットの参照箇所、環境変数の追加 | 暗号・秘密情報管理 |
-| エラーハンドラ、例外処理、ロギング設定 | エラー処理・ログ |
-| CORS設定、セキュリティヘッダ、HTTPS/TLS設定、`.env`/設定ファイル | 通信・セキュリティ設定 |
-| `package.json`/`requirements.txt`/`pom.xml`等の依存追加・更新 | 依存関係管理 |
-| ページネーション、一覧取得API、リクエストbodyからモデルを更新する処理 | ビジネスロジック・API設計、アクセス制御・認可 |
+| SQL strings, ORM query/repository layer, `*.sql`, migration files, DB connection settings | Input Validation, Database |
+| Login, sign-up, password reset, authentication middleware, JWT/session handling | Authentication, Session Management |
+| Route definitions, permission checks/middleware, `role`/`permission`-related code, admin screens | Access Control / Authorization |
+| Form input handling, API request parsing, file upload handling | Input Validation, File Handling |
+| Encryption, token generation, references to API keys/secrets, added environment variables | Cryptography & Secrets Management |
+| Error handlers, exception handling, logging configuration | Error Handling & Logging |
+| CORS settings, security headers, HTTPS/TLS settings, `.env`/configuration files | Transport & Configuration |
+| Added or updated dependencies in `package.json`/`requirements.txt`/`pom.xml` etc. | Dependency / SCA |
+| Pagination, list APIs, code that updates a model from the request body | Business Logic & API, Access Control / Authorization |
 
-## 判定に迷う場合の指針
-- 差分が小さくカテゴリが自明でない場合でも、**入力値検証とアクセス制御は多くの機能に関わるため、
-  他のカテゴリが1つでも該当するなら合わせて起動することを基本とする**（この2つは横断的に効くため）。
-- 純粋なUIの見た目変更（CSS、文言修正のみ等）でロジック・データフローに変更がない場合は、
-  カテゴリを起動せず「セキュリティ上の影響なし」として即座に判定してよい（コスト削減）。
-- 迷ったらユーザーに「このカテゴリも対象に含めますか？」と確認してもよい。
+## Guidance when in doubt
+- Even when the diff is small and the category is not obvious, **input validation and access control are involved in many features, so
+  as a rule launch them as well whenever at least one other category applies** (these two have cross-cutting effects).
+- For a purely visual UI change (CSS, wording fixes only, etc.) with no change to logic or data flow,
+  you may skip launching categories and judge it immediately as "no security impact" (cost saving).
+- When in doubt, you may ask the user "Should this category be included as well?".

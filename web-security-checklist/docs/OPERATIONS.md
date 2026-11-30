@@ -1,325 +1,323 @@
-# モード2/3 運用ガイド — 長時間マルチエージェント実行の中断耐性
+# Mode 2/3 operations guide — resilience to interruptions in long multi-agent runs
 
-> **これはSKILL.md本体の指示ではありません。** SKILL.mdの手順に追加のルールを課すものではなく、
-> モード2・モード3を実際に運用する際に役立つ、オーケストレータ（このSKILLを使うAgent自身）向けの
-> 運用ノウハウ集です。実行基盤（API利用制限・ローカルマシンの状態・ウォッチドッグ等）に起因する
-> 事象への対処法をまとめており、`references/`のチェック項目やSKILL.mdの判定基準とは独立しています。
-> ただし5節（モード3 実行チェックリスト）は、`references/`の規則の要約と推奨を含み、
-> `references/core/agent-roles.md`から参照されます。
+> **This is not an instruction of SKILL.md itself.** It adds no rules to the procedures in SKILL.md;
+> it is a collection of operational know-how for the orchestrator (the Agent that uses this skill)
+> that helps when actually operating mode 2 and mode 3. It covers how to handle events caused by the
+> execution platform (API usage limits, the state of the local machine, watchdogs, etc.) and is independent
+> of the check items in `references/` and the criteria in SKILL.md.
+> However, section 5 (mode 3 run checklist) contains summaries of rules in `references/` and recommendations,
+> and is referred to from `references/core/agent-roles.md`.
 
-対応する一次資料:
+Corresponding primary source:
 `~/.claude/skills/web-security-checklist-workspace/iteration-2/verification-report.md`
-（「Iteration 2で新たに観測された事象」節・「今後の推奨事項」節）
+(the "Events newly observed in Iteration 2" section and the "Recommendations" section)
 
 ---
 
-## 1. 前提: モード2/3は中断リスクが実務上無視できない
+## 1. Premise: in practice, the risk of interruption in modes 2/3 cannot be ignored
 
-モード2（監査レビュー）・モード3（総合監査）は、Red Team/Blue Team（モード3ではArbiterも）を
-起動するマルチエージェント構成であり、特にモード3は全11カテゴリ×Red/Blueで最大22エージェントに
-達しうる。この規模になると、実行時間は数十分、トークン消費は数十万規模になることがあり、実行時間が
-長くなるほど、Agent自身の処理とは無関係な外形的要因（実行基盤側の制約や環境の状態変化）によって
-実行が中断される確率も上がる。
+Mode 2 (audit review) and mode 3 (full audit) are multi-agent setups that start a Red Team and a Blue Team
+(and, in mode 3, an Arbiter); mode 3 in particular can reach up to 22 agents with all 11 categories × Red/Blue.
+At this scale, a run can take tens of minutes and consume hundreds of thousands of tokens, and the longer
+the run, the more likely it is to be interrupted by external factors unrelated to the Agent's own processing
+(constraints of the execution platform or changes in the state of the environment).
 
-Iteration 2の検証実行では、モード3（総合監査）の1回の実行が、実際に**計4回の中断・再開**を経験した。
-これはSKILL.mdの設計上の欠陥ではなく、長時間・大規模なマルチエージェント実行につきものの実務上の
-リスクである。オーケストレータは「中断は起こりうるもの」という前提で運用する必要がある。
-
----
-
-## 2. 実際に観測された7つの障害パターン
-
-以下の(1)〜(3)が、上記のモード3(総合監査)実行における計4回の中断の内訳である
-（週次APIレート上限1回・スリープ2回・ウォッチドッグタイムアウト1回）。(4)・(5)はこれとは別に
-モード2(eval2、PRレビュー)の実行で、(6)はさらに別のモード3実行で、それぞれ個別に観測された
-事象であり、いずれも上記の計4回の中断には含まれない。(7)は、実アプリ2本のモード3試験（run6。
-`docs/HISTORY.md`43節）で観測した事象で、これも上記の計4回の中断には含まれない。(1)に追記した
-run6のNodeGoatの週次利用制限（HTTP 429）での停止も、上記の計4回の中断には含まれない。
-
-### (1) 週次APIレート上限への到達
-
-- **何が起きるか**: Red/Blue Teamのサブエージェントを多数起動している最中に、APIの週次利用制限に
-  到達し、一部のサブエージェント（Iteration 2ではBlue Team側）が実行途中で停止する。
-- **どう気づくか**: サブエージェントからのAgent戻り値がエラーやレート制限を示す内容になる、または
-  該当エージェントが応答不能のまま進捗が止まる。
-- **どう復旧するか**: 制限解除を待ってから、停止したサブエージェントのみを再起動する。全体を
-  最初からやり直す必要はない。どのカテゴリ/エージェントが未完了かを整理してから再開する。
-- **並行して動いていた担当が一斉に止まったとき（run6のNodeGoatで観測した追加事項。HTTP 429）**: 週次の
-  利用制限により、5e専用監査（AUDIT5E）11体とSCA-SYNTH 1体が停止し、約1時間35分中断した（ユーザーの
-  「再開して」で再開）。上の復旧に次を加える。
-  - 症状: 並行して動かしていた複数の担当が、HTTP 429（利用制限）を示すエラーで終わる。完了した担当と、
-    出力が無いまま終わった担当が混在する。
-  - 停止した担当の特定: 担当ごと（5e監査なら指摘ごと）の結果ファイル（4節の即時ファイル永続化で保存した
-    もの）の有無で判別する。結果ファイルがある担当は完了済みで、出力を捨てず、再実行しない。結果ファイルが
-    無く、429のエラーで終わった担当だけを再起動する。
-  - 待機: 利用制限が解除されるまで、再起動を始めずに待ってよい。ユーザーの再開の指示を待ち、待機中に
-    再起動を繰り返さない。
-  - 記録: 再起動した担当は`delegation-log.jsonl`に`fb:"retry"`の行で追記し、`note`に「週次利用制限
-    （429）で停止→再起動」と書く（`SendMessage`での再開は従来どおり`n:0`の1行）。`run-log.txt`に停止と
-    再開の時刻を書く。報告書は、9節の運用上の逸脱に停止と再開（停止した担当と再起動した担当の数）を書き、
-    2節の所要時間に「中断（約X時間Y分）を含む」と注記する。
-  - 試行の数え方: 429で停止した起動は、`references/pipeline/finding-final.md`5d補足（未執筆項目）の「試行を
-    合計2回」にも、5eの最大3ラウンドにも数えない。再起動した起動を、停止した起動と同じ試行・ラウンドとして扱う。
-
-### (2) ローカルマシンのスリープによる中断
-
-- **何が起きるか**: 実行環境（ローカルマシン）がスリープ状態に入り、実行中のセッション・
-  サブエージェントの処理が中断される。
-- **どう気づくか**: 進捗が更新されないまま時間だけが経過する。セッション再開後のタイムスタンプに
-  不自然な空白がある。
-- **どう復旧するか**（※この復旧手順は一次資料に実測記録がない一般的な推奨運用です）: マシンの
-  スリープを解除し、セッションを再開する。長時間のモード3実行を見込む場合は、事前にユーザーへ
-  「実行中はマシンをスリープさせないでほしい」旨を伝えておくと中断そのものを避けやすい。
-
-### (3) ストリームウォッチドッグのタイムアウト
-
-- **何が起きるか**: 「一定時間（Iteration 2の実測では600秒程度）進捗が出力されない」という条件で
-  ストリームウォッチドッグが働き、実行がタイムアウトとして打ち切られる。Iteration 1では観測され
-  なかった、Iteration 2で新たに確認されたパターン。
-- **どう気づくか**: サブエージェントの処理が長時間（大きいファイルの精査やRed/Blue間の詳細な
-  検証など）出力なしで続いていたところ、突然セッションが終了扱いになる。
-- **どう復旧するか**（※この復旧手順は一次資料に実測記録がない一般的な推奨運用です）: 該当の
-  サブエージェント（agentId）に対して`SendMessage`で再開を指示する。処理内容自体をやり直す必要は
-  なく、直前の状態から継続できることが多い。長時間無出力になりそうな処理（大規模ファイルの一括
-  精査等）は、可能であれば途中経過を逐次出力させ、無言のまま長時間処理し続けることを避ける。
-
-### (4) 再開時のスクラッチディレクトリ変化による成果物の出力先ズレ
-
-> **この事象はモード3(eval3)ではなく、モード2(eval2、PRレビュー)の実行時に観測されたものです。**
-> 上記(1)〜(3)がモード3(総合監査)実行における計4回の中断の内訳であるのに対し、この(4)は別の
-> モード2実行での単発の観測事例であり、モード3の中断回数には含まれない。ただし、スクラッチ
-> ディレクトリの変化はモード2・モード3を問わず起こりうる一般的な事象であるため、予防策は
-> 引き続きどちらのモードでも有効な運用として記載する。
-
-- **何が起きるか**: 中断からの再開後、サブエージェントの作業ディレクトリ（スクラッチディレクトリ）が
-  中断前と変わることがある。この状態に気づかず相対パスで成果物を書き込むと、当初指定していた
-  絶対パスとは異なる一時ディレクトリに成果物が出力されてしまう。
-- **どう気づくか**: 再開後に生成された成果物が、指定した絶対パスに見当たらない。別の一時ディレクトリに
-  同名ファイルが存在していないか確認する。
-- **どう復旧するか**: 正しい出力先（当初指定した絶対パス）を確認し、誤った場所に出力された成果物を
-  オーケストレータが正しい場所へ手動でコピーする。再発防止のため、再開を指示する際は保存先パスを
-  絶対パスで改めて明示する（次節「予防的な運用の工夫」も参照）。
-
-### (5) サブオーケストレータが自身の子エージェントの完了を待たずに終了する
-
-> **この事象はIteration 5のモード2(eval2、PRレビュー)実行時に新たに観測されたものです。**
-> (1)〜(3)のような実行基盤側の制約（レート制限・スリープ・ウォッチドッグ）とは異なり、
-> オーケストレータ（Agent自身）の振る舞いに起因する障害である点が(1)〜(4)と異なる。
-
-- **何が起きるか**: モード2/3の実行で、あるサブエージェント（以下「サブオーケストレータ」、
-  例えばBlue Team起動〜Arbiter集約までを任されたエージェント）が、自身がさらに起動した
-  子エージェント（Blue Teamの個別カテゴリ担当等）の完了を待たずに、自身のターンを
-  正常終了扱いで終える場合がある。この状態で子エージェントが後から完了すると、その完了通知は
-  （本来受け取るべきだったサブオーケストレータではなく）**さらに上位のオーケストレータ
-  （トップレベルセッション、または他の中間オーケストレータ）に直接届く**。子エージェントの結果を
-  永続化する予定だったサブオーケストレータは既に終了しているため、何も手を打たなければその結果は
-  誰にも保存されないまま失われる。
-- **どう気づくか**: サブオーケストレータの起動元（親）が、そのサブオーケストレータからの完了通知
-  「後」に、身に覚えのない別のtask-notification（例:「Blue Team ○○」のような、自分が直接起動した
-  覚えのないエージェントの完了通知）を受け取る。これはそのサブオーケストレータが起動した孫世代の
-  エージェントの通知が、宛先を失って自分（祖父母世代）に届いていることを意味する。
-- **どう復旧するか**: 孫世代の完了通知を受け取った時点のオーケストレータが、その内容を**直ちに**
-  該当する中間データファイル（`docs/OPERATIONS.md`4節の「カテゴリ単位での即時ファイル永続化」の
-  原則通り）へ保存する。他のサブエージェントの完了を待つ、次の指示を検討する等の作業より優先する。
-  保存後、残りの作業（Arbiter集約等、サブオーケストレータが本来行うはずだった後続処理）だけを
-  担当する新しいエージェントを起動し、「対象データは既に永続化済みなので読み直すだけでよく、
-  Red/Blue Team自体は再実行不要」と明示して引き継ぐ。全体の再実行は不要。
-- **予防策**: サブオーケストレータを起動する指示文に、「自身が起動した子エージェント（Blue Team等）
-  全ての完了通知を受け取り、その結果を永続化し終えるまで、自身のターンを終了しないこと」を
-  明記しておくと、この障害自体の発生を減らせる可能性がある（Iteration 5時点では未検証の予防策）。
-
-### (6) heredoc+ループのバックグラウンド実行が、長時間アイドルでstdinパイプを失い停止する
-
-> **この事象はモード3(総合監査)実行時、CVSSスコア算定バッチ処理（`scripts/calculate_cvss.py`を
-> 用いた約34件のCVSSベクトルの一括採点）の実行中に観測されたものです。** (1)〜(3)のような計4回の
-> 中断の内訳には含まれず、(4)・(5)ともモード・状況が異なる、独立した単発の観測事例である。一次資料に
-> 複数回の実測記録があるわけではないため、以下の復旧手順は（※この復旧手順は一次資料に実測記録が
-> ない一般的な推奨運用です）に該当する。
-
-- **何が起きるか**: Bashツールでheredoc（`cat > file <<'EOF' ... EOF`）を使って入力データファイルを
-  書き込み、続けて同じ呼び出し内でそのファイルを読みながらループ処理（各行をスクリプトへ順次渡す）を
-  行うような、複数行にまたがる一括処理を、インラインタイムアウトを超えたためバックグラウンド実行に
-  切り替えた。その後セッションが数時間単位でアイドル（実行環境の一時停止相当）になり、再開後に
-  出力ファイルを確認すると、想定所要時間をはるかに超えているにもかかわらず0バイトのままだった。
-  `ps aux`で確認すると、heredocの`cat`プロセス（引数なしの素の`cat`、親はバックグラウンド化された
-  evalシェル）がCPUを消費せず生存し続けており、stdinの入力を待ったまま止まっていた。ヒアドキュメントの
-  stdin配線が長時間のアイドル・一時停止を挟んだことで機能しなくなり、入力ファイル書き込みという
-  最初の一歩から一切先へ進めていなかった（ループ内で呼ぶはずだった`python3 calculate_cvss.py`は
-  一度も起動されていなかった）。バックグラウンドタスクは、該当プロセスを手動でkillした後にようやく
-  `status: failed`（exit code 1）として報告された。
-- **どう気づくか**: バックグラウンド実行にしたコマンドの出力ファイルのサイズ・内容を確認しても、
-  想定所要時間を大幅に超えて0バイト・空のままである。`ps aux`で該当プロセスを確認すると、CPU使用率が
-  ほぼ0のまま`cat`（heredocの実体）が生存しており、本来後続で起動されるはずの実行コマンド（今回は
-  `python3`）のプロセスが一つも見当たらない。
-- **どう復旧するか**（※この復旧手順は一次資料に実測記録がない一般的な推奨運用です）: 停止している
-  `cat`プロセスおよびその親のバックグラウンド化されたシェルプロセスを`kill -9`で終了させ、同じ
-  ロジックを再実行する。再実行時は、heredoc+ループのような複数行構文を1回のバックグラウンドBash
-  呼び出しに詰め込む代わりに、(a) 短時間で完了しきる範囲に留めてバックグラウンド化そのものを避けるか、
-  (b) 入力ファイルの作成はシェルパイプを経由しないWriteツールに分離し、実行ループだけを別の単純な
-  Bash呼び出しに切り出すか、いずれかを選ぶ。また、セッションが長時間アイドル・一時停止を挟んだ疑いが
-  ある場合は、バックグラウンドコマンドが本当に進行しているとみなさず、`ps`でプロセスの生存とCPU
-  消費を確認したうえで、経過時間に対して出力が皆無であれば速やかに再実行する。
-
-### (7) 同時に起動できるサブエージェントの数の上限に当たる
-
-> **この事象はrun6（NodeGoat・RealWorld Express）のモード3で観測したものです。** 5節の
-> 「同時起動の上限で待つ」の根拠となる事例で、実行環境の制約に起因する。
-
-- **何が起きるか**: 実行環境にはサブエージェントの同時起動数の上限がある（run6の環境では20体）。
-  上限を超えて起動しようとすると、「Concurrent subagent limit reached. You can run 20 subagents at once.
-  Do not retry.」で起動が拒否される。run6では、NodeGoat（5eの対象33件）でもRealWorld（28体）でも5eの専用監査の起動で当たった。
-- **どう気づくか**: Agentの起動がこのメッセージで拒否され、その担当は起動されていない。
-- **どう復旧するか**: 拒否された起動を再試行のループにしない（メッセージも再試行しないよう求めている）。
-  実行中の担当の完了通知を待ち、完了した結果を担当ごとに保存してから（4節の即時ファイル永続化）、空きが
-  できた数だけ、1体ずつ起動する。run6のRealWorldでは、第1波の20体を起動し、第2波の8体は第1波の完了に
-  合わせて1体ずつ起動した。第1波を最初から上限以下の数に分けて起動してもよい。
-- **どう記録するか**: `delegation-log.jsonl`には、逐次起動した担当を、起動ごとに1行（`n:1`）、または
-  同じ役割の分をまとめて1行（`n`は体数。run6のRealWorldは第2波の8体を1行にまとめた）で追記し、`note`に
-  「同時起動上限のため逐次起動」と書く（`fb`は`none`のまま。上限による拒否は再試行ではない）。拒否された起動は、実際には
-  起動されていないので、`n`にも報告書2節の委任エージェント実績にも数えない。
+In the Iteration 2 verification run, a single mode 3 (full audit) run actually went through **4 interruptions and resumptions in total**.
+This is not a design flaw of SKILL.md but a practical risk that comes with long, large multi-agent runs.
+The orchestrator must operate on the premise that "interruptions can happen".
 
 ---
 
-## 3. オーケストレータが取るべき予防的な運用の工夫
+## 2. Seven failure patterns actually observed
 
-- **要所で中間成果物を保存する**: モード3のような長時間タスクでは、全カテゴリの結果が揃うのを
-  待ってから一括保存するのではなく、カテゴリ単位・Red Team完了時点など要所ごとに中間成果物
-  （process-notes.md等）を保存しておく。中断が起きても、その時点までの成果を失わずに再開できる。
-- **保存先パスは省略せず毎回絶対パスで明示する**: サブエージェントへの指示、再開時の指示のいずれでも、
-  成果物の保存先は相対パスや「さっきのディレクトリ」のような曖昧な参照ではなく、絶対パスで
-  毎回明示する。スクラッチディレクトリが再開後に変わりうることを前提にする（上記(4)対策）。
-- **再開はSendMessageで対象のagentIdを指定する**: サブエージェントが停止した場合、全体を再実行するのではなく、
-  停止した該当のサブエージェントに対して`SendMessage`で再開を指示できないか、まず検討する。
-  コスト・時間の両面で全体再実行より効率的なことが多い。
-- **未完了エージェントの棚卸しをしてから再開する**: 中断発生時点でどのカテゴリ/エージェントが
-  完了済みでどれが未完了かを整理してから再開する。二重実行や取りこぼしを防ぐ。
-- **着手前の規模感提示を徹底する**: `references/core/common-principles.md`の「全モード共通の原則」にある通り、モード2/3の着手前には
-  エージェント数・概算所要時間をユーザーに一言伝える。長時間実行になるほど中断リスクも上がることを
-  踏まえ、特にモード3では「中断・再開が起こりうること」も併せて伝えておくと、ユーザー側の心づもりに
-  つながる。
-- **再開後は成果物の格納場所を必ず再確認する**: 中断・再開を挟んだ実行では、最終成果物を
-  ユーザーに提示する前に、保存先が当初指定した絶対パス通りになっているかを確認する一手間を
-  省略しない。
-- **バックグラウンドBashはheredocのような長時間openなstdinパイプに依存させない**: 入力ファイルの
-  作成はheredocではなくWriteツールで行い、実行ループは別の単純なBash呼び出しに分離する。長時間の
-  アイドル・スリープを挟んだ可能性があるバックグラウンドコマンドは進行中とみなさず、`ps`で
-  プロセスの生存とCPU消費を確認し、経過時間に対して出力が皆無であれば速やかに再実行する（上記(6)対策）。
+(1)–(3) below are the breakdown of the 4 interruptions in total in the mode 3 (full audit) run above
+(weekly API rate limit once, sleep twice, watchdog timeout once). (4) and (5) were each observed separately
+in a mode 2 (eval2, PR review) run, and (6) in yet another mode 3 run; none of them is included in the
+4 interruptions above. (7) is an event observed in the mode 3 trials on 2 real apps (run6,
+section 43 of `docs/HISTORY.md`), and it is not included in the 4 interruptions above either. The stop of
+run6's NodeGoat on the weekly usage limit (HTTP 429), added to (1), is not included in the 4 interruptions above either.
+
+### (1) Reaching the weekly API rate limit
+
+- **What happens**: while many Red/Blue Team subagents are running, the weekly API usage limit is
+  reached and some subagents (on the Blue Team side in Iteration 2) stop partway through.
+- **How to notice**: the Agent return value from a subagent indicates an error or a rate limit, or
+  the agent becomes unresponsive and progress stops.
+- **How to recover**: wait for the limit to be lifted, then restart only the stopped subagents. There is no
+  need to redo everything from the start. Sort out which categories/agents are incomplete before resuming.
+- **When the workers running in parallel all stopped at once (additional notes observed on run6's NodeGoat; HTTP 429)**: the weekly
+  usage limit stopped 11 dedicated 5e audits (AUDIT5E) and 1 SCA-SYNTH, an interruption of about 1 hour 35 minutes (resumed on the user's
+  "resume"). Add the following to the recovery above.
+  - Symptoms: several workers that were running in parallel end with an error indicating HTTP 429 (usage limit). Workers that completed and
+    workers that ended with no output are mixed.
+  - Identifying the stopped workers: tell them apart by whether each worker's result file (for a 5e audit, per finding) exists (saved by the
+    immediate file persistence in section 4). A worker with a result file has completed; do not discard its output and do not rerun it. Restart only
+    the workers that have no result file and ended with the 429 error.
+  - Waiting: you may wait, without starting restarts, until the usage limit is lifted. Wait for the user's instruction to resume, and do not
+    restart repeatedly while waiting.
+  - Recording: append each restarted worker to `delegation-log.jsonl` as a row with `fb:"retry"`, and write in `note` "stopped on the weekly usage limit
+    (429) → restarted" (a resumption with `SendMessage` is, as before, 1 row with `n:0`). Write the times of the stop and the
+    resumption in `run-log.txt`. In the report, write the stop and resumption (the number of stopped workers and of restarted workers) under the operational deviations in section 9,
+    and note "includes an interruption (about X h Y min)" on the elapsed time in section 2.
+  - Counting attempts: a start that stopped on 429 counts neither toward the "2 attempts in total" in the 5d supplement (unwritten items) of
+    `references/pipeline/finding-final.md` nor toward the maximum of 3 rounds of 5e. Treat the restarted start as the same attempt/round as the stopped start.
+
+### (2) Interruption by the local machine going to sleep
+
+- **What happens**: the execution environment (local machine) goes to sleep, and the processing of the running session and
+  subagents is interrupted.
+- **How to notice**: time passes without progress being updated. There is an unnatural gap in the
+  timestamps after the session resumes.
+- **How to recover** (*this recovery procedure is general recommended practice with no measured record in the primary source*): wake the
+  machine and resume the session. If a long mode 3 run is expected, telling the user beforehand
+  "please do not let the machine sleep during the run" makes it easier to avoid the interruption itself.
+
+### (3) Stream watchdog timeout
+
+- **What happens**: the stream watchdog fires on the condition "no progress output for a certain time (about 600 seconds as measured in Iteration 2)",
+  and the run is cut off as a timeout. A pattern not observed in Iteration 1 and
+  newly confirmed in Iteration 2.
+- **How to notice**: a subagent's processing continues for a long time with no output (scrutinizing a large file, detailed
+  verification between Red/Blue, etc.), and then the session is suddenly treated as ended.
+- **How to recover** (*this recovery procedure is general recommended practice with no measured record in the primary source*): instruct the
+  subagent (agentId) to resume with `SendMessage`. The processing itself does not need to be redone;
+  it can often continue from the previous state. For processing that is likely to produce no output for a long time (bulk
+  scrutiny of large files, etc.), have it output interim progress where possible, and avoid processing silently for a long time.
+
+### (4) Artifacts written to the wrong place because the scratch directory changed on resumption
+
+> **This event was observed not in mode 3 (eval3) but in a mode 2 (eval2, PR review) run.**
+> While (1)–(3) above are the breakdown of the 4 interruptions in total in the mode 3 (full audit) run, this (4) is a single
+> observation in a separate mode 2 run and is not included in the number of mode 3 interruptions. However, a change of the scratch
+> directory is a general event that can happen in both mode 2 and mode 3, so the preventive measures are
+> still described as valid practice for both modes.
+
+- **What happens**: after resuming from an interruption, a subagent's working directory (scratch directory) may differ
+  from the one before the interruption. If artifacts are written with relative paths without noticing this, they end up in a
+  temporary directory different from the absolute path originally specified.
+- **How to notice**: artifacts generated after resuming are not found at the specified absolute path. Check whether
+  files of the same name exist in another temporary directory.
+- **How to recover**: confirm the correct output location (the absolute path originally specified), and have the orchestrator
+  copy the artifacts written to the wrong place to the correct place manually. To prevent recurrence, when instructing a resumption, state the save
+  path again as an absolute path (see also the next section, "Preventive operational practices").
+
+### (5) A sub-orchestrator ends without waiting for its own child agents to complete
+
+> **This event was newly observed in the mode 2 (eval2, PR review) run of Iteration 5.**
+> Unlike the constraints of the execution platform such as (1)–(3) (rate limits, sleep, watchdogs),
+> it differs from (1)–(4) in that it is a failure caused by the behavior of the orchestrator (the Agent itself).
+
+- **What happens**: in a mode 2/3 run, a subagent (below, "sub-orchestrator";
+  for example an agent entrusted with everything from starting the Blue Team to the Arbiter aggregation) may end its own turn
+  as a normal end without waiting for the child agents it started itself (individual Blue Team category workers, etc.)
+  to complete. If the child agents complete later in this state, their completion notifications
+  reach **the orchestrator further up (the top-level session, or another intermediate orchestrator) directly**
+  (instead of the sub-orchestrator that should have received them). The sub-orchestrator that was going to
+  persist the child agents' results has already ended, so if nothing is done, those results are
+  lost without being saved by anyone.
+- **How to notice**: the starter (parent) of the sub-orchestrator receives, "after" the completion notification from that sub-orchestrator,
+  another task-notification it does not recognize (for example, the completion notification of an agent such as "Blue Team ○○" that
+  it does not remember starting directly). This means the notification of a grandchild-generation agent started by that
+  sub-orchestrator has lost its destination and reached you (the grandparent generation).
+- **How to recover**: the orchestrator that receives the grandchild generation's completion notification saves its contents **immediately**
+  to the corresponding intermediate data file (following the principle of "immediate file persistence per category"
+  in section 4 of `docs/OPERATIONS.md`). This takes priority over waiting for other subagents to complete, considering the next instruction, and so on.
+  After saving, start a new agent responsible only for the remaining work (the follow-up processing the sub-orchestrator should have done, such as the Arbiter aggregation),
+  and hand over stating explicitly: "the target data has already been persisted, so just reread it;
+  the Red/Blue Teams themselves need not be rerun". A rerun of the whole is not needed.
+- **Prevention**: stating in the instructions that start a sub-orchestrator "do not end your own turn until you have received
+  the completion notifications of all the child agents you started (Blue Team, etc.) and finished persisting their results"
+  may reduce the occurrence of this failure itself (a preventive measure not verified as of Iteration 5).
+
+### (6) A background run of heredoc + loop loses its stdin pipe during a long idle period and stops
+
+> **This event was observed in a mode 3 (full audit) run, during the batch CVSS scoring (bulk scoring of about 34 CVSS vectors
+> with `scripts/calculate_cvss.py`).** It is not part of the breakdown of the 4
+> interruptions in total like (1)–(3), and differs in mode and situation from both (4) and (5); it is an independent single observation.
+> There are not multiple measured records in the primary source, so the following recovery procedure falls under (*this recovery procedure is
+> general recommended practice with no measured record in the primary source*).
+
+- **What happens**: a multi-line batch process that used a heredoc (`cat > file <<'EOF' ... EOF`) in the Bash tool to
+  write an input data file and then, in the same call, looped while reading that file (passing each line to the script in turn)
+  was switched to a background run because it exceeded the inline timeout. The session then went idle for several hours
+  (equivalent to a pause of the execution environment), and when the output file was checked after resuming,
+  it was still 0 bytes although far more than the expected time had passed.
+  `ps aux` showed that the heredoc `cat` process (a bare `cat` with no arguments, whose parent was the backgrounded
+  eval shell) was still alive without consuming CPU, stuck waiting for stdin input. The heredoc's
+  stdin wiring had stopped working across the long idle period/pause, and it had not progressed at all beyond
+  the very first step of writing the input file (the `python3 calculate_cvss.py` that should have been called in the loop
+  had never been started). The background task was finally reported as
+  `status: failed` (exit code 1) only after the process was killed manually.
+- **How to notice**: the size and contents of the output file of a command run in the background are still 0 bytes/empty
+  long after the expected time. Checking the process with `ps aux` shows `cat` (the body of the heredoc) alive with
+  CPU usage near 0, and not a single process of the command that should have been started after it (here
+  `python3`).
+- **How to recover** (*this recovery procedure is general recommended practice with no measured record in the primary source*): end the stuck
+  `cat` process and its parent backgrounded shell process with `kill -9`, and rerun the same
+  logic. When rerunning, instead of packing a multi-line construct such as heredoc + loop into one background Bash
+  call, either (a) keep it to a range that completes quickly and avoid backgrounding altogether, or
+  (b) separate creating the input file into the Write tool, which does not go through a shell pipe, and move only the execution loop into a separate simple
+  Bash call. Also, if the session may have gone through a long idle period/pause,
+  do not assume a background command is really progressing; check with `ps` that the process is alive and consuming CPU,
+  and if there is no output at all for the elapsed time, rerun promptly.
+
+### (7) Hitting the limit on the number of subagents that can run at once
+
+> **This event was observed in mode 3 of run6 (NodeGoat, RealWorld Express).** It is the case behind
+> "wait at the concurrency limit" in section 5, and is caused by a constraint of the execution environment.
+
+- **What happens**: the execution environment has a limit on the number of subagents running at once (20 in run6's environment).
+  An attempt to start beyond the limit is refused with "Concurrent subagent limit reached. You can run 20 subagents at once.
+  Do not retry.". In run6, it was hit when starting the dedicated 5e audits both on NodeGoat (33 5e targets) and on RealWorld (28 agents).
+- **How to notice**: the Agent start is refused with this message, and that worker has not been started.
+- **How to recover**: do not put the refused start into a retry loop (the message also asks not to retry).
+  Wait for the completion notifications of the running workers, save each completed result per worker (immediate file persistence in section 4), and then
+  start as many as there are free slots, one at a time. On run6's RealWorld, the first wave of 20 agents was started, and the 8 agents of the second wave were
+  started one at a time as the first wave completed. You may also split the first wave into a number below the limit from the start.
+- **How to record**: in `delegation-log.jsonl`, append the sequentially started workers as 1 row per start (`n:1`), or
+  as 1 row for those of the same role (`n` is the number of agents; run6's RealWorld put the 8 agents of the second wave in 1 row), and write in `note`
+  "started sequentially because of the concurrency limit" (`fb` stays `none`; a refusal by the limit is not a retry). A refused start was
+  never actually started, so count it neither in `n` nor in the delegated-agent record in section 2 of the report.
 
 ---
 
-## 4. コンテキストメモリの節約
+## 3. Preventive operational practices for the orchestrator
 
-> これもSKILL.md本体の指示を補足する運用ノウハウです。詳細な手順・文言は`references/modes/mode2-audit-review.md`・`references/pipeline/finding-pipeline.md`（手順3）・`references/pipeline/finding-arbiter.md`（手順4・5a〜5c）・`references/pipeline/finding-final.md`（5d〜5f）・`references/modes/mode3-full-audit.md`（手順0〜4）・`references/modes/mode3-report.md`・`references/modes/mode3-html.md`・`references/modes/mode3-by-source.md`（手順5〜7）の
-> 該当箇所（Red Team/Blue Teamプロンプトの骨子、「結果の即時ファイル永続化」節、モード3手順1の
-> バッチ処理）に記載されている。ここでは全体設計とその理由を簡潔にまとめる。
-
-### なぜこの設計にしたか
-
-モード2・モード3は、Red Team/Blue Teamサブエージェントが返す指摘テキストを、素朴に実装すると
-オーケストレータの会話コンテキストへそのまま積み上げてしまう。モード3は最大22エージェント構成で、
-1エージェントの出力が実測で数千〜1万文字規模になることもあるため、この積み上げ方は長時間セッションで
-コンテキストを圧迫するリスクがある。一方で、この実行環境にはツールへの書き込みを拒否するガード
-（「Subagents should return findings as text, not write report files」のようなメッセージ）が
-存在し、サブエージェント側での結果のファイル保存を阻害しがちである。そのため対応方針は
-「会話コンテキストに溜め込む」のではなく「オーケストレータが外部ファイルを記憶領域として使う」
-ことにした。内容を失わずにコンテキスト消費を抑えるのが狙いであり、指摘の件数や根拠を削ることが
-目的ではない。
-
-### 設計の要点
-
-1. **出力の構造化**: Red Team/Blue Teamの指摘は`file/line, category, severity, summary,
-   vulnerable_code, root_cause, failure_scenario, fix_suggestion`（Red Team側）／
-   `verdict, evidence, vulnerable_code_check, fix_suggestion_check`（Blue Team側）のような
-   固定フィールドに限定し、背景説明の長文化を避ける。同じ情報量をより少ない文字数で表現するのが
-   目的で、事実・根拠・具体的シナリオは削らない。ただし`vulnerable_code`・`fix_suggestion`は
-   実コード引用という性質上圧縮できない例外フィールドであり（`references/pipeline/finding-pipeline.md`「出力の構造化」節参照）、
-   これらが加わったことで1指摘あたりの分量は旧フォーマットより増える。そのぶん次項の即時永続化・
-   バッチ処理を徹底する必要性が高まっている。`ReportFindings`ツールが使える文脈では、そちらの
-   フィールド構成に必ず従う。
-2. **カテゴリ単位での即時ファイル永続化**: Red/Blue Teamの結果を受け取ったら、オーケストレータは
-   直ちにその生テキストを対象リポジトリ外（このセッションのスクラッチパッドディレクトリ等）へ
-   カテゴリ単位のデータファイルとして保存する。**形式はJSON Lines（`findings-log.jsonl`等への
-   1行1指摘の追記）またはMarkdown見出しを持たないプレーンテキストを使う**。実地検証
-   （`web-security-checklist-workspace/context-mitigation-test/`、`iteration-3/`）で、
-   `#`/`##`見出し＋CWE/深刻度/攻撃シナリオを伴う「所見レポート」然としたMarkdown構造のファイルは
-   拒否される場合とされない場合の両方が観測されており、**非決定的な挙動**と考えられる
-   （`docs/HISTORY.md` 9〜10節）一方、JSON Linesはこれまでの実行を通じて一貫して成功している。
-   このためカテゴリ単位の中間データは（保証されたMarkdown拒否を根拠にではなく、単純により
-   確実な形式として）JSON Linesを引き続き推奨する。ファイル名も「report」「summary」等の
-   要約・レポートを想起させる語を避け、データファイルらしい名前にする。
-   保存後は会話コンテキスト上でその生テキストを再度引用せず、「保存済み（ファイル: ...）」
-   という短い確認のみ残す。保存が拒否された場合は、本ドキュメント冒頭注記の通り`references/core/common-principles.md`の
-   「ツールに拒否されたら別の手段で回避しない」原則に従い、回避策（Bashのheredoc等）を取らずに
-   拒否の事実を記録し、やむを得ず構造化フォーマットのまま会話コンテキストに保持する。
-3. **モード3のバッチ処理**: Red Teamは全カテゴリを同じターンでまとめて起動して速度を維持しつつ、
-   Blue Team以降（起動→結果受領→ファイル保存）は3〜4カテゴリ程度のバッチに分けて順に処理する。
-   1バッチの処理が完了してから次のバッチへ進むことで、オーケストレータのコンテキストに同時に
-   乗る生テキストの量を全カテゴリ分ではなく1バッチ分に抑えられる。モード2でもカテゴリ数が
-   5以上など多い場合は同様のバッチ処理が推奨される。
-
-   **Blue Team結果の永続化はバッチ内でも個別に、最優先で行う（Iteration 4で判明した教訓）**:
-   Blue Teamサブエージェントの完了通知を受け取ったら、同じバッチ内の他のエージェントの完了を
-   待ってからまとめて保存するのではなく、**1体分の結果を受け取るたびに、他のいかなる作業
-   （次のバッチの起動判断、他エージェントの完了待ち等）よりも先にその結果をファイルへ保存する**。
-   Iteration 4のモード3実行で、バッチ1(4カテゴリ)全ての完了通知は受信済みだったにもかかわらず、
-   オーケストレータのセッション自体が長時間の中断（実行環境のスリープ等と推定、19時間以上の
-   無応答）で失われ、ファイルに永続化できていたのは1カテゴリ分のみだった、という事象が実際に
-   発生した（幸い、他3カテゴリ分は会話履歴から手動で復元できたが、これは偶然に頼った復旧であり
-   恒久的な対策ではない）。「バッチ内の全エージェントの完了を待ってからまとめて保存する」という
-   運用は、オーケストレータの中断に対して1体分よりも大きな損失リスクを抱える設計になるため、
-   避けること。
-4. **ログファイルからの再構成**: Arbiterによる集約・最終レポート作成は、会話コンテキストの記憶に
-   頼らず、保存済みのデータファイルを`Read`ツールで読み直して統合する。これにより、実行が長時間化
-   してハーネス側の自動要約（コンテキスト圧縮）が発生しても、外部ファイルという記憶領域に全指摘が
-   失われずに残る。上記「1. 前提」〜「3. 予防的な運用の工夫」で述べた中断・再開への備え
-   （中間成果物の絶対パス保存）とも相性がよく、同じ発想（外部ファイルを信頼できる記憶領域として
-   扱う）の延長線上にある。
-5. **重大度順の並べ替え（最終番号確定）を内容執筆より先に済ませる**: 26件規模の指摘を扱う場合、
-   5d（多層解説）・5e（修正案の監査レビュー）・5f（CVSSメトリクス根拠）の執筆をバッチ×
-   サブエージェントに分割するなら、CVSS算定に基づく重大度順の並べ替え（＝最終報告書番号の確定）を
-   全バッチの内容執筆より先に済ませておく。内容執筆を先に並行分業させると、実行時点で誰も
-   最終番号を知り得ないため、指摘間の相互参照（本文中の言及・出典別レポートの「統合レポート上の
-   番号」欄）が意味的に破綻するリスクがある（実際に発生した事例は`docs/HISTORY.md`23節を参照）。
-   CVSS算定（＝並べ替えの根拠）を先に全件終わらせ、確定した最終番号を各バッチのプロンプトに
-   埋め込んでから内容執筆をさせることを推奨する。
-6. **Arbiter自身の5d/5e/5f執筆内容・最終レポート組み立てにも同じ原則を適用する**: ここまでの
-   1〜5は主にRed/Blue Team結果を対象に説明してきたが、「即時ファイル永続化」の原則は、Arbiter
-   自身が執筆する5d（多層解説フィールド）・5e（修正案の監査レビュー）・5f（CVSSリスク分析の
-   メトリクス根拠）の内容にも同様に適用する（`references/modes/mode3-full-audit.md`手順3の該当箇所を参照）。5d/6節の
-   執筆をバッチに分けてサブエージェントへ委任する場合も、この実行環境ではサブエージェント自身が
-   ファイルへ直接保存できない制約（本節冒頭「なぜこの設計にしたか」で述べたガードの制約）がある
-   ため、執筆結果は一度オーケストレータの戻り値として会話コンテキストに戻ってくる。受け取った
-   時点で他の作業より先に直ちにファイルへ永続化し、以後は会話コンテキスト上で再度引用しない
-   ことを徹底する。
-   また、採用指摘件数がおおむね20〜30件を超える大規模実行では、モード3手順5の最終レポート
-   作成自体を、Arbiterが大量のMarkdownを地の文として書き下ろす形ではなく、永続化済みの指摘
-   データとCVSSスコア算定結果ファイルを読み込んでレポートファイルを直接組み立てるスクリプトを
-   用意する形に切り替えることを推奨する（`references/modes/mode3-full-audit.md`手順3の同箇所を参照）。実際に34件規模のモード3実行
-   （`evals/sample-vulnerable-app`対象）で、この使い分けを明文化した規定がなかったために、
-   Critical/High 7件のみ通常の分量で執筆し、残り27件は簡略化した1段落形式で済ませるという
-   その場しのぎのスコープ縮小をオーケストレータが独自判断で行わざるを得なかった事例があり、
-   これが本項追加の動機になっている（詳細は`docs/HISTORY.md`24節を参照）。（※この推奨は今回の
-   調査で新たに追加した単発の提案であり、他項目のように複数回のイテレーションを通じて反復検証
-   された知見ではない点に注意する。）
-
-7. **CVSS判定記録（cvss-decisions.jsonl）**: 5fの判定直後に作業メモ行を、`findings-log.jsonl`と同じ保存先へ追記する（会話で再引用しない）。スクリプト・別案の実行後に確定行を追記する2段書込みで、追記専用のため中断しても途中までは有効。再開時は報告書5節の見出し数との突合で不足行を検出できる。サブエージェントへ委任する場合は戻り値のJSON Linesを受領直後に無加工で追記し、スクリプト実行とcvss-raw-output.jsonlの追記は必ずオーケストレータが行う。1指摘あたり約1.2〜1.3KB。追記は`check_cvss_decisions.py --append`・`--append-raw`で行い（全行に`seq`・`ts`が付く。時刻を手書きしない）、判定のたびに追記する。追記が拒否された場合は回避せず「判定記録未作成（理由）」と報告する。
+- **Save intermediate artifacts at key points**: in a long task like mode 3, do not wait for the results of all categories
+  and save them all at once; save intermediate artifacts
+  (process-notes.md, etc.) at key points such as per category or when the Red Team completes. Even if an interruption happens, you can resume without losing the results up to that point.
+- **State the save path as an absolute path every time, without omission**: in both instructions to subagents and instructions on resumption,
+  state the save location of artifacts as an absolute path every time, not as a relative path or a vague reference such as "the directory from before".
+  Assume that the scratch directory can change after resuming (countermeasure for (4) above).
+- **Resume with SendMessage, specifying the target agentId**: when a subagent stops, before rerunning everything,
+  first consider whether you can instruct the stopped subagent to resume with `SendMessage`.
+  This is often more efficient than a full rerun in both cost and time.
+- **Take stock of incomplete agents before resuming**: before resuming, sort out which categories/agents had
+  completed and which had not at the time of the interruption. This prevents double runs and omissions.
+- **Always present the scale before starting**: as stated in "Principles common to all modes" in `references/core/common-principles.md`, before starting mode 2/3,
+  tell the user in a sentence the number of agents and the approximate time required. Since the risk of interruption rises with longer runs,
+  in mode 3 in particular, also telling the user that "interruptions and resumptions can happen" helps the user
+  prepare.
+- **After resuming, always recheck where the artifacts are stored**: in a run that went through an interruption and resumption, before presenting the final artifacts to
+  the user, do not skip the extra step of checking that the save location matches the absolute path originally specified.
+- **Do not make background Bash depend on a stdin pipe that stays open for a long time, such as a heredoc**: create input files
+  with the Write tool, not a heredoc, and separate the execution loop into a separate simple Bash call. Do not assume that a background command
+  that may have gone through a long idle period or sleep is in progress; check with `ps` that the
+  process is alive and consuming CPU, and if there is no output at all for the elapsed time, rerun promptly (countermeasure for (6) above).
 
 ---
 
-## 5. モード3 実行チェックリスト
+## 4. Saving context memory
 
-> run4（`docs/HISTORY.md`40節）の第三者検収で個別に漏れた、実行時の注意をまとめたもの。一部は`references/`の規則の要約で、他はrun4から得た運用上の推奨である（項目ごとに「規則」「推奨」と記す）。
+> This too is operational know-how that supplements the instructions of SKILL.md itself. The detailed procedures and wording are in the
+> corresponding places (the outline of the Red Team/Blue Team prompts, the "immediate file persistence of results" section, the batch processing of mode 3 step 1)
+> of `references/modes/mode2-audit-review.md`, `references/pipeline/finding-pipeline.md` (step 3), `references/pipeline/finding-arbiter.md` (steps 4 and 5a–5c), `references/pipeline/finding-final.md` (5d–5f), `references/modes/mode3-full-audit.md` (steps 0–4), `references/modes/mode3-report.md`, `references/modes/mode3-html.md` and `references/modes/mode3-by-source.md` (steps 5–7).
+> Here, the overall design and its reasons are summarized briefly.
 
-- **依存の版は確認してから指示する（推奨）**: 依存パッケージの版を委任先（WRITER・BUILDER等）へ指示する前に、最新の安定版と主要な破壊的変更を確認する（run4では`express-rate-limit ^7`を指示したため、IPv6アドレスを替えて制限を回避される修正案になった）。
-- **委任のたびに記録する（規則）**: Agentを起動するたびに`delegation-log.jsonl`へ追記し、停止中のエージェントの`SendMessage`での再開は`n:0`で記録する（書式は`references/core/agent-roles.md`「委任記録」）。
-- **権限を指示書に書く（規則）**: BUILDER等の書き込み・ネットワーク・インストールスクリプトの実行の可否を指示書に明記し、報告書2節に書く。指示書の範囲を超えたら9節の運用上の逸脱に書く。
-- **ゲートの通過と時刻を残す（推奨）**: run-log（`run-log.txt`。`findings-log.jsonl`と同じ保存先に置く実行の経過記録）に、G1〜G7の各ゲートの通過時（特に漏れやすいG6・G7）に`GATE-TOKEN:`行を記録し、各行に時刻を付ける。委任先の`deviations:`が「なし」以外のときの転記先もrun-logである（規則。`references/core/agent-roles.md`「実行制約」）。
-- **監査人への指示を保存する**: 統合修正版の独立監査に渡した指示の全文は、ラウンドごとに報告書と同じ保存先の`prompts/`へ保存する（規則。`references/pipeline/finding-arbiter.md`5c補足2）。個別の5eの専用監査に渡した指示も同様に保存する（推奨）。
-- **再試行は上限を守る（規則）**: 5dの文章化が安全分類器で止まったときは、指摘単位で試行を合計2回まで（数え方は`references/pipeline/finding-final.md`5d補足（未執筆項目））とし、言い換えを重ねて再試行しない。
-- **同時起動の上限で待つ（推奨）**: 同時に起動できるAgent数の上限（環境依存。run4・run6の環境では20）に当たったら、拒否された起動を再試行せず、完了を待って空きができてから1体ずつ起動する（2節(7)。記録は`delegation-log.jsonl`の`note`に「同時起動上限のため逐次起動」）。
-- **利用制限（HTTP 429）で止まった担当は、結果ファイルの有無で特定して再起動する（推奨）**: 完了済みの出力を捨てず、停止した担当だけを再起動し、再開前に利用制限の解除とユーザーの再開の指示を待ってよい。`delegation-log.jsonl`に`fb:"retry"`、`run-log.txt`に停止と再開の時刻を記録し、報告書9節と2節の所要時間に中断を書く（2節(1)）。
-- **成果物の秘密値の漏れを検査する（規則）**: 報告書・出典別・HTML（保存前のものを含む）・Artifactに渡すファイル・保存するjsonl（`cvss-decisions.jsonl`等）・`epss-kev.json`・委任の指示書を作った後、Artifactの公開の前と手順7の後に、`python3 scripts/check_secret_leak.py --source <対象リポジトリ> --outputs <作業ディレクトリ> --outputs <成果物の保存先>`で`RESULT: OK`を確かめる（保存先への複製の前のファイルは作業ディレクトリに、複製後のファイルは保存先にあるため、`--outputs`を2回指定して両方を走査する。結果行は2節「使用ツール」欄と最終応答に含める。HTML生成スクリプトがマスク前の指摘データを埋め込み、設定ファイルの秘密値がHTML版に平文で出た事例がある。`references/modes/mode3-report.md`手順5）。
-- **原典の最新版・確認日の確認を実行する（規則）**: 手順0（モード2は手順1）で`python3 scripts/check_sources.py --offline --brief`を1回実行し（通信しない。確認日が6か月を過ぎた原典があれば1行で報告して続行）、モード3は終了時（報告書の確定直前）に`python3 scripts/check_sources.py`（A＋B）を1回実行して結果を2節と最終応答に書く（`references/sources/source-versions.md`）。実行全体の締め切り`--deadline`（既定90秒）はBashツールの既定タイムアウト（120秒）より短く、通信が詰まっても残りの原典が「確認できず（全体の時間切れ）」になって返る。GitHub APIは未認証で60回/時で、Aの1回の実行でASVSとCheat Sheetの2回を使うため、同じ時間内に何度も実行しない。レート制限で「確認できず」になったときは回復時刻を待つか、報告書2節に理由を書く（トークンは使わない）。ネットワークが無い環境では`--offline`を使い、Aは「確認せず」、Bだけを評価する。終了コード10（差あり）・11（確認日が古いだけ）は警告で、監査は止めない。
-- **本文の参照を照合する（規則）**: 統合レポート（モード2で保存するレポートも）を書き出したら、保存の完了前に`python3 scripts/check_refs.py --report <報告書> --repo <対象>`（モード2は差分を適用した後のツリー。統合修正版があれば`--extra-root <after/>`も）を実行し、NG（ファイルが無い・行がファイルの行数を超える）を直してrc0にする。WARN（行番号のずれの疑い）は本文を実ファイルと突き合わせて目で確かめる（正しい参照もWARNになりうるので、示された行へ機械的に置き換えない）。依存の内部を参照する報告書は、依存を導入した対象で実行すると「未解決」のWARNが出ない。規則の本体は`references/pipeline/finding-final.md`5d補足（本文の参照の照合）。
-- **CVSSの前提条件を記録する（規則）**: 判定記録の各指摘に`prem`（a〜fの6項目の前提の有無と根拠）を書き、「有」「不明」の前提は該当メトリクスの判定根拠に「前提(a): …」の形で反映を書く。新規の実行では`check_cvss_decisions.py`に`--require-prem`を付ける（`references/cvss/cvss-scoring.md`「前提条件の確認」）。
-- **同じ箇所の指摘を相互参照する（規則）**: 5bで統合しなかったのに行範囲が重なる指摘のペアは、統合せずに`5b-pair-table.md`の参考表に「同一箇所」として記し（`findings-log.jsonl`があれば`check_5b_clique.py … --findings findings-log.jsonl --emit-same`で列挙して貼る）、双方の「修正内容の解説」に相手の番号と固有の欠陥を書く（`references/pipeline/finding-arbiter.md`5b補足4。依存関係の指摘の単位は`references/checklists/dependency-sca.md`「根本原因ごとの指摘の単位」）。
+### Why this design
+
+In mode 2 and mode 3, a naive implementation piles the finding text returned by the Red Team/Blue Team subagents
+directly onto the orchestrator's conversation context. Mode 3 has up to 22 agents, and
+the output of one agent can be thousands to ten thousand characters as measured, so piling it up like this risks squeezing
+the context in a long session. On the other hand, this execution environment has a guard that refuses tool writes
+(a message such as "Subagents should return findings as text, not write report files"),
+which tends to prevent subagents from saving results to files. Therefore the policy chosen
+was not "accumulate in the conversation context" but "the orchestrator uses external files as a memory area".
+The aim is to reduce context consumption without losing content; the purpose is not to cut the number of findings or their
+bases.
+
+### Key points of the design
+
+1. **Structured output**: limit Red Team/Blue Team findings to fixed fields such as `file/line, category, severity, summary,
+   vulnerable_code, root_cause, failure_scenario, fix_suggestion` (Red Team side) /
+   `verdict, evidence, vulnerable_code_check, fix_suggestion_check` (Blue Team side),
+   and avoid long background explanations. The purpose is to express the same amount of information in fewer characters;
+   facts, bases and concrete scenarios are not cut. However, `vulnerable_code` and `fix_suggestion` are
+   exception fields that cannot be compressed because they quote actual code (see the "Structured output" section of `references/pipeline/finding-pipeline.md`),
+   and with them the volume per finding is larger than in the old format. That makes it all the more necessary to apply
+   the immediate persistence and batch processing in the next items thoroughly. Where the `ReportFindings` tool is available, always follow
+   its field structure.
+2. **Immediate file persistence per category**: when the orchestrator receives Red/Blue Team results, it
+   immediately saves the raw text, outside the target repository (the session's scratchpad directory, etc.),
+   as a per-category data file. **Use JSON Lines (appending 1 finding per line to `findings-log.jsonl`, etc.)
+   or plain text without Markdown headings as the format**. In field verification
+   (`web-security-checklist-workspace/context-mitigation-test/`, `iteration-3/`),
+   files with a Markdown structure that looks like a "findings report", with `#`/`##` headings plus CWE/severity/attack scenario,
+   were observed both to be refused and not to be refused, which is considered **non-deterministic behavior**
+   (sections 9–10 of `docs/HISTORY.md`), whereas JSON Lines has succeeded consistently throughout the runs so far.
+   For this reason, JSON Lines continues to be recommended for per-category intermediate data (not on the grounds of a guaranteed
+   refusal of Markdown, but simply as the more reliable format). For file names too, avoid words such as "report" or "summary"
+   that suggest a summary or report, and use names that look like data files.
+   After saving, do not quote the raw text again in the conversation context; leave only a short confirmation
+   "saved (file: ...)". If saving is refused, follow, as noted at the top of this document, the principle
+   "if a tool refuses, do not work around it by other means" in `references/core/common-principles.md`: do not take workarounds (a Bash heredoc, etc.),
+   record the fact of the refusal, and, as a last resort, keep the content in the conversation context in the structured format.
+3. **Batch processing in mode 3**: start the Red Team for all categories together in the same turn to keep up speed,
+   and process the Blue Team onward (start → receive results → save to file) in batches of about 3–4 categories in order.
+   By finishing one batch before moving to the next, the amount of raw text in the orchestrator's context
+   at the same time is kept to one batch's worth rather than all categories. In mode 2 too, when there are many categories,
+   such as 5 or more, the same batch processing is recommended.
+
+   **Persist Blue Team results individually, with top priority, even within a batch (lesson learned in Iteration 4)**:
+   when you receive the completion notification of a Blue Team subagent, do not wait for the other agents in the same batch to complete
+   and save them together; **every time you receive one agent's result, save it to a file before any other work
+   (deciding whether to start the next batch, waiting for other agents to complete, etc.)**.
+   In the Iteration 4 mode 3 run, although the completion notifications of all of batch 1 (4 categories) had been received,
+   the orchestrator's session itself was lost in a long interruption (presumably the execution environment going to sleep, etc.; more than 19 hours
+   without response), and only 1 category's worth had been persisted to a file; this actually
+   happened (fortunately, the other 3 categories could be restored manually from the conversation history, but this was a recovery that relied on luck,
+   not a permanent countermeasure). The practice "wait for all agents in a batch to complete and then save them together"
+   is a design that carries a larger loss risk than one agent's worth against an interruption of the orchestrator,
+   so avoid it.
+4. **Reconstruction from log files**: for the Arbiter's aggregation and the creation of the final report, do not rely on the memory of the conversation context;
+   reread the saved data files with the `Read` tool and integrate them. This way, even if the run becomes long
+   and the harness's automatic summarization (context compression) occurs, all findings remain without loss
+   in the memory area of external files. This also fits well with the preparation for interruption and resumption described in "1. Premise" to "3. Preventive operational practices" above
+   (saving intermediate artifacts at absolute paths), and is an extension of the same idea (treating external files as a reliable memory area).
+5. **Finish the sort by severity (fixing the final numbers) before writing the content**: when handling about 26 findings,
+   if writing 5d (multi-layer explanations), 5e (audit review of proposed fixes) and 5f (CVSS metric rationale) is split into batches ×
+   subagents, finish the sort by severity based on the CVSS scoring (= fixing the final report numbers)
+   before the content writing of all batches. If the content writing is split up in parallel first, nobody can know the
+   final numbers at the time of the run, so cross-references between findings (mentions in the body, the "number in the integrated report"
+   column of the by-source report) risk breaking down semantically (for a case that actually happened, see section 23 of `docs/HISTORY.md`).
+   It is recommended to finish the CVSS scoring (= the basis of the sort) for all findings first, embed the fixed final numbers in each batch's prompt,
+   and then have the content written.
+6. **Apply the same principle to the Arbiter's own 5d/5e/5f writing and the assembly of the final report**: items
+   1–5 so far mainly concerned Red/Blue Team results, but the "immediate file persistence" principle applies equally to the content
+   the Arbiter itself writes for 5d (multi-layer explanation fields), 5e (audit review of proposed fixes) and 5f (metric rationale of the CVSS risk
+   analysis) (see the corresponding place in step 3 of `references/modes/mode3-full-audit.md`). Even when the writing of 5d/section 6
+   is split into batches and delegated to subagents, in this execution environment subagents cannot save directly to files
+   (the guard constraint described in "Why this design" at the top of this section),
+   so the written results come back once into the conversation context as return values to the orchestrator. As soon as they are
+   received, persist them to a file before any other work, and from then on do not quote them again in the conversation context.
+   Also, in large runs where the number of adopted findings exceeds about 20–30, it is recommended to switch the creation of the final report in mode 3 step 5
+   itself from the Arbiter writing a large amount of Markdown as running text to preparing a script that reads the persisted finding
+   data and the CVSS scoring result file and assembles the report file directly
+   (see the same place in step 3 of `references/modes/mode3-full-audit.md`). In an actual mode 3 run of about 34 findings
+   (target `evals/sample-vulnerable-app`), because there was no explicit rule for this choice,
+   the orchestrator had to make an ad hoc scope reduction on its own judgement, writing only the 7 Critical/High findings at the normal length
+   and the remaining 27 in a simplified one-paragraph form;
+   this is the motivation for adding this item (for details see section 24 of `docs/HISTORY.md`). (*Note that this recommendation is a single proposal newly added in this
+   investigation, not knowledge repeatedly verified across several iterations like the other items.*)
+
+7. **CVSS decision record (cvss-decisions.jsonl)**: right after a 5f decision, append a work-memo row to the same save location as `findings-log.jsonl` (do not quote it again in the conversation). It is a two-stage write in which a confirmed row is appended after running the script and the alternative; because it is append-only, it stays valid up to where it got even if interrupted. On resumption, missing rows can be detected by matching against the number of headings in section 5 of the report. When delegating to subagents, append the returned JSON Lines unmodified right after receiving them; running the script and appending to cvss-raw-output.jsonl are always done by the orchestrator. About 1.2–1.3 KB per finding. Append with `check_cvss_decisions.py --append` / `--append-raw` (every row gets `seq` and `ts`; do not write times by hand), and append after every decision. If an append is refused, do not work around it; report "decision record not created (reason)".
+
+---
+
+## 5. Mode 3 run checklist
+
+> A collection of run-time cautions that were individually missed in the third-party acceptance check of run4 (section 40 of `docs/HISTORY.md`). Some are summaries of rules in `references/`; the others are operational recommendations from run4 (each item is marked "rule" or "recommendation").
+
+- **Check dependency versions before instructing (recommendation)**: before instructing a delegate (WRITER, BUILDER, etc.) on the version of a dependency package, check the latest stable version and the main breaking changes (in run4, `express-rate-limit ^7` was instructed, which produced a proposed fix whose limit could be bypassed by changing the IPv6 address).
+- **Record every delegation (rule)**: every time an Agent is started, append to `delegation-log.jsonl`, and record a resumption of a stopped agent with `SendMessage` as `n:0` (format: "Delegation record" in `references/core/agent-roles.md`).
+- **Write permissions in the brief (rule)**: state in the brief whether BUILDER and others may write, use the network, or run install scripts, and write it in section 2 of the report. If the brief's scope is exceeded, write it under the operational deviations in section 9.
+- **Leave gate passes and times (recommendation)**: in the run-log (`run-log.txt`, the record of the run's progress kept in the same save location as `findings-log.jsonl`), record a `GATE-TOKEN:` line when each gate G1–G7 is passed (especially G6 and G7, which are easy to miss), with a time on each line. The run-log is also where a delegate's `deviations:` other than "none" is transcribed (rule; "Execution constraints" in `references/core/agent-roles.md`).
+- **Save the instructions to auditors**: save the full text of the instructions given to the independent audit of the integrated fix, per round, to `prompts/` in the same save location as the report (rule; 5c supplement 2 of `references/pipeline/finding-arbiter.md`). Save the instructions given to the individual dedicated 5e audits in the same way (recommendation).
+- **Keep to the retry limit (rule)**: when the 5d writing is stopped by a safety classifier, allow up to 2 attempts in total per finding (how to count: 5d supplement (unwritten items) of `references/pipeline/finding-final.md`), and do not retry with repeated rewordings.
+- **Wait at the concurrency limit (recommendation)**: when you hit the limit on the number of Agents that can run at once (environment-dependent; 20 in the run4 and run6 environments), do not retry the refused start; wait for completions and start one at a time as slots free up (section 2 (7); record in `note` of `delegation-log.jsonl`: "started sequentially because of the concurrency limit").
+- **Identify workers stopped by the usage limit (HTTP 429) by whether a result file exists, and restart them (recommendation)**: do not discard completed output; restart only the stopped workers, and you may wait for the usage limit to be lifted and for the user's instruction to resume before resuming. Record `fb:"retry"` in `delegation-log.jsonl` and the times of the stop and resumption in `run-log.txt`, and write the interruption in section 9 and in the elapsed time in section 2 of the report (section 2 (1)).
+- **Check artifacts for leaked secret values (rule)**: after creating the report, the by-source reports, the HTML (including the versions before saving), the files passed to the Artifact, the saved jsonl files (`cvss-decisions.jsonl`, etc.), `epss-kev.json` and the delegation briefs, confirm `RESULT: OK` with `python3 scripts/check_secret_leak.py --source <target repository> --outputs <work directory> --outputs <artifact save location>` before publishing the Artifact and after step 7 (files before they are copied to the save location are in the work directory and files after the copy are in the save location, so pass `--outputs` twice to scan both. Include the result line in the "Tools used" field of section 2 and in the final answer. There is a case where an HTML generation script embedded finding data before masking and a secret value from a configuration file appeared in plaintext in the HTML version. Step 5 of `references/modes/mode3-report.md`).
+- **Run the check of the sources' latest versions and check dates (rule)**: in step 0 (step 1 in mode 2), run `python3 scripts/check_sources.py --offline --brief` once (no network access; if a source's check date is older than 6 months, report it in one line and continue), and in mode 3, at the end (just before the report is finalized), run `python3 scripts/check_sources.py` (A + B) once and write the result in section 2 and in the final answer (`references/sources/source-versions.md`). The deadline for the whole run, `--deadline` (default 90 seconds), is shorter than the Bash tool's default timeout (120 seconds), so even if the network stalls, the remaining sources come back as "could not be checked (overall time limit)". The GitHub API allows 60 unauthenticated requests per hour, and one run of A uses 2 (ASVS and Cheat Sheet), so do not run it many times within the same hour. When a rate limit gives "could not be checked", wait for the recovery time or write the reason in section 2 of the report (do not use a token). In an environment with no network, use `--offline`; A is "not checked" and only B is evaluated. Exit codes 10 (differences) and 11 (check dates only are old) are warnings and do not stop the audit.
+- **Match the references in the body (rule)**: after writing out the integrated report (also the report saved in mode 2), before completing the save, run `python3 scripts/check_refs.py --report <report> --repo <target>` (in mode 2, the tree after the diff is applied; if there is an integrated fix, also `--extra-root <after/>`), fix the NGs (file does not exist, line exceeds the file's line count) and reach rc0. Check WARNs (suspected line number shift) by eye, matching the body against the actual files (correct references can also give WARN, so do not mechanically replace them with the line shown). For a report that refers to dependency internals, running it on a target with the dependencies installed gives no "unresolved" WARN. The body of the rule is the 5d supplement (matching references in the body) of `references/pipeline/finding-final.md`.
+- **Record the CVSS preconditions (rule)**: write `prem` (presence or absence and the basis of each of the 6 preconditions a–f) for each finding in the decision record, and for preconditions that are "yes" or "unknown", write how they are reflected in the rationale of the affected metric in the form given in `references/cvss/cvss-scoring.md` (`前提(a): …` in a Japanese report). In new runs, pass `--require-prem` to `check_cvss_decisions.py` ("Checking preconditions" in `references/cvss/cvss-scoring.md`).
+- **Cross-reference findings at the same location (rule)**: for pairs of findings that were not merged in 5b but whose line ranges overlap, do not merge them; record them as `same-location` (legacy value `同一箇所`) in the reference table of `5b-pair-table.md` (if `findings-log.jsonl` exists, list them with `check_5b_clique.py … --findings findings-log.jsonl --emit-same` and paste them), and write the other finding's number and the distinct defect in the "Explanation of the fix" of both (5b supplement 4 of `references/pipeline/finding-arbiter.md`; the unit of dependency findings: "Finding units by root cause" in `references/checklists/dependency-sca.md`).

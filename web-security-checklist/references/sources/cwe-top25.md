@@ -1,87 +1,87 @@
-# CWE Top 25 対応表
+# CWE Top 25 mapping table
 
-出典: CWE Top 25 Most Dangerous Software Weaknesses (MITRE)
+Source: CWE Top 25 Most Dangerous Software Weaknesses (MITRE)
 https://cwe.mitre.org/top25/
-基準: CWE Top 25 2025年版（確認日 2026-10-10。出典 https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html ）
+Baseline: CWE Top 25 2025 edition (confirmed on 2026-10-10. Source https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html )
 
-指摘を報告する際、可能であれば該当するCWE番号を付記してください（例:「CWE-89 (SQL Injection)」）。
-以下は代表的なCWEと `principles.md` のカテゴリの対応です。Top 25の表は基準の年度版の公式の全25件（順位順）であり、
-補助の表はTop 25に載らないが本スキルが使うCWEである（新しい年度版が出たら区分を見直す。WebSearch等で確認してよい）。
+When reporting a finding, add the matching CWE number where possible (example: "CWE-89 (SQL Injection)").
+Below are representative CWEs and their mapping to the categories of `principles.md`. The Top 25 table is the official full list of 25 entries of the baseline edition (in rank order);
+the supplementary table lists CWEs that are not in the Top 25 but that this skill uses (when a new edition is published, review the classification. You may check it with WebSearch, etc.).
 
-## Top 25（基準の年度版の全25件）
+## Top 25 (all 25 entries of the baseline edition)
 
-| CWE | 内容 | 対応カテゴリ |
+| CWE | Description | Category |
 | --- | --- | --- |
-| CWE-79 | Cross-site Scripting (XSS) | 入力値検証 |
-| CWE-89 | SQL Injection | 入力値検証、データベース |
-| CWE-352 | Cross-Site Request Forgery (CSRF) | 通信・セキュリティ設定 |
-| CWE-862 | Missing Authorization | アクセス制御・認可 |
-| CWE-787 | Out-of-bounds Write | 依存関係管理（メモリ安全性） |
-| CWE-22 | Path Traversal | 入力値検証、ファイルアップロード |
-| CWE-416 | Use After Free | 依存関係管理（メモリ安全性） |
-| CWE-125 | Out-of-bounds Read | 依存関係管理（メモリ安全性） |
-| CWE-78 | OS Command Injection | 入力値検証 |
-| CWE-94 | Code Injection | 入力値検証 |
-| CWE-120 | Classic Buffer Overflow | 依存関係管理（メモリ安全性） |
-| CWE-434 | Unrestricted Upload of File with Dangerous Type | ファイルアップロード |
-| CWE-476 | NULL Pointer Dereference | 依存関係管理（メモリ安全性） |
-| CWE-121 | Stack-based Buffer Overflow | 依存関係管理（メモリ安全性） |
-| CWE-502 | Deserialization of Untrusted Data | 入力値検証 |
-| CWE-122 | Heap-based Buffer Overflow | 依存関係管理（メモリ安全性） |
-| CWE-863 | Incorrect Authorization | アクセス制御・認可 |
-| CWE-20 | Improper Input Validation | 入力値検証 |
-| CWE-284 | Improper Access Control | アクセス制御・認可 |
-| CWE-200 | Exposure of Sensitive Information to an Unauthorized Actor | エラー処理・ログ、アクセス制御・認可 |
-| CWE-306 | Missing Authentication for Critical Function | 認証、アクセス制御・認可 |
-| CWE-918 | Server-Side Request Forgery (SSRF) | 入力値検証、通信・セキュリティ設定 |
-| CWE-77 | Command Injection | 入力値検証 |
-| CWE-639 | Authorization Bypass Through User-Controlled Key (IDOR) | アクセス制御・認可 |
-| CWE-770 | Allocation of Resources Without Limits or Throttling | ビジネスロジック・API設計 |
+| CWE-79 | Cross-site Scripting (XSS) | Input Validation |
+| CWE-89 | SQL Injection | Input Validation, Database |
+| CWE-352 | Cross-Site Request Forgery (CSRF) | Transport & Configuration |
+| CWE-862 | Missing Authorization | Access Control / Authorization |
+| CWE-787 | Out-of-bounds Write | Dependency / SCA (memory safety) |
+| CWE-22 | Path Traversal | Input Validation, File Handling |
+| CWE-416 | Use After Free | Dependency / SCA (memory safety) |
+| CWE-125 | Out-of-bounds Read | Dependency / SCA (memory safety) |
+| CWE-78 | OS Command Injection | Input Validation |
+| CWE-94 | Code Injection | Input Validation |
+| CWE-120 | Classic Buffer Overflow | Dependency / SCA (memory safety) |
+| CWE-434 | Unrestricted Upload of File with Dangerous Type | File Handling |
+| CWE-476 | NULL Pointer Dereference | Dependency / SCA (memory safety) |
+| CWE-121 | Stack-based Buffer Overflow | Dependency / SCA (memory safety) |
+| CWE-502 | Deserialization of Untrusted Data | Input Validation |
+| CWE-122 | Heap-based Buffer Overflow | Dependency / SCA (memory safety) |
+| CWE-863 | Incorrect Authorization | Access Control / Authorization |
+| CWE-20 | Improper Input Validation | Input Validation |
+| CWE-284 | Improper Access Control | Access Control / Authorization |
+| CWE-200 | Exposure of Sensitive Information to an Unauthorized Actor | Error Handling & Logging, Access Control / Authorization |
+| CWE-306 | Missing Authentication for Critical Function | Authentication, Access Control / Authorization |
+| CWE-918 | Server-Side Request Forgery (SSRF) | Input Validation, Transport & Configuration |
+| CWE-77 | Command Injection | Input Validation |
+| CWE-639 | Authorization Bypass Through User-Controlled Key (IDOR) | Access Control / Authorization |
+| CWE-770 | Allocation of Resources Without Limits or Throttling | Business Logic & API |
 
-## 補助（Top 25に載らないが本スキルが使うもの）
+## Supplementary (not in the Top 25, but used by this skill)
 
-| CWE | 内容 | 対応カテゴリ |
+| CWE | Description | Category |
 | --- | --- | --- |
-| CWE-287 | Improper Authentication | 認証 |
-| CWE-798 | Use of Hard-coded Credentials | 暗号・秘密情報管理、データベース |
-| CWE-259 | Use of Hard-coded Password | 暗号・秘密情報管理 |
-| CWE-321 | Use of Hard-coded Cryptographic Key | 暗号・秘密情報管理 |
-| CWE-285 | Improper Authorization | アクセス制御・認可 |
-| CWE-611 | Improper Restriction of XML External Entity Reference (XXE) | 入力値検証 |
-| CWE-209 | Generation of Error Message Containing Sensitive Information | エラー処理・ログ |
-| CWE-532 | Insertion of Sensitive Information into Log File | エラー処理・ログ |
-| CWE-319 | Cleartext Transmission of Sensitive Information | 通信・セキュリティ設定 |
-| CWE-613 | Insufficient Session Expiration | セッション管理 |
-| CWE-384 | Session Fixation | セッション管理 |
-| CWE-1104 | Use of Unmaintained Third Party Components | 依存関係管理 |
-| CWE-117 | Improper Output Neutralization for Logs | データベース |
-| CWE-213 | Exposure of Sensitive Information Due to Incompatible Policies | データベース |
-| CWE-250 | Execution with Unnecessary Privileges | データベース |
-| CWE-256 | Plaintext Storage of a Password | データベース |
-| CWE-269 | Improper Privilege Management | データベース |
-| CWE-295 | Improper Certificate Validation | データベース |
-| CWE-311 | Missing Encryption of Sensitive Data | データベース |
-| CWE-312 | Cleartext Storage of Sensitive Information | データベース |
-| CWE-359 | Exposure of Private Personal Information to an Unauthorized Actor | データベース |
-| CWE-400 | Uncontrolled Resource Consumption | データベース |
-| CWE-521 | Weak Password Requirements | データベース |
-| CWE-540 | Inclusion of Sensitive Information in Source Code | データベース |
-| CWE-564 | Use of Hibernate with HQL/SQL Query String Containing External Input | データベース |
-| CWE-653 | Improper Isolation or Compartmentalization | データベース |
-| CWE-732 | Incorrect Permission Assignment for Critical Resource | データベース |
-| CWE-778 | Insufficient Logging | データベース |
-| CWE-916 | Use of Password Hash With Insufficient Computational Effort | データベース |
-| CWE-943 | Improper Neutralization of Special Elements in Data Query Logic | データベース |
-| CWE-1327 | Binding to an Unrestricted IP Address | データベース |
-| CWE-1392 | Use of Default Credentials | データベース |
-| CWE-1395 | Dependency on Vulnerable Third-Party Component | データベース |
+| CWE-287 | Improper Authentication | Authentication |
+| CWE-798 | Use of Hard-coded Credentials | Cryptography & Secrets Management, Database |
+| CWE-259 | Use of Hard-coded Password | Cryptography & Secrets Management |
+| CWE-321 | Use of Hard-coded Cryptographic Key | Cryptography & Secrets Management |
+| CWE-285 | Improper Authorization | Access Control / Authorization |
+| CWE-611 | Improper Restriction of XML External Entity Reference (XXE) | Input Validation |
+| CWE-209 | Generation of Error Message Containing Sensitive Information | Error Handling & Logging |
+| CWE-532 | Insertion of Sensitive Information into Log File | Error Handling & Logging |
+| CWE-319 | Cleartext Transmission of Sensitive Information | Transport & Configuration |
+| CWE-613 | Insufficient Session Expiration | Session Management |
+| CWE-384 | Session Fixation | Session Management |
+| CWE-1104 | Use of Unmaintained Third Party Components | Dependency / SCA |
+| CWE-117 | Improper Output Neutralization for Logs | Database |
+| CWE-213 | Exposure of Sensitive Information Due to Incompatible Policies | Database |
+| CWE-250 | Execution with Unnecessary Privileges | Database |
+| CWE-256 | Plaintext Storage of a Password | Database |
+| CWE-269 | Improper Privilege Management | Database |
+| CWE-295 | Improper Certificate Validation | Database |
+| CWE-311 | Missing Encryption of Sensitive Data | Database |
+| CWE-312 | Cleartext Storage of Sensitive Information | Database |
+| CWE-359 | Exposure of Private Personal Information to an Unauthorized Actor | Database |
+| CWE-400 | Uncontrolled Resource Consumption | Database |
+| CWE-521 | Weak Password Requirements | Database |
+| CWE-540 | Inclusion of Sensitive Information in Source Code | Database |
+| CWE-564 | Use of Hibernate with HQL/SQL Query String Containing External Input | Database |
+| CWE-653 | Improper Isolation or Compartmentalization | Database |
+| CWE-732 | Incorrect Permission Assignment for Critical Resource | Database |
+| CWE-778 | Insufficient Logging | Database |
+| CWE-916 | Use of Password Hash With Insufficient Computational Effort | Database |
+| CWE-943 | Improper Neutralization of Special Elements in Data Query Logic | Database |
+| CWE-1327 | Binding to an Unrestricted IP Address | Database |
+| CWE-1392 | Use of Default Credentials | Database |
+| CWE-1395 | Dependency on Vulnerable Third-Party Component | Database |
 
-## 使い方
-- モード2/3の指摘の`category`フィールドとして、`principles.md`のカテゴリ名に加えてCWE番号を併記すると
-  レポートの説得力・検索性が上がる。
-- **`sources`の`CWE`タグ（Top 25掲載の意味ではない）は、指摘に付けたCWE番号が実際にこのファイルの表（Top 25・補助の両方）に
-  載っている場合のみ付与する。** 表に無いCWE番号（例: `principles.md`カテゴリ11のCWE-841等）は、
-  `category`フィールドにCWE番号として記載してよいが、`CWE`タグは付けない（出典別レポートの
-  CWEタブ/ファイルに含めない）。これは「有効なCWE番号である」ことと「この表に載る」ことは別の主張であり、
-  後者を裏付ける一次情報がこの表だけだからである。補助の表のCWEも出典別レポートのCWE番号別グループに使う。
-- 「Top 25に載る」と述べる箇所（`finding-arbiter.md` 5c(a)のタイブレーク②等）は、Top 25の表だけを指す。
+## How to use
+- In the `category` field of mode 2/3 findings, adding the CWE number to the `principles.md` category name makes the
+  report more convincing and easier to search.
+- **The `CWE` tag in `sources` (it does not mean "listed in the Top 25") is assigned only when the CWE number given to the finding actually appears in a table of this file (either the Top 25 or the supplementary table).**
+  A CWE number that is not in the tables (example: CWE-841 in category 11 of `principles.md`) may be written as a CWE number
+  in the `category` field, but it does not get the `CWE` tag (it is not included in the CWE tab/file of the by-source
+  report). This is because "it is a valid CWE number" and "it appears in this table" are different claims,
+  and the only primary information supporting the latter is this table. The CWEs of the supplementary table are also used for the CWE-number groups of the by-source report.
+- Places that say "listed in the Top 25" (tie-break ② of `finding-arbiter.md` 5c(a), etc.) refer only to the Top 25 table.

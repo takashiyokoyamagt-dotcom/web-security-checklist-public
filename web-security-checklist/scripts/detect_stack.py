@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""対象ディレクトリ(デフォルト:カレント)のファイルから使用スタックを検出し、
-対応する references/lang/*.md のパスを標準出力に列挙する（標準ライブラリのみ）。
-使い方: detect_stack.py [対象ディレクトリ]
-終了コードは常に0。.sh は本ファイルを呼ぶ薄いラッパー。DBの検出はP4で旧bash版から変えた（語の境界、Pipfile・kts）。
-Linux・Windows・macOS で動く。Python 3.9以上。"""
+"""Detect the stack used from the files in the target directory (default: current) and list the paths of the
+matching references/lang/*.md on standard output (stdlib only).
+Usage: detect_stack.py [target directory]
+The exit code is always 0. The .sh is a thin wrapper that calls this file. DB detection changed from the old bash
+version in P4 (word boundaries, Pipfile and kts).
+Runs on Linux, Windows and macOS. Python 3.9+."""
 
 from __future__ import annotations
 
@@ -11,8 +12,8 @@ import os
 import re
 import sys
 
-# DB使用の簡易検出。語は英数字の境界で区切る（P4: 旧.shは部分一致で "upgrade" の pg でも出ていた）。
-# 語の後の数字は許す（mysql2・psycopg2・sqlite3）。区切りの "-"・"/"・"@" は境界（pg-promise・@prisma/client・data-jpa）
+# Simple detection of DB use. Words are delimited by alphanumeric boundaries (P4: the old .sh matched substrings and fired on the pg in "upgrade").
+# Digits after the word are allowed (mysql2, psycopg2, sqlite3). The separators "-", "/" and "@" are boundaries (pg-promise, @prisma/client, data-jpa)
 DB_WORDS = (
     "pg", "postgres", "postgresql", "mysql", "mariadb", "sqlite", "better-sqlite", "mongodb", "mongoose",
     "prisma", "typeorm", "sequelize", "knex", "drizzle-orm", "mikro-orm",
@@ -23,7 +24,7 @@ DB_RE = re.compile(
     rb"(?<![A-Za-z0-9])(?:" + b"|".join(re.escape(w.encode()) for w in DB_WORDS) + rb")\d*(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
-# 検査するファイル（P4: Pipfile と build.gradle.kts も検査する）
+# Files to check (P4: Pipfile and build.gradle.kts are checked too)
 DB_FILES = ("package.json", "requirements.txt", "pyproject.toml", "Pipfile", "pom.xml", "build.gradle",
             "build.gradle.kts")
 
@@ -40,12 +41,12 @@ def _any_file_matches(target):
                 if DB_RE.search(f.read()):
                     return True
         except OSError:
-            continue  # 無い・読めない・ディレクトリ: grep の 2>/dev/null と同じく無視
+            continue  # missing, unreadable or a directory: ignored, like grep's 2>/dev/null
     return False
 
 
 def detect(target, script_dir):
-    """戻り値 (標準出力の行のリスト, 標準エラーの行のリスト)"""
+    """Returns (lines for standard output, lines for standard error)"""
     lang_dir = script_dir + "/../references/lang"
     out, err = [], []
     found = False
@@ -63,8 +64,8 @@ def detect(target, script_dir):
         out.append(f"database: {script_dir}/../references/checklists/database/_index.md")
     if not found:
         err.append(
-            "unknown_stack: 該当する言語別referenceが見つかりませんでした。"
-            "references/checklists/principles.md の原則ベースで判断してください。"
+            "unknown_stack: no matching language-specific reference was found. "
+            "Decide based on the principles in references/checklists/principles.md."
         )
     return out, err
 

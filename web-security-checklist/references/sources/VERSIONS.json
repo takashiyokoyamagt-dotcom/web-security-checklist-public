@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "description": "references/ が根拠にする原典の採用版・確認日・確認先・影響範囲。scripts/check_sources.py が読む（確認日の経過Bはモード3の手順0とモード2の手順1、最新版の確認Aはモード3の手順5〔報告書の確定直前〕で実行する。references/sources/source-versions.md）。採用版を変えるときは、対応する references/ の本文と同じコミットで更新する（scripts/check_docs_integrity.py [7] が食い違いを検出する）。確認日(confirmed_on)から stale_after_months か月(カレンダーの月)を過ぎた原典は、check_sources.py が「確認日が古い」と警告する。confirmed_basis は確認日の根拠: human=人が確認した日(referencesに明記)、introduced=この VERSIONS.json を導入した日(人の確認ではない)。",
-  "updated": "2026-11-23",
+  "description": "Adopted edition, confirmation date, check location and scope of impact of the sources that references/ is based on. Read by scripts/check_sources.py (the confirmation-date age check B runs in step 0 of mode 3 and step 1 of mode 2; the latest-edition check A runs in step 5 of mode 3 [just before the report is finalized]. See references/sources/source-versions.md). When changing an adopted edition, update it in the same commit as the corresponding references/ text (scripts/check_docs_integrity.py [7] detects mismatches). For a source whose confirmation date (confirmed_on) is more than stale_after_months months (calendar months) old, check_sources.py warns that the confirmation date is stale. confirmed_basis is the origin of the confirmation date: human = the date a person confirmed it (stated in the references), introduced = the date the entry was introduced into this VERSIONS.json (not a human confirmation).",
+  "updated": "2026-11-27",
   "stale_after_months": 6,
   "sources": {
     "asvs": {
@@ -20,25 +20,25 @@
         {
           "file": "references/checklists/principles.md",
           "categories": [
-            "1 入力値検証",
-            "2 認証",
-            "3 セッション管理",
-            "4 アクセス制御・認可",
-            "5 データベース",
-            "6 暗号・秘密情報管理",
-            "7 エラー処理・ログ",
-            "8 通信・セキュリティ設定",
-            "9 ファイルアップロード・ファイル操作"
+            "1 Input Validation",
+            "2 Authentication",
+            "3 Session Management",
+            "4 Access Control / Authorization",
+            "5 Database",
+            "6 Cryptography & Secrets Management",
+            "7 Error Handling & Logging",
+            "8 Transport & Configuration",
+            "9 File Handling"
           ],
-          "scope": "各カテゴリの「参照:」行のASVS章番号・章名とチェック項目（カテゴリ10は「ASVSに無い」との記述のみ）"
+          "scope": "The ASVS chapter numbers, chapter names and check items in the \"References:\" line of each category (category 10 only states that ASVS has no such chapter)"
         }
       ],
-      "note": "確認日はreferences/checklists/principles.mdの「確認日: 2026-09-02」。GitHubの releases/latest は毎回作り直されるタグ latest（開発版）を返すため使わず、安定版のタグ（v5.0.0_release 形式）だけを一覧から選ぶ。"
+      "note": "The confirmation date is \"Confirmed on: 2026-09-02\" in references/checklists/principles.md. GitHub's releases/latest returns the tag latest (development version), which is recreated every time, so it is not used; only stable tags (v5.0.0_release format) are selected from the list."
     },
     "cwe_top25": {
       "title": "CWE Top 25",
       "adopted": "2025",
-      "adopted_text": "2025年版",
+      "adopted_text": "2025 edition",
       "adopted_in": "references/sources/cwe-top25.md",
       "adopted_detail": {
         "ranking": [
@@ -81,35 +81,35 @@
         {
           "file": "references/sources/cwe-top25.md",
           "categories": [],
-          "scope": "Top 25の表（順位順の全25件）と補助の表の区分、基準年度の記述"
+          "scope": "The Top 25 table (all 25 entries in rank order), the classification of the supplementary table, and the statement of the baseline year"
         },
         {
           "file": "references/checklists/principles.md",
           "categories": [
-            "1 入力値検証",
-            "2 認証",
-            "3 セッション管理",
-            "4 アクセス制御・認可",
-            "5 データベース",
-            "6 暗号・秘密情報管理",
-            "7 エラー処理・ログ",
-            "8 通信・セキュリティ設定",
-            "9 ファイルアップロード・ファイル操作",
-            "10 依存関係管理",
-            "11 ビジネスロジック・API設計"
+            "1 Input Validation",
+            "2 Authentication",
+            "3 Session Management",
+            "4 Access Control / Authorization",
+            "5 Database",
+            "6 Cryptography & Secrets Management",
+            "7 Error Handling & Logging",
+            "8 Transport & Configuration",
+            "9 File Handling",
+            "10 Dependency / SCA",
+            "11 Business Logic & API"
           ],
-          "scope": "各カテゴリの「参照:」行のCWE番号"
+          "scope": "The CWE numbers in the \"References:\" line of each category"
         },
         {
           "file": "references/pipeline/finding-arbiter.md",
           "categories": [],
-          "scope": "5a（CWEタグを付ける条件）と5cの優先順位（Top 25の表に載るCWEを優先）が、cwe-top25.mdの表を参照する"
+          "scope": "5a (conditions for adding the CWE tag) and the priority order of 5c (CWEs in the Top 25 table take priority) refer to the table in cwe-top25.md"
         }
       ],
-      "note": "adopted_detail.ranking は references/sources/cwe-top25.md のTop 25の表の順（check_docs_integrity.py が一致を検査する）。 確認先は現行のTop 25のページ（/top25/）。archive/ のページは過去の年だけを並べ、現行の年（2025年版）を含まない（2026-10-12に確認）ため使わない。"
+      "note": "adopted_detail.ranking is in the order of the Top 25 table in references/sources/cwe-top25.md (check_docs_integrity.py checks that they match). The check location is the current Top 25 page (/top25/). The archive/ pages list only past years and do not include the current year (2025 edition) (confirmed on 2026-10-12), so they are not used."
     },
     "ipa": {
-      "title": "IPA「安全なウェブサイトの作り方」",
+      "title": "IPA \"How to Secure Your Website\" (安全なウェブサイトの作り方)",
       "adopted": "改訂第7版",
       "adopted_text": "改訂第7版",
       "adopted_in": "references/sources/ipa-secure-website.md",
@@ -128,33 +128,33 @@
         {
           "file": "references/sources/ipa-secure-website.md",
           "categories": [],
-          "scope": "章構成（1章の11脆弱性・2章・3章）の記述全体"
+          "scope": "The whole description of the chapter structure (the 11 vulnerabilities of chapter 1, chapter 2, chapter 3)"
         },
         {
           "file": "references/checklists/principles.md",
           "categories": [
-            "1 入力値検証",
-            "2 認証",
-            "3 セッション管理",
-            "4 アクセス制御・認可",
-            "5 データベース",
-            "7 エラー処理・ログ",
-            "8 通信・セキュリティ設定",
-            "9 ファイルアップロード・ファイル操作"
+            "1 Input Validation",
+            "2 Authentication",
+            "3 Session Management",
+            "4 Access Control / Authorization",
+            "5 Database",
+            "7 Error Handling & Logging",
+            "8 Transport & Configuration",
+            "9 File Handling"
           ],
-          "scope": "各カテゴリの「参照:」行のIPAの章"
+          "scope": "The IPA chapters in the \"References:\" line of each category"
         },
         {
           "file": "references/modes/mode3-by-source.md",
           "categories": [],
-          "scope": "出典別レポート（IPA）の脆弱性名別のグループ"
+          "scope": "The groups by vulnerability name in the by-source report (IPA)"
         }
       ],
-      "note": "references/sources/ipa-secure-website.md に版の確認日の明記はない（章構成の確認日は2026-09-08、版の確認はdocs/SOURCES.mdの2026-08-30）。confirmed_on は VERSIONS.json を導入した2026-10-12に設定したもので、ユーザーが確認した日ではない。adopted_detail は同日にIPAのページで確認した最新の公開日・刷（日本語版）。"
+      "note": "references/sources/ipa-secure-website.md does not state a confirmation date for the edition (the chapter structure was confirmed on 2026-09-08 and the edition in docs/SOURCES.md on 2026-08-30). confirmed_on is set to 2026-10-12, when VERSIONS.json was introduced, and is not a date the user confirmed. adopted_detail is the latest publication date and printing (Japanese edition) confirmed on the IPA page on the same day."
     },
     "owasp_cheatsheets": {
       "title": "OWASP Cheat Sheet Series",
-      "adopted": "シート一覧（2026-11-23時点）",
+      "adopted": "sheet list (as of 2026-11-23)",
       "adopted_in": "references/sources/owasp-cheatsheets.md",
       "adopted_detail": {
         "referenced": [
@@ -416,31 +416,31 @@
         {
           "file": "references/sources/owasp-cheatsheets.md",
           "categories": [],
-          "scope": "カテゴリ→Cheat Sheet名の対応表"
+          "scope": "The category -> Cheat Sheet name mapping table"
         },
         {
           "file": "references/checklists/principles.md",
           "categories": [
-            "1 入力値検証",
-            "2 認証",
-            "3 セッション管理",
-            "4 アクセス制御・認可",
-            "5 データベース",
-            "6 暗号・秘密情報管理",
-            "8 通信・セキュリティ設定",
-            "9 ファイルアップロード・ファイル操作",
-            "10 依存関係管理"
+            "1 Input Validation",
+            "2 Authentication",
+            "3 Session Management",
+            "4 Access Control / Authorization",
+            "5 Database",
+            "6 Cryptography & Secrets Management",
+            "8 Transport & Configuration",
+            "9 File Handling",
+            "10 Dependency / SCA"
           ],
-          "scope": "各カテゴリの「参照:」行のCheat Sheet名"
+          "scope": "The Cheat Sheet names in the \"References:\" line of each category"
         }
       ],
       "known_issues": [],
-      "note": "Cheat Sheet Seriesに版番号は無いため、adoptedは確認時点の一覧（adopted_detail.sheets。cheatsheets/ の *_Cheat_Sheet.md の名前から接尾辞を除いたもの。139件）。一覧は2026-10-12の取得結果を記録し、2026-11-23に check_sources.py の差分（追加: CORS Security、Path Traversal Prevention）を公式索引（139件）と照らして一覧を更新した（ツールによる確認で、ユーザーが確認した日ではないため confirmed_on は導入日のまま）。referenced は references/sources/owasp-cheatsheets.md の対応表に載るシート名と、対応するファイル名（無ければ null）。"
+      "note": "The Cheat Sheet Series has no version number, so adopted is the list at the time of checking (adopted_detail.sheets: the names of *_Cheat_Sheet.md in cheatsheets/ with the suffix removed; 139 entries). The list records the result retrieved on 2026-10-12; on 2026-11-23 the list was updated by checking the check_sources.py diff (added: CORS Security, Path Traversal Prevention) against the official index (139 entries) (a tool-based check, not a date the user confirmed, so confirmed_on stays the introduction date). referenced is the sheet names in the mapping table of references/sources/owasp-cheatsheets.md and the corresponding file names (null if none)."
     },
     "ism": {
-      "title": "ISM（Information Security Manual）Guidelines for Database Systems",
+      "title": "ISM (Information Security Manual) Guidelines for Database Systems",
       "adopted": "2026-09",
-      "adopted_text": "2026-09版",
+      "adopted_text": "2026-09 edition",
       "adopted_in": "references/checklists/database/_index.md",
       "confirmed_on": "2026-11-07",
       "confirmed_basis": "human",
@@ -453,47 +453,135 @@
         {
           "file": "references/checklists/database/_index.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         },
         {
           "file": "references/checklists/database/access.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         },
         {
           "file": "references/checklists/database/data-protection.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         },
         {
           "file": "references/checklists/database/network-tls.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         },
         {
           "file": "references/checklists/database/logging.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         },
         {
           "file": "references/checklists/database/ops-requests.md",
           "categories": [
-            "5 データベース"
+            "5 Database"
           ],
-          "scope": "表の「根拠」列のISM管理策ID"
+          "scope": "The ISM control IDs in the \"Basis\" column of the table"
         }
       ],
-      "note": "P0（2026-11-07）に公式ページを人が閲覧して確認した。自動取得はタイムアウトしたため method は manual（取得せず「確認できず」とする）。版を上げるときは dev/tools/check_ism_controls.py の PINNED と dev/p0/ism-database-controls.json も直す。"
+      "note": "Confirmed by a person viewing the official page in P0 (2026-11-07). Automatic retrieval timed out, so the method is manual (not retrieved; reported as \"could not check\"). When raising the edition, also update PINNED in dev/tools/check_ism_controls.py and dev/p0/ism-database-controls.json."
+    },
+    "owasp_top10": {
+      "title": "OWASP Top 10",
+      "adopted": "2025",
+      "adopted_text": "OWASP Top 10:2025",
+      "adopted_in": "references/sources/owasp-top10-2025.md",
+      "confirmed_on": "2026-11-27",
+      "confirmed_basis": "introduced",
+      "check": {
+        "method": "manual",
+        "url": "https://owasp.org/Top10/2025/",
+        "page": "https://owasp.org/Top10/"
+      },
+      "affects": [
+        {
+          "file": "references/sources/owasp-top10-2025.md",
+          "categories": [],
+          "scope": "The A01-A10 table (official category names and the official mapped CWE list of each category)"
+        }
+      ],
+      "known_issues": [
+        "A03: the official List of Mapped CWEs gives CWE-447 \"Use of Obsolete Function\", while the background text of the page names CWE-477. owasp-top10-2025.md follows the official list (CWE-447)."
+      ],
+      "note": "Introduced on 2026-11-27 for the English edition (the OWASP_TOP10 tag of the by-source report is assigned by script from each finding's CWEs using the table in owasp-top10-2025.md). The table was read on the same day from the \"List of Mapped CWEs\" of each official category page (https://top10.owasp.org/2025/, to which owasp.org/Top10/2025/ redirects), and the per-category counts were checked against the \"CWEs Mapped\" value of each page. No automatic retrieval method exists, so the method is manual; confirmed_on is the introduction date, not a date the user confirmed."
+    },
+    "owasp_api_top10": {
+      "title": "OWASP API Security Top 10",
+      "adopted": "2023",
+      "adopted_text": "OWASP API Security Top 10:2023",
+      "adopted_in": "references/sources/owasp-api-top10-2023.md",
+      "confirmed_on": "2026-11-27",
+      "confirmed_basis": "introduced",
+      "check": {
+        "method": "manual",
+        "url": "https://owasp.org/API-Security/editions/2023/en/0x11-t10/",
+        "page": "https://owasp.org/API-Security/"
+      },
+      "affects": [
+        {
+          "file": "references/sources/owasp-api-top10-2023.md",
+          "categories": [],
+          "scope": "The API1-API10 table (official risk names and the CWE references of each official risk page) and the rule for when the OWASP_API tag applies"
+        },
+        {
+          "file": "references/checklists/principles.md",
+          "categories": [
+            "4 Access Control / Authorization",
+            "11 Business Logic & API"
+          ],
+          "scope": "The OWASP API Security Top 10:2023 citations in the References lines"
+        }
+      ],
+      "known_issues": [
+        "API6 (Unrestricted Access to Sensitive Business Flows) lists no CWE on its official page, so no finding is tagged API6 by script."
+      ],
+      "note": "Introduced on 2026-11-27 (design section 7 of the English edition). The OWASP_API tag of the by-source report is assigned by script from each finding's CWEs using the table in owasp-api-top10-2023.md, only when the target exposes an HTTP API (taken to be the case when at least one finding is in the Business Logic & API category). The table was read on the same day from the External references of each official risk page (owasp.org/API-Security/ redirects to api-security.owasp.org). No automatic retrieval method exists, so the method is manual; confirmed_on is the introduction date, not a date the user confirmed."
+    },
+    "nist_800_63b": {
+      "title": "NIST SP 800-63B (Digital Identity Guidelines: Authentication and Authenticator Management)",
+      "adopted": "800-63B-4",
+      "adopted_text": "NIST SP 800-63B-4",
+      "adopted_in": "references/sources/nist-sp800-63b-4.md",
+      "confirmed_on": "2026-11-27",
+      "confirmed_basis": "introduced",
+      "check": {
+        "method": "manual",
+        "url": "https://csrc.nist.gov/pubs/sp/800/63/b/4/final",
+        "page": "https://csrc.nist.gov/publications/sp800"
+      },
+      "affects": [
+        {
+          "file": "references/sources/nist-sp800-63b-4.md",
+          "categories": [],
+          "scope": "The sections cited, their section numbers and the CWE-to-section table behind the NIST_800_63B tag"
+        },
+        {
+          "file": "references/checklists/principles.md",
+          "categories": [
+            "2 Authentication",
+            "3 Session Management"
+          ],
+          "scope": "The NIST SP 800-63B-4 section numbers in the References lines and check items"
+        }
+      ],
+      "known_issues": [
+        "The HTML edition (pages.nist.gov/800-63-4/sp800-63b.html) shows the body headings without numbers; the section numbers were checked against the document's own \"Sec. N\" cross-references and the heading order. Re-check them against the PDF edition when the document is revised."
+      ],
+      "note": "Introduced on 2026-11-27 (design section 7 of the English edition). Final edition of July 2025 (supersedes SP 800-63B). The NIST_800_63B tag of the by-source report is assigned by script to findings of the Authentication and Session Management categories whose CWEs are in the table of nist-sp800-63b-4.md. No automatic retrieval method exists, so the method is manual; confirmed_on is the introduction date, not a date the user confirmed."
     }
   }
 }

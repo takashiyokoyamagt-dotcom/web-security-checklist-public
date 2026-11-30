@@ -17,8 +17,11 @@
   クロスサイトスクリプティング、CSRF、HTTPヘッダインジェクション、メールヘッダインジェクション、
   クリックジャッキング、バッファオーバーフロー、アクセス制御や認可制御の不備。
   2章（運用対策）を引用した指摘は、1章のグループの後ろに「2章 ウェブサイトの安全性向上のための取り組み」のグループとして置く（citationの括弧書き（HTTPS化等）で分けず1つにまとめる） |
+| OWASP_TOP10 | カテゴリ別 | OWASP Top 10:2025のカテゴリA01〜A10（A01〜A10の順。グループ見出しは「A0x:2025 <名称>」）。タグは`references/sources/owasp-top10-2025.md`により指摘のCWEからスクリプトが付ける。どのカテゴリにも対応しない指摘は、グループの後ろに「**OWASP Top 10:2025のカテゴリに対応しない指摘**」として列挙する |
+| OWASP_API | リスク別 | OWASP API Security Top 10:2023のリスクAPI1〜API10（API1〜API10の順。グループ見出しは「APIn:2023 <名称>」）。タグは`references/sources/owasp-api-top10-2023.md`により指摘のCWEからスクリプトが付ける（対象がHTTP APIを公開している場合＝ビジネスロジック・API設計のカテゴリの指摘が1件以上ある場合のみ）。対応しない指摘は「**OWASP API Security Top 10:2023のリスクに対応しない指摘**」として列挙する |
 | OWASP_ASVS | 章番号別 | ASVSの章番号（V1, V2, … V17） |
 | OWASP_CheatSheet | シート名別 | Cheat Sheet名（"SQL Injection Prevention"等） |
+| NIST_800_63B | 節別 | NIST SP 800-63B-4の節（`references/sources/nist-sp800-63b-4.md`の表の順。グループ見出しは「§<節番号> <題名>」）。タグは認証・セッション管理のカテゴリの指摘のうちCWEがその表にあるものにスクリプトが付ける。対応しない2カテゴリの指摘は「**NIST SP 800-63B-4の節に対応しない指摘（認証・セッション管理）**」として列挙する |
 | CWE | CWE番号別 | CWE番号（`references/sources/cwe-top25.md`の表（Top 25・補助の両方）に実在するもののみ）。
   補助の表のCWEのグループ見出しには「（Top 25外・補助）」を付ける（例: `### 2.4 CWE-209（Top 25外・補助）`） |
 | ISM | 管理策ID別 | ISM-NNNN（`references/checklists/database/`の表の「根拠」にある管理策のみ） |
@@ -37,7 +40,7 @@ CVSS v3.1/v4.0のスコア・重大度・ベクター文字列を省略しない
 付録として添える（生出力だけで個々の指摘詳細を代替しない）。
 設計方針の新項目（「互換性の区分」「設計方針との整合」の行、「元の処理の意図と、修正による挙動の変化」のブロック、
 「設計方針に従えない場合の代替案」のブロック）も、統合レポート5.Nと同じ内容・同じ書式で載せる（書式と書き方の注記は
-assets/templates/report_template.md参照。ここには複製しない）。代替案のブロックは`design_conflict`が有り、または`alternatives`が
+assets/templates/ja/report_template.md参照。ここには複製しない）。代替案のブロックは`design_conflict`が有り、または`alternatives`が
 書かれた指摘にだけ置く。「利用者判断事項」もそのブロックに載せる。「修正後に残るリスクと別経路」のブロックも、統合レポート5.Nと同じ内容・同じ書式で「修正内容の解説」の直後に載せる（統合レポートで省いた指摘は省く）。
 未執筆項目（references/pipeline/finding-final.md 5d補足）は出典別レポートに含めない。
 -->

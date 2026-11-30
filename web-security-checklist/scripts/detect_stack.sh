@@ -1,7 +1,7 @@
 #!/bin/sh
-# detect_stack.py を呼ぶ薄いラッパー（旧 detect_stack.sh と同じ引数で動く）。
-# python3 → python → py -3 の順に、Python 3.9以上のものを探して exec する。
-# 使い方: detect_stack.sh [対象ディレクトリ]
+# Thin wrapper that calls detect_stack.py (takes the same arguments as the old detect_stack.sh).
+# Looks for Python 3.9+ in the order python3 -> python -> py -3 and execs it.
+# Usage: detect_stack.sh [target directory]
 d="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)" || exit 1
 case "$(uname -s 2>/dev/null)" in
 CYGWIN* | MINGW* | MSYS*) command -v cygpath >/dev/null 2>&1 && d="$(cygpath -m "$d")" ;;
@@ -15,5 +15,5 @@ done
 if command -v py >/dev/null 2>&1 && py -3 -c "$chk" >/dev/null 2>&1; then
   exec py -3 "$d/detect_stack.py" "$@"
 fi
-echo "Python 3.9以上（python3 / python / py -3）が見つかりません。" >&2
+echo "Python 3.9 or later (python3 / python / py -3) was not found." >&2
 exit 127

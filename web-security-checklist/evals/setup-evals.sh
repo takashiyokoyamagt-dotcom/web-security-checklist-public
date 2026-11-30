@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# 評価用サンプルアプリ sample-vulnerable-app の実行環境（node_modules/ と種データ入りの data/app.db）を作る。
+# Builds the runtime environment of the eval sample app sample-vulnerable-app (node_modules/ and data/app.db with seed data).
 #
-# 使い方:
-#   setup-evals.sh [--force] <アプリのディレクトリ>   コピーした先に作る（通常はこちら）
-#   setup-evals.sh [--force] --in-place               元の evals/sample-vulnerable-app に作る
-#     --force     既存の data/app.db を消して作り直す（既定では上書きしない）。
-#     --in-place  このスクリプトと同じ場所の sample-vulnerable-app に書き込む。明示したときだけ書き込む
-#                 （引数なしでは何もしない。元の evals/ に node_modules/ や data/ を作らないため）。
+# Usage:
+#   setup-evals.sh [--force] <app directory>   build it in a copy (the usual case)
+#   setup-evals.sh [--force] --in-place        build it in the original evals/sample-vulnerable-app
+#     --force     delete an existing data/app.db and rebuild it (by default it is not overwritten).
+#     --in-place  write to the sample-vulnerable-app next to this script. Writes only when given explicitly
+#                 (with no arguments it does nothing, so that node_modules/ and data/ are not created in the original evals/).
 #
-# 注意:
-# - ネットワーク（npm レジストリと、sqlite3 のプリビルドの取得先の GitHub）が必要。npm ci が package-lock.json に
-#   固定した版を取得し、sqlite3 のネイティブモジュール（プリビルドの取得、失敗すれば node-gyp でのビルド。ビルドには
-#   python3 と C++ コンパイラが要る）を用意するため、--ignore-scripts は付けない。
-# - 対象アプリのコード・package.json・package-lock.json は変更しない。書き込むのは、アプリのディレクトリの
-#   node_modules/（npm ci が既存のものを消して作り直す）と data/app.db、npm のキャッシュ（~/.npm）、ビルドに
-#   落ちたときは node-gyp のキャッシュ（~/.cache/node-gyp、macOS では ~/Library/Caches/node-gyp）である。
-# - 種データは、このスクリプトと同じ場所の sample-vulnerable-app-seed.js（表の定義はアプリの db.js のもの）。
-# - 必要なもの: Node.js と npm（sqlite3 の CLI は不要）。macOS の bash 3.2 と Linux の bash で動く。
+# Notes:
+# - Needs network access (the npm registry, and GitHub, where the sqlite3 prebuilt binaries are fetched from). npm ci
+#   fetches the versions pinned in package-lock.json and prepares the sqlite3 native module (fetching a prebuilt binary,
+#   or building it with node-gyp if that fails; building needs python3 and a C++ compiler), so --ignore-scripts is not passed.
+# - Does not change the target app's code, package.json or package-lock.json. It writes only the app directory's
+#   node_modules/ (npm ci deletes the existing one and rebuilds it) and data/app.db, the npm cache (~/.npm), and, when it
+#   falls back to a build, the node-gyp cache (~/.cache/node-gyp; ~/Library/Caches/node-gyp on macOS).
+# - The seed data is sample-vulnerable-app-seed.js next to this script (the table definitions are those of the app's db.js).
+# - Requirements: Node.js and npm (the sqlite3 CLI is not needed). Works with bash 3.2 on macOS and bash on Linux.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -38,16 +38,16 @@ while [ $# -gt 0 ]; do
     exit 0
     ;;
   "")
-    echo "空の引数は使えない（アプリのディレクトリか --in-place を指定する）" >&2
+    echo "empty argument not allowed (specify the app directory or --in-place)" >&2
     exit 2
     ;;
   -*)
-    echo "不明な引数: $1" >&2
+    echo "unknown argument: $1" >&2
     exit 2
     ;;
   *)
     if [ -n "$APP_DIR" ]; then
-      echo "アプリのディレクトリは1つだけ指定する: $1" >&2
+      echo "specify only one app directory: $1" >&2
       exit 2
     fi
     APP_DIR="$1"
@@ -57,49 +57,49 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$IN_PLACE" -eq 1 ] && [ -n "$APP_DIR" ]; then
-  echo "--in-place とアプリのディレクトリは同時に指定できない" >&2
+  echo "--in-place and an app directory cannot be given together" >&2
   exit 2
 fi
 if [ "$IN_PLACE" -eq 1 ]; then
   APP_DIR="$SCRIPT_DIR/sample-vulnerable-app"
 elif [ -z "$APP_DIR" ]; then
   usage >&2
-  echo "書き込み先を指定する（アプリのディレクトリ、または元の場所なら --in-place）" >&2
+  echo "specify where to write (the app directory, or --in-place for the original location)" >&2
   exit 2
 fi
 for f in package.json package-lock.json db.js; do
   if [ ! -f "$APP_DIR/$f" ]; then
-    echo "$APP_DIR/$f が無い（sample-vulnerable-app かそのコピーを指定する）" >&2
+    echo "$APP_DIR/$f not found (specify sample-vulnerable-app or a copy of it)" >&2
     exit 1
   fi
 done
 if [ ! -f "$SEED" ]; then
-  echo "種データのスクリプトが無い: $SEED" >&2
+  echo "seed data script not found: $SEED" >&2
   exit 1
 fi
 cd "$APP_DIR"
 
 echo "== npm ci ($(pwd))"
 if ! npm ci --no-audit --no-fund; then
-  echo "npm ciに失敗した（ネットワーク・プロキシ・レジストリを確認する。sqlite3 のビルドに落ちた場合は python3 と C++ コンパイラも要る）" >&2
+  echo "npm ci failed (check the network, proxy and registry; if it fell back to building sqlite3, python3 and a C++ compiler are also needed)" >&2
   exit 1
 fi
 if ! node -e "require('sqlite3')"; then
-  echo "sqlite3 のネイティブモジュールを読めない（npm がインストールスクリプトを止めていないか、allow-scripts の警告を確認する）" >&2
+  echo "cannot load the sqlite3 native module (check whether npm blocked install scripts, and any allow-scripts warning)" >&2
   exit 1
 fi
 
 DB=data/app.db
 if [ -f "$DB" ] && [ "$FORCE" -eq 0 ]; then
-  echo "== $DB は既にあるので作らない（作り直すときは --force）"
+  echo "== $DB already exists, not creating it (use --force to rebuild)"
   exit 0
 fi
 rm -f "$DB"
 mkdir -p data
-echo "== 種データで $DB を作る"
+echo "== creating $DB from the seed data"
 if ! node "$SEED"; then
   rm -f "$DB"
-  echo "種データの投入に失敗した（$DB は残していない）" >&2
+  echo "loading the seed data failed ($DB was not kept)" >&2
   exit 1
 fi
-echo "== 完了: node server.js で起動する（PORT の既定は3000）"
+echo "== done: start with node server.js (PORT defaults to 3000)"

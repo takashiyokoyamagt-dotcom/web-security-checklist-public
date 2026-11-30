@@ -1,16 +1,14 @@
-# 極小サンプル脆弱アプリ（web-security-checklist SKILL 動作確認用）
+# Minimal sample vulnerable app (for checking that the web-security-checklist skill works)
 
-`web-security-checklist` SKILLの**素早い動作確認（スモークテスト）**のために作った、約40行・1ファイルの
-**意図的に脆弱な**Expressアプリです。実運用には絶対に使用しないでください。
+This is an **intentionally vulnerable** Express app of about 40 lines in a single file, made for a **quick check (smoke test)** that the `web-security-checklist` skill works. Never use it in production.
 
-本格的な評価用の `../sample-vulnerable-app`（21件の仕込み・モード3で数十件の指摘）は規模が大きいため、
-SKILL・リント設定の変更後に「一通り動くか」だけを短時間で確かめたいときはこちらを使います。
+The full evaluation app `../sample-vulnerable-app` (21 planted vulnerabilities, dozens of findings in mode 3) is large, so use this one when, after changing the skill or the lint settings, you only want to check quickly that everything runs end to end.
 
-技術スタック: Node.js / Express / SQLite（実行は不要。静的に読むだけで監査できます）
+Tech stack: Node.js / Express / SQLite (running it is not required; it can be audited by reading it statically).
 
-## 使い方（例）
-- モード3（総合監査）: 「`evals/mini-vulnerable-app` 全体をセキュリティ総合監査して。標準、レポートも作成して」
-- モード2（差分レビュー）にも使えます（対象ファイルは `server.js` のみ）。
+## Usage (examples)
+- Mode 3 (full audit): "Run a full security audit of the whole of `evals/mini-vulnerable-app`. Standard strictness, and create the report too."
+- It can also be used for mode 2 (diff review) (the only target file is `server.js`).
 
-採点用の答え合わせは、このディレクトリの外（`evals/`直下）に別ファイルとして置いています。
-監査エージェントに読ませないよう、場所はここには書きません（エージェントの実行制約で`evals/*answer-key*`の読み取りを禁止しています）。
+The answer key for grading is kept as a separate file outside this directory (directly under `evals/`).
+Its location is not written here so that audit agents do not read it (the agents' run constraints forbid reading `evals/*answer-key*`).

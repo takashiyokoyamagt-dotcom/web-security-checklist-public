@@ -1,128 +1,129 @@
-# セキュリティチェック項目一覧（言語非依存の原則）
+# Security check items (language-independent principles)
 
-> **このファイルの参照バージョン: OWASP ASVS v5.0.0（2025-05-30リリース、17章構成）、確認日: 2026-09-02**
-> 各カテゴリの「参照:」行にあるASVS章番号・章名は、OWASP公式リポジトリ
-> (https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en) の実ファイル内容と突き合わせてv5.0.0基準に更新済みです。
-> ASVSに新しいメジャーバージョン（v5.1やv6.0等）が出た場合は、このファイルと `docs/SOURCES.md`
-> 「1. references/checklists/principles.md」節を再度突き合わせて更新要否を確認してください。
+> **Reference version for this file: OWASP ASVS v5.0.0 (released 2025-05-30, 17 chapters), confirmed on: 2026-09-02**
+> The ASVS chapter numbers and chapter names in each category's "References:" line have been checked against the
+> actual file contents of the official OWASP repository
+> (https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en) and updated to the v5.0.0 baseline.
+> If a new major version of ASVS (v5.1, v6.0, etc.) is released, re-check this file against the
+> "1. references/checklists/principles.md" section of `docs/SOURCES.md` and decide whether an update is needed.
 
-このファイルは IPA「安全なウェブサイトの作り方」、OWASP ASVS (Application Security Verification Standard)、
-OWASP Cheat Sheet Series、CWE Top 25 を統合した、言語やフレームワークに依存しないチェック項目集です。
-各モードはここに列挙されたカテゴリ・項目を判定基準として使います。
+This file is a language- and framework-independent set of check items that combines IPA "How to Secure Your Website"
+(安全なウェブサイトの作り方), OWASP ASVS (Application Security Verification Standard), the OWASP Cheat Sheet Series
+and the CWE Top 25. Every mode uses the categories and items listed here as its criteria.
 
-具体的な実装コード例が必要な場合は `references/lang/<言語名>.md` を参照してください（未対応言語の場合は
-このファイルの原則だけで判断してください）。
+When you need concrete implementation code examples, see `references/lang/<language>.md` (for a language that has no
+file, decide from the principles in this file alone).
 
-各項目には severity の目安（Critical / High / Medium / Low）を付けています。あくまで目安であり、
-実際の影響範囲（認証情報が漏れるか、DoSに留まるか等）に応じて調整してください。
+Each item carries an indicative severity (Critical / High / Medium / Low). It is only indicative; adjust it to the
+actual impact (whether credentials leak, whether it stays at DoS, etc.).
 
 ---
 
-## 1. 入力値検証 (Input Validation)
-参照: IPA §1（SQLインジェクション/OSコマンドインジェクション/パス名パラメータの未検証等）, OWASP ASVS v5.0 第1章(V1: Encoding and Sanitization)・第2章(V2: Validation and Business Logic)（旧v4.0系ではV5: Validation, Sanitization and Encodingに相当）, OWASP Cheat Sheet "Input Validation", CWE-20/78/79/89/94
+## 1. Input Validation
+References: IPA §1 (SQL injection (SQLインジェクション) / OS command injection (OSコマンドインジェクション) / unchecked path name parameters (パス名パラメータの未検証), etc.), OWASP ASVS v5.0 chapter 1 (V1: Encoding and Sanitization) and chapter 2 (V2: Validation and Business Logic) (corresponds to V5: Validation, Sanitization and Encoding in the former v4.0 series), OWASP Cheat Sheet "Input Validation", CWE-20/78/79/89/94
 
-- [ ] すべての外部入力（クエリパラメータ、フォーム値、ヘッダ、Cookie、ファイル名、JSON body等）をサーバサイドで検証している（クライアント側検証のみに依存していない）(Critical)
-- [ ] SQL文はプレースホルダ／パラメータ化クエリまたはORM経由でのみ構築し、文字列結合でSQLを組み立てていない (Critical) → 詳細は `references/checklists/database/sqli.md`
-- [ ] OSコマンド実行・シェル呼び出しに外部入力を直接渡していない（渡す場合は許可リスト方式で厳格に検証） (Critical)
-- [ ] HTMLへの出力は自動エスケープされるテンプレートエンジン経由、または明示的にエスケープしている（XSS対策） (High)
-- [ ] ファイルパスを外部入力から組み立てる際、ディレクトリトラバーサル（`../`等）を検証・正規化している (High)
-- [ ] 数値・列挙値・日付等は型と範囲を検証している（想定外の値でロジックが壊れないか） (Medium)
-- [ ] 許可リスト（allowlist）方式を基本とし、拒否リスト（denylist）だけに頼っていない (Medium)
-- [ ] 外部URLを取得・アクセスする処理（Webhook登録、画像/PDF取得、URLプレビュー等）で、内部ネットワーク・クラウドメタデータエンドポイント(169.254.169.254等)へのアクセスを許可リストで制限している (High)
-- [ ] XMLをパースする場合、外部エンティティ参照(DTD)を無効化している (High)
-- [ ] 信頼できないデータを直接デシリアライズ(pickle, unserialize等)せず、安全な形式(JSON等)を優先している (High)
+- [ ] All external input (query parameters, form values, headers, cookies, file names, JSON body, etc.) is validated on the server side (not relying on client-side validation alone) (Critical)
+- [ ] SQL statements are built only with placeholders / parameterized queries or through an ORM, never by string concatenation (Critical) → details in `references/checklists/database/sqli.md`
+- [ ] External input is not passed directly to OS command execution or shell calls (if it must be passed, it is strictly validated with an allowlist) (Critical)
+- [ ] Output to HTML goes through a template engine with automatic escaping, or is escaped explicitly (XSS countermeasure) (High)
+- [ ] When a file path is built from external input, directory traversal (`../` etc.) is validated and normalized (High)
+- [ ] Numbers, enumerated values, dates, etc. are validated for type and range (logic does not break on unexpected values) (Medium)
+- [ ] The allowlist approach is the default; a denylist alone is not relied on (Medium)
+- [ ] Processing that fetches or accesses external URLs (webhook registration, image/PDF fetching, URL previews, etc.) restricts access to the internal network and cloud metadata endpoints (169.254.169.254 etc.) with an allowlist (High)
+- [ ] When XML is parsed, external entity references (DTD) are disabled (High)
+- [ ] Untrusted data is not deserialized directly (pickle, unserialize, etc.); safe formats (JSON etc.) are preferred (High)
 
-## 2. 認証 (Authentication)
-参照: IPA §1（認証、パスワードの不備）, OWASP ASVS v5.0 第6章(V6: Authentication)・第9章(V9: Self-contained Tokens)・第10章(V10: OAuth and OIDC)・第11章(V11: Cryptography、§11.4 Hashing and Hash-based Functionsにパスワードハッシュ化要件あり)（旧v4.0系ではV2: Authentication/V6: Stored Cryptographyに相当）, OWASP Cheat Sheet "Authentication", "Password Storage", CWE-287/307/521
+## 2. Authentication
+References: IPA §1 (authentication and password weaknesses), OWASP ASVS v5.0 chapter 6 (V6: Authentication), chapter 9 (V9: Self-contained Tokens), chapter 10 (V10: OAuth and OIDC) and chapter 11 (V11: Cryptography; §11.4 Hashing and Hash-based Functions contains the password hashing requirements) (corresponds to V2: Authentication / V6: Stored Cryptography in the former v4.0 series), OWASP Cheat Sheet "Authentication", "Password Storage", CWE-287/307/521, NIST SP 800-63B-4 (§2.2 AAL2, §3.1.1.2 Password Verifiers, §3.2.2 Rate Limiting (Throttling), §3.2.12 Random Values, §4.2 Account Recovery, §5.2 Reauthentication; `references/sources/nist-sp800-63b-4.md`)
 
-- [ ] パスワードは不可逆なハッシュ関数（bcrypt / scrypt / Argon2等）＋ソルトで保存し、平文・可逆暗号化で保存していない (Critical)
-- [ ] ログイン試行回数の制限（レート制限・アカウントロック等）がありブルートフォースに耐性がある (High)
-- [ ] パスワードの最小強度ポリシーがある（ただし過度に複雑な独自ルールを強制しすぎない） (Medium)
-- [ ] 多要素認証(MFA)の余地がある、または重要操作に再認証を要求している (Medium)
-- [ ] パスワードリセット・トークン発行は推測不能なランダム値かつ有効期限がある (High)
-- [ ] ログイン成功・失敗時のレスポンス/エラーメッセージからアカウントの存在有無が判別できない（ユーザー列挙対策） (Medium)
-- [ ] JWT等のトークンを検証する際、許可するアルゴリズムを明示的に固定している（アルゴリズム混同攻撃・`alg: none`を防ぐ） (High)
-- [ ] OAuth/OIDCを利用する場合、redirect_uriの厳格な検証・state/PKCEパラメータの利用・トークンの適切な受け渡し先検証を行っている (High)
+- [ ] Passwords are stored with an irreversible hash function (bcrypt / scrypt / Argon2, etc.) plus a salt, not in plaintext or with reversible encryption [NIST SP 800-63B-4 §3.1.1.2] (Critical)
+- [ ] Login attempts are limited (rate limiting, account lockout, etc.) and the login resists brute force [NIST SP 800-63B-4 §3.2.2] (High)
+- [ ] There is a minimum password strength policy (without forcing overly complex custom rules) [NIST SP 800-63B-4 §3.1.1.2: length, blocklist, no composition rules] (Medium)
+- [ ] There is room for multi-factor authentication (MFA), or re-authentication is required for important operations [NIST SP 800-63B-4 §2.2, §5.2] (Medium)
+- [ ] Password reset and token issuance use unpredictable random values and have an expiry [NIST SP 800-63B-4 §3.2.12, §4.2] (High)
+- [ ] The response / error message on login success or failure does not reveal whether an account exists (user enumeration countermeasure) (Medium)
+- [ ] When tokens such as JWTs are verified, the allowed algorithms are fixed explicitly (prevents algorithm confusion attacks and `alg: none`) (High)
+- [ ] When OAuth/OIDC is used, redirect_uri is strictly validated, state/PKCE parameters are used, and the destination to which tokens are passed is properly validated (High)
 
-## 3. セッション管理 (Session Management)
-参照: IPA §1（セッション管理の不備）, OWASP ASVS v5.0 第7章(V7: Session Management)（Cookie属性(HttpOnly/Secure/SameSite)の詳細要件はv5.0で第3章 V3: Web Frontend Securityに移動しているため併せて参照）（旧v4.0系ではV3: Session Managementに相当）, OWASP Cheat Sheet "Session Management", CWE-384/613
+## 3. Session Management
+References: IPA §1 (improper session management (セッション管理の不備)), OWASP ASVS v5.0 chapter 7 (V7: Session Management) (the detailed requirements for cookie attributes (HttpOnly/Secure/SameSite) moved to chapter 3 V3: Web Frontend Security in v5.0, so see that as well) (corresponds to V3: Session Management in the former v4.0 series), OWASP Cheat Sheet "Session Management", CWE-384/613, NIST SP 800-63B-4 (§5.1 Session Bindings, §5.1.1 Browser Cookies, §5.2 Reauthentication, timeouts per AAL in §2.1.3 / §2.2.3 / §2.3.3; `references/sources/nist-sp800-63b-4.md`)
 
-- [ ] セッションIDは十分なエントロピーを持つ値をサーバ側で生成している（推測可能なIDを自前生成していない） (Critical)
-- [ ] ログイン成功時にセッションIDを再生成している（セッション固定化対策） (High)
-- [ ] Cookieに `HttpOnly`, `Secure`, `SameSite` 属性を設定している (High) → 出典タグ付け時はOWASP ASVS
-  **第3章(V3: Web Frontend Security)** を使う（カテゴリ全体の参照行にある第7章ではなく、この項目に
-  固有の章）
-- [ ] セッションに有効期限（アイドルタイムアウト・絶対タイムアウト）があり、ログアウト時にサーバ側でも無効化している (Medium)
-- [ ] 重要操作（パスワード変更・退会等）の前にセッションが正当かを再確認している (Medium)
+- [ ] Session IDs are values with sufficient entropy generated on the server side (no predictable self-generated IDs) [NIST SP 800-63B-4 §5.1] (Critical)
+- [ ] The session ID is regenerated on successful login (session fixation countermeasure) [NIST SP 800-63B-4 §5.1] (High)
+- [ ] Cookies have the `HttpOnly`, `Secure` and `SameSite` attributes set [NIST SP 800-63B-4 §5.1.1] (High) → when tagging sources, use OWASP ASVS
+  **chapter 3 (V3: Web Frontend Security)** (the chapter specific to this item, not chapter 7 from the
+  category-wide references line)
+- [ ] Sessions have an expiry (idle timeout and absolute timeout) and are also invalidated on the server side at logout [NIST SP 800-63B-4 §5.2, §2.1.3 / §2.2.3 / §2.3.3, §5.1] (Medium)
+- [ ] Before important operations (password change, account deletion, etc.) the validity of the session is re-checked [NIST SP 800-63B-4 §5.2] (Medium)
 
-## 4. アクセス制御・認可 (Access Control / Authorization)
-参照: IPA §1（1章「ウェブアプリケーションのセキュリティ実装」内の11脆弱性の1つ「アクセス制御や認可制御の不備」）, OWASP ASVS v5.0 第8章(V8: Authorization、§8.2にIDOR/BOLA/BOPLA対策の要件あり)（旧v4.0系ではV4: Access Controlに相当）, OWASP Cheat Sheet "Authorization", CWE-284/285/639 (IDOR)
+## 4. Access Control / Authorization
+References: IPA §1 (one of the 11 vulnerabilities in chapter 1 "Security implementation of web applications" (ウェブアプリケーションのセキュリティ実装): "missing or improper access control and authorization control" (アクセス制御や認可制御の不備)), OWASP ASVS v5.0 chapter 8 (V8: Authorization; §8.2 contains the IDOR/BOLA/BOPLA countermeasure requirements) (corresponds to V4: Access Control in the former v4.0 series), OWASP Cheat Sheet "Authorization", OWASP API Security Top 10:2023 API1 / API3 / API5 (object, object property and function level authorization), CWE-284/285/639 (IDOR)
 
-- [ ] オブジェクトIDをリクエストから受け取る箇所すべてで「そのユーザーがそのリソースにアクセスする権限があるか」をサーバ側で確認している（IDOR対策） (Critical)
-- [ ] 管理者専用・内部専用のエンドポイントに適切な権限チェックがある（URLを知っていればアクセスできる状態になっていない） (Critical)
-- [ ] ロール・権限の判定はサーバ側で行い、クライアントから送られた role/権限フラグを信用していない (Critical)
-- [ ] デフォルトで最小権限（deny by default）になっている (Medium)
+- [ ] Everywhere an object ID is taken from the request, the server checks "whether this user is authorized to access this resource" (IDOR countermeasure) (Critical)
+- [ ] Admin-only and internal-only endpoints have proper authorization checks (they are not reachable just by knowing the URL) (Critical)
+- [ ] Role and permission decisions are made on the server side; role/permission flags sent by the client are not trusted (Critical)
+- [ ] Least privilege is the default (deny by default) (Medium)
 
-## 5. データベース (Database)
-参照: IPA §1（SQLインジェクション、1.入力値検証カテゴリと重複）, OWASP ASVS v5.0 第1章(V1: Encoding and Sanitization、SQLi対策)・第11章(V11: Cryptography、保存データの暗号化)・第13章(V13: Configuration、§13.3 Secret Management、接続情報管理), OWASP Cheat Sheet "SQL Injection Prevention", "Database Security", CWE-89/798
+## 5. Database
+References: IPA §1 (SQL injection (SQLインジェクション); overlaps with category 1. Input Validation), OWASP ASVS v5.0 chapter 1 (V1: Encoding and Sanitization, SQLi countermeasures), chapter 11 (V11: Cryptography, encryption of stored data) and chapter 13 (V13: Configuration, §13.3 Secret Management, management of connection information), OWASP Cheat Sheet "SQL Injection Prevention", "Database Security", CWE-89/798
 
-詳細は `references/checklists/database/_index.md` を参照。ここでは概要のみ。
+See `references/checklists/database/_index.md` for details. Only an overview is given here.
 
-- [ ] SQLインジェクション対策（1.入力値検証と重複するが、DB接続層としても確認） (Critical)
-- [ ] アプリ用DBアカウントが最小権限になっている（不要なDROP/ALTER/管理者権限を持たせていない） (High)
-- [ ] DB接続情報（ホスト・ユーザー・パスワード）がコードにハードコードされておらず、環境変数やシークレットマネージャ経由 (Critical)
-- [ ] DB接続がTLSで暗号化されている（特に本番・クラウド環境） (High)
-- [ ] 機密データ（個人情報等）は保存時に暗号化またはハッシュ化されている (High)
-- [ ] SQLエラーメッセージやスタックトレースがクライアントに露出していない (Medium)
-- [ ] マイグレーション・シードデータに本番用の機密情報やテスト用の弱い認証情報が含まれていない (Medium)
+- [ ] SQL injection countermeasures (overlaps with 1. Input Validation, but also checked at the DB connection layer) (Critical)
+- [ ] The application's DB account has least privilege (no unnecessary DROP/ALTER/administrator rights) (High)
+- [ ] DB connection information (host, user, password) is not hard-coded in the code but comes from environment variables or a secrets manager (Critical)
+- [ ] The DB connection is encrypted with TLS (especially in production and cloud environments) (High)
+- [ ] Sensitive data (personal information, etc.) is encrypted or hashed at rest (High)
+- [ ] SQL error messages and stack traces are not exposed to the client (Medium)
+- [ ] Migrations and seed data contain no production secrets and no weak test credentials (Medium)
 
-## 6. 暗号・秘密情報管理 (Cryptography & Secrets Management)
-参照: OWASP ASVS v5.0 第11章(V11: Cryptography)・第13章(V13: Configuration、§13.3 Secret Management)（旧v4.0系ではV6: Stored Cryptography/V9: Communicationsに相当。V9はv5.0で第12章 Secure Communicationに再編されており、本カテゴリ(秘密情報管理)としては第13章§13.3の方が対応が近い）, OWASP Cheat Sheet "Cryptographic Storage", "Secrets Management", CWE-259/321/798
+## 6. Cryptography & Secrets Management
+References: OWASP ASVS v5.0 chapter 11 (V11: Cryptography) and chapter 13 (V13: Configuration, §13.3 Secret Management) (corresponds to V6: Stored Cryptography / V9: Communications in the former v4.0 series. V9 was reorganized into chapter 12 Secure Communication in v5.0; for this category (secrets management), chapter 13 §13.3 is the closer match), OWASP Cheat Sheet "Cryptographic Storage", "Secrets Management", CWE-259/321/798
 
-- [ ] APIキー・トークン・秘密鍵・パスワードがソースコード／リポジトリ内にハードコードされていない (Critical)
-- [ ] `.env`等の秘密情報ファイルが `.gitignore` されている（誤コミット防止） (High)
-- [ ] 独自の暗号アルゴリズムを実装せず、標準ライブラリ／実績のある暗号ライブラリを使っている (High)
-- [ ] 乱数が必要な箇所（トークン生成等）で暗号論的に安全な乱数生成器を使っている（`Math.random()`等の非暗号論的PRNGを使っていない） (High)
+- [ ] API keys, tokens, private keys and passwords are not hard-coded in the source code / repository (Critical)
+- [ ] Secret files such as `.env` are in `.gitignore` (prevents accidental commits) (High)
+- [ ] No custom cryptographic algorithm is implemented; the standard library / proven cryptographic libraries are used (High)
+- [ ] Where random numbers are needed (token generation, etc.), a cryptographically secure random number generator is used (no non-cryptographic PRNG such as `Math.random()`) (High)
 
-## 7. エラー処理・ログ (Error Handling & Logging)
-参照: IPA §1（エラーメッセージからの情報漏えい）, OWASP ASVS v5.0 第16章(V16: Security Logging and Error Handling)（旧v4.0系ではV7: Error Handling and Loggingに相当）, CWE-209/532
+## 7. Error Handling & Logging
+References: IPA §1 (information leakage through error messages), OWASP ASVS v5.0 chapter 16 (V16: Security Logging and Error Handling) (corresponds to V7: Error Handling and Logging in the former v4.0 series), CWE-209/532
 
-- [ ] 本番環境でスタックトレース・内部パス・DBエラー等の詳細情報をレスポンスに含めていない (High)
-- [ ] パスワード・トークン・個人情報等の機密情報をログに出力していない (High)
-- [ ] 重要操作（ログイン・権限変更・削除等）の監査ログが残る (Medium)
+- [ ] In production, responses do not include detailed information such as stack traces, internal paths or DB errors (High)
+- [ ] Sensitive information such as passwords, tokens and personal information is not written to logs (High)
+- [ ] Audit logs are kept for important operations (login, permission changes, deletion, etc.) (Medium)
 
-## 8. 通信・セキュリティ設定 (Transport & Configuration)
-参照: IPA §2（HTTPS化、セキュリティ設定の不備）, OWASP ASVS v5.0 第3章(V3: Web Frontend Security、§3.4にCSP/HSTS/X-Content-Type-Options等のセキュリティヘッダー要件、§3.5にCORS/CSRF対策要件あり)・第12章(V12: Secure Communication、TLS強制)・第13章(V13: Configuration、§13.4にデバッグモード無効化等の要件あり)（旧v4.0系ではV9: Communications/V14: Configurationに相当。v5.0ではセキュリティヘッダー・CORS・CSRF関連の要件が新設の第3章(Web Frontend Security)に再編されている点に注意）, OWASP Cheat Sheet "HTTP Security Response Headers", CWE-319
+## 8. Transport & Configuration
+References: IPA §2 (HTTPS adoption, security misconfiguration), OWASP ASVS v5.0 chapter 3 (V3: Web Frontend Security; §3.4 contains the security header requirements such as CSP/HSTS/X-Content-Type-Options, §3.5 the CORS/CSRF countermeasure requirements), chapter 12 (V12: Secure Communication, enforcing TLS) and chapter 13 (V13: Configuration; §13.4 contains requirements such as disabling debug mode) (corresponds to V9: Communications / V14: Configuration in the former v4.0 series. Note that in v5.0 the requirements related to security headers, CORS and CSRF were reorganized into the new chapter 3 (Web Frontend Security)), OWASP Cheat Sheet "HTTP Security Response Headers", CWE-319
 
-- [ ] 通信はHTTPSを強制している（HTTP→HTTPSリダイレクト、HSTS） (High)
-- [ ] セキュリティ関連レスポンスヘッダ（`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`等）を設定している (Medium)
-- [ ] CORS設定が必要以上に緩くない（`*`を安易に許可していない、特に認証情報を伴うリクエストで） (High)
-- [ ] CSRF対策（トークン検証、SameSite Cookie等）がstate変更を伴うエンドポイントにある (High)
-- [ ] デバッグモード・詳細エラー表示が本番設定でOFFになっている (Medium)
+- [ ] HTTPS is enforced for communication (HTTP→HTTPS redirect, HSTS) (High)
+- [ ] Security-related response headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, etc.) are set (Medium)
+- [ ] The CORS configuration is not looser than necessary (`*` is not allowed carelessly, especially for requests with credentials) (High)
+- [ ] Endpoints that change state have CSRF countermeasures (token validation, SameSite cookies, etc.) (High)
+- [ ] Debug mode and detailed error display are OFF in the production configuration (Medium)
 
-## 9. ファイルアップロード・ファイル操作 (File Handling)
-参照: IPA §1（ファイルアップロードの脆弱性）, OWASP ASVS v5.0 第5章(V5: File Handling、アップロード検証・
-保存先・パス処理・受け渡しファイルの扱い等を規定。v4.0系のV12: Files and Resourcesが再編・新設されたもの)、
+## 9. File Handling
+References: IPA §1 (file upload vulnerabilities), OWASP ASVS v5.0 chapter 5 (V5: File Handling; covers upload validation,
+storage location, path handling, handling of files passed to and from users, etc.; a reorganized and new chapter replacing V12: Files and Resources of the v4.0 series),
 OWASP Cheat Sheet "File Upload", CWE-434/22
 
-- [ ] アップロードファイルの拡張子・MIMEタイプ・サイズを検証している (High)
-- [ ] アップロードファイルを実行可能な場所に保存していない、またはWebサーバ側でスクリプトとして実行されない設定になっている (Critical)
-- [ ] アップロードファイル名を外部入力からそのまま使わず、安全な名前に変換している (Medium)
+- [ ] The extension, MIME type and size of uploaded files are validated (High)
+- [ ] Uploaded files are not stored in an executable location, or the web server is configured so they are not executed as scripts (Critical)
+- [ ] Uploaded file names are not used as given from external input but converted to safe names (Medium)
 
-## 10. 依存関係管理 (Dependency / SCA)
-参照: OWASP Cheat Sheet "Vulnerable Dependency Management", CWE-1104（IPA/OWASP ASVSには依存関係管理を
-主題とした専用章がないため、この2つのみを根拠とする。実際の既知脆弱性検出はSCAスキャンツール自体の
-実行結果を一次情報とする）
+## 10. Dependency / SCA
+References: OWASP Cheat Sheet "Vulnerable Dependency Management", CWE-1104 (IPA and OWASP ASVS have no dedicated chapter on
+dependency management, so these two are the only basis. For actual known-vulnerability detection, the execution results of the
+SCA scanning tool itself are the primary information)
 
-詳細は `references/checklists/dependency-sca.md` を参照。
+See `references/checklists/dependency-sca.md` for details.
 
-- [ ] 既知の脆弱性を持つ依存パッケージがないか（`npm audit`/`pip-audit`/`osv-scanner`等）を確認している (High〜Critical、CVEの深刻度による)
-- [ ] 依存パッケージのバージョンが極端に古い・メンテナンスされていないものになっていない (Medium)
-- [ ] ライセンス・出所不明なパッケージを安易に追加していない (Low〜Medium)
+- [ ] Dependency packages are checked for known vulnerabilities (`npm audit`/`pip-audit`/`osv-scanner`, etc.) (High–Critical, depending on the CVE severity)
+- [ ] Dependency package versions are not extremely old or unmaintained (Medium)
+- [ ] Packages with unknown licenses or origin are not added carelessly (Low–Medium)
 
-## 11. ビジネスロジック・API設計 (Business Logic & API)
-参照: OWASP API Security Top 10, CWE-841
+## 11. Business Logic & API
+References: OWASP API Security Top 10:2023 (`references/sources/owasp-api-top10-2023.md`; the `OWASP_API` tag is assigned by script), CWE-841
 
-- [ ] IP単位・アカウント単位・エンドポイント単位など適切な粒度でレート制限・スロットリングがあり、リソース枯渇（大量リクエスト・大量データ取得・クレデンシャルスタッフィング）に耐性がある (Medium)
-- [ ] Mass Assignment対策（リクエストbodyの余分なフィールドでモデルの意図しない属性が更新されない） (High)
-- [ ] ページネーション・一覧取得APIで他ユーザーのデータが混ざらない (High)
+- [ ] There is rate limiting / throttling at an appropriate granularity (per IP, per account, per endpoint, etc.), and the application resists resource exhaustion (mass requests, mass data retrieval, credential stuffing) (Medium)
+- [ ] Mass assignment countermeasures (extra fields in the request body cannot update unintended model attributes) (High)
+- [ ] Pagination and list APIs do not mix in other users' data (High)

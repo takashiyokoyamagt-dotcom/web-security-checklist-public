@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
-"""検出したスタックに応じて依存関係の脆弱性スキャン(SCA)を実行する（標準ライブラリのみ）。
-使い方: run_sca_scan.py [対象ディレクトリ]
-run_sca_scan.sh（bash版）と同じ出力・終了コード。.sh は本ファイルを呼ぶ薄いラッパー。
-ツールが存在しない/実行できない場合はエラーを握りつぶさず、その旨を出力する。
-最後に「== EPSS/KEV ==」の節で、スキャンの標準出力の脆弱性IDから fetch_epss_kev.py でEPSS・KEVを取得する
-（取得できなくてもスキャンの終了コードは変えない）。環境変数: SCA_EPSS_KEV=0 で省略、
-SCA_EPSS_KEV_OUT=結果JSONの保存先（省略時は一時ディレクトリ。対象ディレクトリの中には書かない）。
-取得のため、ツールの標準出力はパイプ経由で受けて表示しつつ一時ファイルにも残す。標準出力が端末でなくなるので、
-ツールの色付けや表の幅が端末で直接実行したときと変わり得る。標準出力と標準エラーの行の前後も変わり得る。
-外部コマンドは shell=False のリスト引数で起動し、実行ファイルは PATH から絶対パスで探す（chdir の前。対象の中・相対・"." の項目は除く）
-（Windowsでは npm.cmd 等。起動は絶対パスのみ）。対象パスをシェル文字列に連結しない（作業ディレクトリは cwd= で渡す）。
-fetch_epss_kev.py はこのスクリプトと同じディレクトリから探し、sys.executable -I で起動する。
-終了コード 0=少なくとも1つSCAを実行 / 1=対象に移動できない・実行可能なSCAツールなし。Python 3.9以上。"""
+"""Run the dependency vulnerability scan (SCA) that fits the detected stack (stdlib only).
+Usage: run_sca_scan.py [target directory]
+Same output and exit codes as run_sca_scan.sh (the bash version; console messages are now English). The .sh is a
+thin wrapper that calls this file.
+If a tool is missing or cannot run, the error is not swallowed; the script says so.
+Finally, in the "== EPSS/KEV ==" section, fetch_epss_kev.py fetches EPSS and KEV for the vulnerability IDs in the
+scan's standard output (failing to fetch does not change the scan's exit code). Environment variables:
+SCA_EPSS_KEV=0 skips it, SCA_EPSS_KEV_OUT=where to save the result JSON (default: a temporary directory; never
+inside the target directory), SCA_REPORT_LANG=ja|en the report language of the "EPSS/KEV:" skip line.
+The "EPSS/KEV:" status line and its reasons are report text: the skip line written here is in SCA_REPORT_LANG, else
+"report_lang" in run-config.json next to SCA_EPSS_KEV_OUT, else in work/run-config.json under the caller's current
+directory (mode 3 runs it from the directory that holds work/), else en. fetch_epss_kev.py gets the same language
+with --lang, except when it comes from run-config.json next to SCA_EPSS_KEV_OUT (it resolves that one itself from
+the directory of its --out).
+For the lookup, tool standard output is received through a pipe, shown and also kept in a temporary file. Because
+standard output is no longer a terminal, tool colouring and table widths may differ from a direct run in a
+terminal. The order of standard output and standard error lines may also change.
+External commands are started with shell=False list arguments; executables are looked up on PATH as absolute
+paths (before chdir; entries inside the target, relative entries and "." are excluded)
+(npm.cmd etc. on Windows; started by absolute path only). The target path is never concatenated into a shell
+string (the working directory is passed with cwd=).
+fetch_epss_kev.py is looked up in this script's directory and started with sys.executable -I.
+Exit codes 0=at least one SCA ran / 1=cannot change to the target, or no runnable SCA tool. Python 3.9+."""
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -22,17 +33,17 @@ import subprocess
 import sys
 import tempfile
 
-MSG_AUDIT_FAIL = "npm audit が非ゼロ終了しました(脆弱性検出 or 実行エラー)。上記出力を確認してください。"
+MSG_AUDIT_FAIL = "npm audit exited non-zero (vulnerabilities found or an execution error). Check the output above."
 
 
 class _Out:
-    """標準出力。ツールの出力（バイト列）を表示しつつ、必要なら一時ファイルにも残す"""
+    """Standard output. Shows tool output (bytes) and, if needed, also keeps it in a temporary file"""
 
     def __init__(self):
-        self.capture = None  # 開いた一時ファイル（バイナリ）。None ならキャプチャしない
+        self.capture = None  # open temporary file (binary); None means no capture
 
     def line(self, text):
-        # 見出しや注意の行もツール出力と同じ経路（bash版では FIFO 経由）。キャプチャにも入る
+        # Headings and notes take the same path as tool output (via a FIFO in the bash version) and are captured too
         if self.capture is None:
             sys.stdout.write(text + "\n")
             sys.stdout.flush()
@@ -49,7 +60,7 @@ class _Out:
 
 
 def _run(out, argv, cwd=None):
-    """argv を shell=False で実行し、標準出力を out へ流す。戻り値は終了コード（起動できなければ 127）"""
+    """Run argv with shell=False and stream standard output to out. Returns the exit code (127 if it cannot start)"""
     try:
         if out.capture is None:
             sys.stdout.flush()
@@ -67,16 +78,17 @@ def _run(out, argv, cwd=None):
 
 
 def _under(path, base):
-    """path が base の中（base 自身を含む）か"""
+    """Whether path is inside base (base itself included)"""
     a = os.path.normcase(os.path.realpath(path)).rstrip("\\/") + os.sep
     b = os.path.normcase(os.path.realpath(base)).rstrip("\\/") + os.sep
     return a.startswith(b)
 
 
 def _resolve_tools(target_abs):
-    """ツールの絶対パスを、chdir の前に、整理した PATH から決める。
-    Windows は検索で作業ディレクトリが先頭になるため、対象に置かれた pip-audit.CMD 等を実行しないよう、
-    PATH から空・"."・相対・対象の中の項目を除き、結果が対象の中なら捨てる。以降は絶対パスだけで起動する"""
+    """Resolve the tools' absolute paths from a cleaned PATH, before chdir.
+    On Windows the search puts the working directory first, so to avoid running a pip-audit.CMD etc. placed in the
+    target, drop empty, ".", relative and in-target entries from PATH, and discard results inside the target.
+    From then on tools are started by absolute path only"""
     entries = []
     for e in os.environ.get("PATH", "").split(os.pathsep):
         if e and e != "." and os.path.isabs(e) and not _under(e, target_abs):
@@ -104,7 +116,7 @@ def _scan_npm(out, state):
     out.line("== npm audit ==")
     npm = state["tools"]["npm"]
     if not npm:
-        out.line("npm が見つかりません。手動でインストールして実行してください。")
+        out.line("npm was not found. Install it and run the audit manually.")
         return
     audit = [npm, "audit", "--audit-level=high"]
     if os.path.isfile("package-lock.json") or os.path.isfile("npm-shrinkwrap.json"):
@@ -112,20 +124,21 @@ def _scan_npm(out, state):
             out.line(MSG_AUDIT_FAIL)
         state["ran_any"] = True
         return
-    # lockfileが無いとnpm auditはENOLOCKで失敗する。対象は変更せず、一時ディレクトリにpackage.jsonだけを複製してlockfileを生成し、そこで監査する。
+    # Without a lockfile npm audit fails with ENOLOCK. The target is not changed: copy only package.json to a temporary directory, generate a lockfile there and audit it.
     out.line(
-        "注意: lockfileが無いため、package.jsonから一時ディレクトリでlockfileを生成して監査します(対象は変更しません)。"
-        "範囲指定(^/~)は最新の該当版に解決されるため、実際に導入される版と異なる可能性があります。"
-        "報告書には「lockfile無し・一時生成lockfileで監査」と明記してください。"
+        "Note: there is no lockfile, so a lockfile is generated from package.json in a temporary directory and audited "
+        "(the target is not changed). Ranges (^/~) resolve to the latest matching versions, which may differ from the "
+        "versions actually installed. "
+        "State in the report that there was no lockfile and the audit used a temporarily generated lockfile."
     )
     try:
         state["sca_tmp"] = tmp = tempfile.mkdtemp()
     except OSError:
         tmp = ""
     if not tmp or not os.path.isdir(tmp):
-        out.line("一時ディレクトリを作成できません。npm auditは未実施として報告してください。")
+        out.line("Cannot create a temporary directory. Report npm audit as not performed.")
         return
-    # cp と同じく、失敗は標準エラーに出す（その後の処理は続ける）
+    # Like cp, failures go to standard error (processing continues)
     for name in ("package.json", ".npmrc"):
         if name == ".npmrc" and not os.path.isfile(name):
             continue
@@ -145,7 +158,7 @@ def _scan_npm(out, state):
             out.line(MSG_AUDIT_FAIL)
         state["ran_any"] = True
     else:
-        out.line("lockfileの一時生成に失敗しました(ネットワーク不可等)。npm auditは未実施として報告してください。")
+        out.line("Generating a temporary lockfile failed (no network etc.). Report npm audit as not performed.")
         with open(err_log, "rb") as f:  # head -5
             head = b"".join(f.read().splitlines(keepends=True)[:5])
         if head and not head.endswith(b"\n"):
@@ -163,60 +176,107 @@ def _scan(out, state):
         exe = state["tools"]["pip-audit"]
         if exe:
             if _run(out, [exe]) != 0:
-                out.line("pip-audit が非ゼロ終了しました(脆弱性検出 or 実行エラー)。上記出力を確認してください。")
+                out.line("pip-audit exited non-zero (vulnerabilities found or an execution error). Check the output above.")
             state["ran_any"] = True
         else:
-            out.line("pip-audit が見つかりません。'pip install pip-audit' でインストールしてから実行してください。")
+            out.line("pip-audit was not found. Install it with 'pip install pip-audit' and run it.")
 
     if isf("pom.xml") or isf("build.gradle") or isf("build.gradle.kts"):
         out.line("== OWASP Dependency-Check (Maven) ==")
         exe = state["tools"]["mvn"]
         if exe:
             if _run(out, [exe, "-q", "org.owasp:dependency-check-maven:check"]) != 0:
-                out.line("dependency-check が非ゼロ終了しました。上記出力を確認してください。")
+                out.line("dependency-check exited non-zero. Check the output above.")
             state["ran_any"] = True
         else:
-            out.line("mvn が見つかりません。手動でOWASP Dependency-Checkを実行してください。")
+            out.line("mvn was not found. Run OWASP Dependency-Check manually.")
 
     exe = state["tools"]["osv-scanner"]
     if exe:
-        out.line("== osv-scanner (汎用) ==")
+        out.line("== osv-scanner (generic) ==")
         if _run(out, [exe, "-r", "."]) != 0:
-            out.line("osv-scanner が非ゼロ終了しました。上記出力を確認してください。")
+            out.line("osv-scanner exited non-zero. Check the output above.")
         state["ran_any"] = True
 
 
+# The "EPSS/KEV:" skip line is report text, per report language. "line" must stay the same wording as
+# fetch_epss_kev.py STATUS_TEXT[lang]["none"] (test_portable_scripts.py checks this).
+SKIP_TEXT = {
+    "ja": {"line": "EPSS/KEV: 未取得（理由: {why}）", "off": "SCA_EPSS_KEV=0 で省略", "no_sca": "SCA未実施",
+           "no_fetch": "fetch_epss_kev.py が見つからない", "out_inside": "SCA_EPSS_KEV_OUT が対象ディレクトリの中",
+           "failed": "fetch_epss_kev.py が失敗（終了コード{rc}）", "tmp_inside": "作業用一時ディレクトリが対象の中",
+           "no_tmp": "一時ファイルを作成できない"},
+    "en": {"line": "EPSS/KEV: not retrieved (reason: {why})", "off": "skipped with SCA_EPSS_KEV=0",
+           "no_sca": "SCA not performed", "no_fetch": "fetch_epss_kev.py not found",
+           "out_inside": "SCA_EPSS_KEV_OUT is inside the target directory",
+           "failed": "fetch_epss_kev.py failed (exit code {rc})",
+           "tmp_inside": "the temporary work directory is inside the target", "no_tmp": "cannot create a temporary file"},
+}
+
+
+def _config_lang(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f).get("report_lang")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return v if v in SKIP_TEXT else None
+
+
+def report_lang(epss_out, call_cwd=""):
+    """(lang, pass_to_fetch): SCA_REPORT_LANG, else "report_lang" in run-config.json next to SCA_EPSS_KEV_OUT, else
+    in <call_cwd>/work/run-config.json (the caller's current directory before cd to the target), else en.
+    pass_to_fetch: fetch_epss_kev.py needs --lang (it can only find run-config.json next to its --out itself).
+    An invalid value falls back to en (the scan itself must not fail over the report language)"""
+    v = os.environ.get("SCA_REPORT_LANG") or ""
+    if v in SKIP_TEXT:
+        return v, True
+    if epss_out:
+        v = _config_lang(os.path.join(os.path.dirname(epss_out.rstrip("/\\") or epss_out), "run-config.json"))
+        if v:
+            return v, False
+    if call_cwd:
+        v = _config_lang(os.path.join(call_cwd, "work", "run-config.json"))
+        if v:
+            return v, True
+    return "en", False
+
+
 def _epss(out, state, script_dir, epss_kev, epss_out, epss_skip, epss_work):
+    """epss_skip: a SKIP_TEXT key (or "")"""
     out.line("== EPSS/KEV ==")
+    lang, explicit = report_lang(epss_out, state.get("call_cwd", ""))
+    st = SKIP_TEXT[lang]
+    why = st[epss_skip] if epss_skip else ""
     fetch = os.path.join(script_dir, "fetch_epss_kev.py")
     if epss_kev == "0":
-        epss_skip = "SCA_EPSS_KEV=0 で省略"
-    elif epss_skip:
+        why = st["off"]
+    elif why:
         pass
     elif not state["ran_any"]:
-        epss_skip = "SCA未実施"
+        why = st["no_sca"]
     elif not os.path.isfile(fetch):
-        epss_skip = "fetch_epss_kev.py が見つからない"
+        why = st["no_fetch"]
     elif epss_out:
-        out_dir = os.path.dirname(epss_out.rstrip("/\\") or epss_out)  # dirname(1) と同じく末尾の区切りは無視
+        out_dir = os.path.dirname(epss_out.rstrip("/\\") or epss_out)  # like dirname(1), a trailing separator is ignored
         if os.path.isdir(out_dir) and _under(out_dir, os.getcwd()):
-            epss_skip = "SCA_EPSS_KEV_OUT が対象ディレクトリの中"
-    if not epss_skip:
+            why = st["out_inside"]
+    if not why:
         epss_json = epss_out or os.path.join(epss_work, "epss-kev.json")
-        # -I: 対象ディレクトリ（カレント）のモジュールや PYTHON* 環境変数を読まない。-X utf8 は出力をUTF-8に揃える
+        # -I: do not load modules from the target (current) directory or PYTHON* variables. -X utf8 makes output UTF-8
         cmd = [sys.executable, "-I", "-X", "utf8", fetch, "--from-text", os.path.join(epss_work, "sca-output.txt"),
-               "--out", epss_json, "--timeout", "10", "--max-seconds", "45", "--status-line"]
+               "--out", epss_json, "--timeout", "10", "--max-seconds", "45", "--status-line"] + (["--lang", lang] if explicit else [])
         sys.stdout.flush()
         try:
             rc = subprocess.run(cmd).returncode
         except OSError:
             rc = 127
         if rc == 0:
-            out.line(f"JSON: {epss_json}（報告書と同じ保存先へ複製する）")
+            out.line(f"JSON: {epss_json} (copy it to where the report is saved)")
         else:
-            epss_skip = f"fetch_epss_kev.py が失敗（終了コード{rc}）"
-    if epss_skip:
-        out.line(f"EPSS/KEV: 未取得（理由: {epss_skip}）")
+            why = st["failed"].format(rc=rc)
+    if why:
+        out.line(st["line"].format(why=why))
 
 
 def main(argv):
@@ -225,32 +285,33 @@ def main(argv):
             s.reconfigure(encoding="utf-8", newline="\n")
         except (AttributeError, ValueError):
             pass
-    # cd の前に、スクリプトの場所と出力先（相対なら呼び出し時のカレントディレクトリ基準）を絶対パスにする
+    # Before cd, make the script location and the output destination absolute (relative ones are relative to the caller's current directory)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     epss_kev = os.environ.get("SCA_EPSS_KEV") or "1"
     epss_out = os.environ.get("SCA_EPSS_KEV_OUT") or ""
     if epss_out and not os.path.isabs(epss_out):
         epss_out = os.path.join(os.getcwd(), epss_out)
 
+    call_cwd = os.getcwd()  # work/run-config.json is looked up here (report language)
     target = argv[0] if argv and argv[0] else "."
     tools = None
     try:
-        if target.startswith("-"):  # bash の cd "-x" はオプション扱いで失敗する
+        if target.startswith("-"):  # bash's cd "-x" treats it as an option and fails
             raise OSError("option-like target")
         target_abs = os.path.abspath(target)
         if not os.path.isdir(target_abs):
             raise OSError("not a directory")
-        tools = _resolve_tools(target_abs)  # chdir の前に決める
+        tools = _resolve_tools(target_abs)  # resolved before chdir
         os.chdir(target)
     except OSError:
-        print(f"対象ディレクトリに移動できません: {target} (存在とアクセス権を確認してください)", file=sys.stderr)
+        print(f"Cannot change to the target directory: {target} (check that it exists and is accessible)", file=sys.stderr)
         return 1
 
     out = _Out()
-    state = {"ran_any": False, "sca_tmp": "", "tools": tools}
+    state = {"ran_any": False, "sca_tmp": "", "tools": tools, "call_cwd": call_cwd}
     epss_work = ""
     epss_skip = ""
-    # SIGTERM でも片付け（finally）を通す
+    # Run the cleanup (finally) on SIGTERM too
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     except (ValueError, OSError):
@@ -258,20 +319,20 @@ def main(argv):
     try:
         if epss_kev != "0":
             if _under(tempfile.gettempdir(), os.getcwd()):
-                epss_skip = "作業用一時ディレクトリが対象の中"
+                epss_skip = "tmp_inside"
             else:
                 try:
                     epss_work = tempfile.mkdtemp(prefix="sca-epss-kev.")
                     out.capture = open(os.path.join(epss_work, "sca-output.txt"), "wb")
                 except OSError:
-                    epss_skip = "一時ファイルを作成できない"
+                    epss_skip = "no_tmp"
         _scan(out, state)
         if out.capture is not None:
             out.capture.close()
             out.capture = None
         _epss(out, state, script_dir, epss_kev, epss_out, epss_skip, epss_work)
         if not state["ran_any"]:
-            print("実行可能なSCAツールが見つかりませんでした。SCAスキャンは未実施として報告してください。", file=sys.stderr)
+            print("No runnable SCA tool was found. Report the SCA scan as not performed.", file=sys.stderr)
             return 1
         return 0
     except KeyboardInterrupt:
@@ -287,7 +348,7 @@ def main(argv):
             except OSError:
                 pass
             try:
-                os.rmdir(epss_work)  # 結果JSONを置いたときは残る
+                os.rmdir(epss_work)  # stays when the result JSON was put there
             except OSError:
                 pass
         sys.stdout.flush()

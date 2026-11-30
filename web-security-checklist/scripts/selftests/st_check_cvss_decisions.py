@@ -1,6 +1,6 @@
-"""check_cvss_decisions.py の自己検査（--self-test）の本体。本体から分けた（読込を減らすため。P6）。
-単独では実行しない。`python3 scripts/check_cvss_decisions.py --self-test` が呼ぶ。
-本体のモジュールの名前（関数・定数）をこのモジュールの名前空間に写してから、元のコードをそのまま実行する。"""
+"""Body of the self-test (--self-test) of check_cvss_decisions.py. Split out of the main file (to reduce what is read; P6).
+Not run on its own; `python3 scripts/check_cvss_decisions.py --self-test` calls it.
+Copies the names (functions, constants) of the main module into this module's namespace, then runs the original code as is."""
 from __future__ import annotations
 
 import argparse
@@ -17,8 +17,8 @@ import sys
 import tempfile
 import unicodedata
 
-_MAIN_FILE = None  # 本体のファイルのパス（_st_entry が入れる）
-_MAIN_GLOBALS = None  # 本体の globals()。本体の定数を一時的に変える検査はここを書き換える
+_MAIN_FILE = None  # path of the main file (set by _st_entry)
+_MAIN_GLOBALS = None  # globals() of the main file; checks that temporarily change a main constant rewrite this
 
 
 def selftest(verbose=False):
@@ -57,7 +57,7 @@ def selftest(verbose=False):
             "rev": 1,
             "st": "final",
         }
-        if borderline:  # Iを迷い、別案I:H(9.1/Critical)を算出済み
+        if borderline:  # I is borderline; alternative I:H (9.1/Critical) already calculated
             m["I"][3] = "迷:複文可否が未確認"
             m["I"].append({"alt": "H", "score": "7.5/High", "why": "複文可なら"})
             r["borderline"] = ["I"]
@@ -76,10 +76,10 @@ def selftest(verbose=False):
 
     ERR = {
         "vector": V4.replace("/SA:N", ""),
-        "error": '無効なCVSS v4.0ベクターです: Missing mandatory metrics "SA"',
-    }  # 実calculate_cvss.pyの算出エラー出力の形（vectorとerror）
+        "error": 'Invalid CVSS v4.0 vector: Missing mandatory metrics "SA"',
+    }  # shape of a calculation-error output of the real calculate_cvss.py (vector and error)
 
-    def envify(d, r):  # 環境メトリクス反映（CR:H）: 主・別案とも環境スコア付き
+    def envify(d, r):  # apply environmental metrics (CR:H): main and alternative both get environmental scores
         for x in d:
             x[1]["v3"] += "/CR:H"
             x[1]["band"] = "Critical"
@@ -111,7 +111,7 @@ def selftest(verbose=False):
     def go(d, r, **k):
         if not k.pop(
             "nomemo", False
-        ):  # 判定直後の作業メモ行（最終行より後ろに置き、同revでも有効行は最終行）
+        ):  # working-memo rows right after the decision (placed after the final rows; with the same rev the effective row is the final row)
             d = d + [
                 (100 + i, {**x, "st": "memo"})
                 for i, (_, x) in enumerate(d)
@@ -125,15 +125,15 @@ def selftest(verbose=False):
     ok, out = go(D, R)
     assert ok, out
 
-    def okcase(name, f, **k):  # 正常系の亜種: OKでなければ失敗
+    def okcase(name, f, **k):  # variant of the normal case: fails unless OK
         d2, r2 = copy.deepcopy(D), copy.deepcopy(R)
         f(d2, r2)
         ok, out = go(d2, r2, **k)
         assert ok, f"{name}: {out}"
-        print(f"[OK確認] {name}")
+        print(f"[OK confirmed] {name}")
 
     okcase(
-        "v4算出エラー(実出力の形)+v4=未算出",
+        "v4 calculation error (real output shape) + v4=未算出",
         lambda d, r: (
             r[0][1]["raw"].update(v4=copy.deepcopy(ERR)),
             d[0][1].update(v4=UNCALC),
@@ -144,20 +144,20 @@ def selftest(verbose=False):
         envify(d, r)
         d[2][1]["m3"]["I"][4]["score"] = "9.3/Critical"
 
-    okcase("環境メトリクス+正しいalt", _env_ok)
+    okcase("environmental metrics + correct alt", _env_ok)
     okcase(
-        "証拠 a.js:9,10 とWindowsパス",
+        "evidence a.js:9,10 and a Windows path",
         lambda d, r: (
             d[0][1]["m3"]["C"].__setitem__(1, "a.js:9,10"),
             d[0][1]["m3"]["AV"].__setitem__(1, "C:\\src\\a.js:9"),
         ),
     )
     okcase(
-        "attn_whyのF5ロードバランサは一時IDでない",
+        "F5 load balancer in attn_why is not a temporary ID",
         lambda d, r: d[2][1].update(attn_why="F5ロードバランサ配下か未確認"),
     )
 
-    def _zero(d, r):  # v3.1=0.0（C/I/A全てN）: rawの区分はNone、bandはLow（規則）
+    def _zero(d, r):  # v3.1=0.0 (C/I/A all N): raw class None, band Low (rule)
         Z = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"
         d[1][1]["v3"] = Z
         d[1][1]["m3"]["C"][0] = "N"
@@ -165,11 +165,11 @@ def selftest(verbose=False):
         r[1][1]["raw"]["v3"] = {"vector": Z, "base_score": 0.0, "base_severity": "None"}
         r[1][1]["raw"]["v4"].update(score=0.0, severity="None")
 
-    okcase("v3.1=0.0（raw区分None）はband=Low", _zero)
+    okcase("v3.1=0.0 (raw class None) has band=Low", _zero)
 
     def _vd(
         cause, attn="none", v4sev="Medium", **kw
-    ):  # F1: v3.1=High / v4.0=v4sev の食い違い
+    ):  # F1: mismatch v3.1=High / v4.0=v4sev
         def f(d, r):
             r[0][1]["raw"]["v4"]["severity"] = v4sev
             if cause:
@@ -180,44 +180,58 @@ def selftest(verbose=False):
 
         return f
 
-    okcase("帯が食い違いv4diff=spec(v4map=std)", _vd("spec"))
-    okcase("帯が食い違いv4diff=judgment+attn=high", _vd("judgment", "high"))
+    okcase("bands differ, v4diff=spec (v4map=std)", _vd("spec"))
+    okcase("bands differ, v4diff=judgment + attn=high", _vd("judgment", "high"))
     okcase(
-        "環境メトリクスで帯が変わってもv4diffは基準値同士の比較(基準値が一致すれば不要)",
+        "even if environmental metrics change the band, v4diff compares base values (not needed when base values agree)",
         lambda d, r: (envify(d, r), d[2][1]["m3"]["I"][4].update(score="9.3/Critical")),
     )
     okcase(
-        "v4のNone(0.0)はLow扱いで一致(v4diff不要)",
+        "v4 None (0.0) counts as Low and agrees (no v4diff needed)",
         lambda d, r: (_zero(d, r), r[1][1]["raw"]["v4"].update(severity="None")),
     )
 
     def _reraw(
         d, r
-    ):  # F1の主行をraw末尾に再追記（上書き後の再実行）。確定行のrawは最後の行
+    ):  # re-append F1's main row at the end of raw (re-run after overwriting); the final row's raw is the last row
         r.append((5, copy.deepcopy(r[0][1])))
         d[0][1]["raw"] = 5
 
-    okcase("raw主行の再追記（最後の行が有効）", _reraw)
+    okcase("main raw row appended again (the last row is effective)", _reraw)
     case_reraw = (
-        "raw主行の再追記なのに確定行のrawが古い行",
+        "main raw row appended again but the final row's raw is the old row",
         lambda d, r: r.append((5, copy.deepcopy(r[0][1]))),
     )
     UW = "grep:SECRET→定義1件・参照0件"
     okcase(
-        "未使用の指摘が同じ帯の末尾",
+        "unused finding at the end of the same band",
         lambda d, r: d[2][1].update(unused=True, unused_why=UW),
     )
 
-    def _chg(d, r):  # Arbiterが前revのベクターを上書き（rev0=サブ、確定行=Arbiter）
+    def _chg(d, r):  # the Arbiter overwrote the previous rev's vector (rev0=sub, final row=Arbiter)
         prev = {**d[0][1], "st": "memo", "rev": 0, "by": "sub", "v3": V + "/CR:H"}
         d.append((0, prev))
 
-    okcase("上書きでrechk無し（旧形式の再検査はWARNのみ）", _chg)
+    okcase("overwrite without rechk (re-checking the old format is WARN only)", _chg)
     okcase(
-        "上書きでrechkが全項目",
+        "overwrite with all rechk items",
         lambda d, r: (_chg(d, r), d[0][1].update(rechk=list(RECHK))),
     )
-    print("[OK系]")
+    # canonical record values (enums.py) and the legacy Japanese ones are both accepted
+    def _canon_tags(d, r):
+        d[2][1]["m3"]["I"][3] = "unsure: multiple statements not confirmed"
+        d[0][1]["m3"]["C"][3] = "table: SQLi"
+        d[1][1]["m3"]["AV"][3] = "principle: AV"
+
+    okcase("canonical rule tags (table:/principle:/unsure:)", _canon_tags)
+    okcase(
+        "legacy v4=未算出 with a calculation error",
+        lambda d, r: (r[0][1]["raw"].update(v4=copy.deepcopy(ERR)), d[0][1].update(v4="未算出")),
+    )
+    okcase("legacy type 表外 and canonical off-table", lambda d, r: (d[0][1].update(type="表外"), d[1][1].update(type="off-table")))
+    assert canon_row({"m3": {"I": ["L", "a.js:1", "x", "逸脱: y"]}, "v3": "未算出", "type": "表外"}) == {
+        "m3": {"I": ["L", "a.js:1", "x", "deviation: y"]}, "v3": "not-computed", "type": "off-table"}
+    print("[normal cases]")
     print(out.rstrip())
     cases = []
 
@@ -228,175 +242,175 @@ def selftest(verbose=False):
         envify(d, r)
         r[3][1]["raw"]["v3"]["vector"] = alt_vec("AV", "L") + "/CR:H"
 
-    case("環境メトリクス+無関係alt", _env_bad)
-    case("帯が食い違うのにv4diff無し", _vd(None))
+    case("environmental metrics + unrelated alt", _env_bad)
+    case("bands differ but no v4diff", _vd(None))
     case(
-        "v4diffのcauseが不正",
+        "invalid v4diff cause",
         lambda d, r: (_vd("spec")(d, r), d[0][1]["v4diff"].update(cause="other")),
     )
     case(
-        "v4diffのwhyが空",
+        "empty v4diff why",
         lambda d, r: (_vd("spec")(d, r), d[0][1]["v4diff"].update(why=" ")),
     )
     case(
-        "v4diffのwhyにv4メトリクス名が無い",
+        "v4diff why without a v4 metric name",
         lambda d, r: (_vd("spec")(d, r), d[0][1]["v4diff"].update(why="版の違い")),
     )
     case(
-        "v4diffのwhyが文字列でない",
+        "v4diff why is not a string",
         lambda d, r: (_vd("spec")(d, r), d[0][1]["v4diff"].update(why=5)),
     )
     case(
-        "v4diffのcauseが大文字/空白付き",
+        "v4diff cause capitalized/with spaces",
         lambda d, r: (_vd("spec")(d, r), d[0][1]["v4diff"].update(cause="Spec")),
     )
     case(
-        "v4diffがリスト",
+        "v4diff is a list",
         lambda d, r: (_vd("spec")(d, r), d[0][1].update(v4diff=["spec"])),
     )
-    case("v3.1=High/v4.0=None(Low扱い)でv4diff無し", _vd(None, v4sev="None"))
+    case("v3.1=High / v4.0=None (counts as Low) without v4diff", _vd(None, v4sev="None"))
     case(
-        "v4未算出の行にv4diffが残る",
+        "v4diff left on a row whose v4 is not calculated",
         lambda d, r: (
             r[0][1]["raw"].update(v4=copy.deepcopy(ERR)),
             d[0][1].update(v4=UNCALC, v4diff={"cause": "spec", "why": "AT"}),
         ),
     )
     case(
-        "v4diffがdictでない",
+        "v4diff is not a dict",
         lambda d, r: (_vd("spec")(d, r), d[0][1].update(v4diff="spec")),
     )
-    case("judgmentでattn=high以外", _vd("judgment", "low"))
-    case("specでv4map非std", _vd("spec", v4map="AT:Pに変更"))
+    case("judgment with attn other than high", _vd("judgment", "low"))
+    case("spec with non-std v4map", _vd("spec", v4map="AT:Pに変更"))
     case(
-        "帯が一致するのにv4diffがある",
+        "bands agree but v4diff present",
         lambda d, r: d[1][1].update(v4diff={"cause": "spec", "why": "x"}),
     )
     case(
-        "0.0でband=None（規則はLow）",
+        "0.0 with band=None (the rule says Low)",
         lambda d, r: (_zero(d, r), d[1][1].update(band="None")),
     )
-    case("0.0でband=Medium", lambda d, r: (_zero(d, r), d[1][1].update(band="Medium")))
+    case("0.0 with band=Medium", lambda d, r: (_zero(d, r), d[1][1].update(band="Medium")))
     case(
-        "Lowのrawなのにband=Medium",
+        "raw is Low but band=Medium",
         lambda d, r: (
             r[1][1]["raw"]["v3"].update(base_severity="Low"),
             d[1][1].update(band="Medium"),
         ),
     )
     case(
-        "v4エラー(実出力の形)でv4が未算出でない",
+        "v4 error (real output shape) but v4 is not 未算出",
         lambda d, r: r[0][1]["raw"].update(v4=copy.deepcopy(ERR)),
     )
     case(
-        "v3エラー(実出力の形)でv3が未算出でない",
+        "v3 error (real output shape) but v3 is not 未算出",
         lambda d, r: r[0][1]["raw"].update(v3={"vector": V, "error": "x"}),
     )
-    case("raw行番号が不一致", lambda d, r: d[0][1].update(raw=999))
-    case("行数不足", lambda d, r: d.pop())
-    case("必須キー欠落", lambda d, r: d[0][1].pop("attn"))
-    case("未確定(band=null)", lambda d, r: d[0][1].update(band=None))
-    case("有効行がmemo", lambda d, r: d[0][1].update(st="memo"))
+    case("raw line number mismatch", lambda d, r: d[0][1].update(raw=999))
+    case("too few rows", lambda d, r: d.pop())
+    case("required key missing", lambda d, r: d[0][1].pop("attn"))
+    case("not final (band=null)", lambda d, r: d[0][1].update(band=None))
+    case("effective row is memo", lambda d, r: d[0][1].update(st="memo"))
     case(
-        "raw不一致(v3)",
+        "raw mismatch (v3)",
         lambda d, r: r[0][1]["raw"]["v3"].update(vector=alt_vec("AV", "L")),
     )
-    case("m3とv3の不一致", lambda d, r: d[0][1]["m3"]["C"].__setitem__(0, "L"))
-    case("証拠形式不正", lambda d, r: d[0][1]["m3"]["C"].__setitem__(1, "だいたい"))
-    case("規則タグ不正", lambda d, r: d[0][1]["m3"]["C"].__setitem__(3, "なんとなく"))
+    case("m3 and v3 mismatch", lambda d, r: d[0][1]["m3"]["C"].__setitem__(0, "L"))
+    case("invalid evidence format", lambda d, r: d[0][1]["m3"]["C"].__setitem__(1, "だいたい"))
+    case("invalid rule tag", lambda d, r: d[0][1]["m3"]["C"].__setitem__(3, "なんとなく"))
     case(
-        "borderlineが配列の配列",
+        "borderline is an array of arrays",
         lambda d, r: d[2][1].update(borderline=[["I", d[2][1]["m3"]["I"][4]]]),
     )
-    case("devが配列の配列", lambda d, r: d[2][1].update(dev=[["I"]]))
+    case("dev is an array of arrays", lambda d, r: d[2][1].update(dev=[["I"]]))
     case(
-        "borderlineに未知のメトリクス名",
+        "unknown metric name in borderline",
         lambda d, r: d[2][1].update(borderline=["I", "ZZ"]),
     )
-    case("id重複", lambda d, r: d[1][1].update(id="5.1"))
-    case("同tmp同rev重複", lambda d, r: d.append((9, copy.deepcopy(d[0][1]))))
-    case("revが文字列", lambda d, r: d[0][1].update(rev="2"))
-    case("rawにrawキー無し", lambda d, r: r[0][1].pop("raw"))
+    case("duplicate id", lambda d, r: d[1][1].update(id="5.1"))
+    case("duplicate same tmp same rev", lambda d, r: d.append((9, copy.deepcopy(d[0][1]))))
+    case("rev is a string", lambda d, r: d[0][1].update(rev="2"))
+    case("raw row without raw key", lambda d, r: r[0][1].pop("raw"))
     case(
-        "v4算出エラー行でv4が未算出でない",
+        "v4 calculation-error row but v4 is not 未算出",
         lambda d, r: r[0][1]["raw"].update(v4={"error": "x"}),
     )
-    case("borderlineでaltが無い", lambda d, r: d[2][1]["m3"]["I"].pop())
-    case("borderlineに載せず迷タグ", lambda d, r: d[2][1].update(borderline=[]))
+    case("borderline without alt", lambda d, r: d[2][1]["m3"]["I"].pop())
+    case("迷 tag not in borderline", lambda d, r: d[2][1].update(borderline=[]))
     case(
-        "sbs=trueだがalt無し/帯不変",
+        "sbs=true but no alt / band unchanged",
         lambda d, r: d[1][1].update(sbs=True, attn="high", attn_why="x"),
     )
     case(
-        "sbs=falseだが別案で帯が変わる",
+        "sbs=false but the alternative changes the band",
         lambda d, r: (
             r[3][1]["raw"]["v3"].update(base_severity="Critical")
             or d[2][1]["m3"]["I"][4].update(score="7.5/Critical")
         ),
     )
     case(
-        "altが無関係ベクター",
+        "alt is an unrelated vector",
         lambda d, r: r[3][1]["raw"]["v3"].update(vector=alt_vec("AV", "L")),
     )
     case(
-        "altのscore数値誤り",
+        "wrong alt score",
         lambda d, r: d[2][1]["m3"]["I"][4].update(score="9.9/High"),
     )
-    case("altのraw行が無い", lambda d, r: r.pop())
-    case("自由文に一時ID", lambda d, r: d[2][1].update(attn_why="F1と同じ"))
-    case("memo rev>1でrev_why無し", lambda d, r: d[0][1].update(st="memo", rev=2))
-    case("作業メモ行が無い", lambda d, r: None, nomemo=True)
-    case("tmpの形式が不正", lambda d, r: d[0][1].update(tmp="F 1"))
+    case("no raw row for alt", lambda d, r: r.pop())
+    case("temporary ID in free text", lambda d, r: d[2][1].update(attn_why="F1と同じ"))
+    case("memo rev>1 without rev_why", lambda d, r: d[0][1].update(st="memo", rev=2))
+    case("no working-memo row", lambda d, r: None, nomemo=True)
+    case("invalid tmp format", lambda d, r: d[0][1].update(tmp="F 1"))
     case(
-        "tmpが対応表の一時IDと不一致",
+        "tmp does not match the temporary IDs in the mapping table",
         lambda d, r: None,
         mapping={"5.1": {"F1", "F9"}, "5.2": {"F2"}, "5.3": {"F3"}},
     )
     case(
-        "未使用の指摘より後ろに使用中の指摘（同じ帯）",
+        "finding in use after an unused finding (same band)",
         lambda d, r: d[0][1].update(unused=True, unused_why=UW),
     )
-    case("unused=trueでunused_why無し", lambda d, r: d[2][1].update(unused=True))
+    case("unused=true without unused_why", lambda d, r: d[2][1].update(unused=True))
     case(
-        "unused_whyに0件が無い",
+        "unused_why without 0件",
         lambda d, r: d[2][1].update(unused=True, unused_why="grep:SECRET→定義のみ"),
     )
     case(
-        "unusedが真偽値でない", lambda d, r: d[2][1].update(unused="yes", unused_why=UW)
+        "unused is not a boolean", lambda d, r: d[2][1].update(unused="yes", unused_why=UW)
     )
-    case("unused_whyだけある", lambda d, r: d[2][1].update(unused_why=UW))
+    case("unused_why only", lambda d, r: d[2][1].update(unused_why=UW))
     case(
-        "上書きでrechkが一部の項目だけ",
+        "overwrite with only some rechk items",
         lambda d, r: (_chg(d, r), d[0][1].update(rechk=["reason", "body"])),
     )
     case(
-        "上書きでrechkが配列でない",
+        "overwrite with rechk not an array",
         lambda d, r: (_chg(d, r), d[0][1].update(rechk="reason")),
     )
-    case("旧形式の記録を--strictで検査", lambda d, r: None, strict=True)
-    PN = {k: ["no", "a.js:1", ""] for k in PREM}  # 前提条件の確認: 全て「無」
+    case("old-format record checked with --strict", lambda d, r: None, strict=True)
+    PN = {k: ["no", "a.js:1", ""] for k in PREM}  # preconditions check: all "no"
 
-    # 指摘iのpremを、全て「無」から kv（項目→[値,根拠,説明]）だけ変える
+    # change prem of finding i from all "no" by kv only (item -> [value, evidence, explanation])
     def _prem(i=0, **kv):
         def f(d, r):
             d[i][1]["prem"] = {**copy.deepcopy(PN), **kv}
 
         return f
 
-    case("premが辞書でない", lambda d, r: d[0][1].update(prem="no"))
+    case("prem is not a dict", lambda d, r: d[0][1].update(prem="no"))
     case(
-        "premの項目fが欠落",
+        "prem item f missing",
         lambda d, r: d[0][1].update(prem={k: v for k, v in PN.items() if k != "f"}),
     )
-    case("premに不明な項目g", _prem(g=["no", "a.js:1", ""]))
-    case("premの値がyes|no|unk|naでない", _prem(a=["maybe", "a.js:1", "x"]))
-    case("premのyesの根拠がfile:lineでない", _prem(a=["yes", "なし", "x"]))
-    case("premのunkの説明が空", _prem(b=["unk", "-", " "]))
-    case("premの項目が配列でない", _prem(c="no"))
-    case("premの(e)をnaにした（全ての指摘に当てはまる）", _prem(e=["na", "-", ""]))
-    case("--require-premでpremが無い", lambda d, r: None, require_prem=True)
+    case("unknown prem item g", _prem(g=["no", "a.js:1", ""]))
+    case("prem value not yes|no|unk|na", _prem(a=["maybe", "a.js:1", "x"]))
+    case("prem yes evidence is not file:line", _prem(a=["yes", "なし", "x"]))
+    case("prem unk with empty explanation", _prem(b=["unk", "-", " "]))
+    case("prem item is not an array", _prem(c="no"))
+    case("prem (e) set to na (it applies to every finding)", _prem(e=["na", "-", ""]))
+    case("--require-prem without prem", lambda d, r: None, require_prem=True)
     case(
-        "--require-premで一部の指摘だけprem",
+        "--require-prem with prem on only some findings",
         lambda d, r: (_prem(0)(d, r), _prem(1)(d, r)),
         require_prem=True,
     )
@@ -409,38 +423,38 @@ def selftest(verbose=False):
         nglines = [l for l in out.splitlines() if l.startswith("NG:")]
         if ok:
             fails += 1
-            print(f"[未検出!] {name}")
+            print(f"[NOT DETECTED!] {name}")
         else:
             print(
-                f"[NG検出] {name} -> {nglines[0][4:].strip() if nglines else out.strip()}"
+                f"[NG detected] {name} -> {nglines[0][4:].strip() if nglines else out.strip()}"
             )
 
-    # 前提条件の確認（prem）: 形式が正しければOKのまま、矛盾するメトリクスの選択をWARN
+    # preconditions check (prem): stays OK when the format is correct; contradicting metric choices are WARN
     def prem_warn(name, f, want, **k):
         nonlocal fails
         d2, r2 = copy.deepcopy(D), copy.deepcopy(R)
         f(d2, r2)
         ok, out = go(d2, r2, **k)
-        ws = [x for x in out.splitlines() if x.startswith("WARN:") and "前提" in x]
+        ws = [x for x in out.splitlines() if x.startswith("WARN:") and "前提" in x]  # messages quote "前提(x)"
         got = all(any(w in x for x in ws) for w in want) and (want or not ws)
         if not ok or not got:
             fails += 1
             got_ = [x for x in out.splitlines() if x.startswith(("NG", "WARN"))]
-            print(f"[未検出!] prem {name}: {got_}")
+            print(f"[NOT DETECTED!] prem {name}: {got_}")
         else:
-            print(f"[OK確認] prem {name}")
+            print(f"[OK confirmed] prem {name}")
 
-    def allp(**kv):  # 3指摘ともpremを付ける
+    def allp(**kv):  # prem on all 3 findings
         return lambda d, r: [_prem(i, **kv)(d, r) for i in range(3)]
 
-    prem_warn("全て無ならWARNなし", allp(), [])
-    prem_warn("全て無で--require-prem", allp(), [], require_prem=True)
-    prem_warn("(e)ホスト侵入でAV:N", allp(e=["yes", "a.js:2", "要侵入"]), ["前提(e)"])
-    prem_warn("(c)公開済みでC:H", allp(c=["yes", "a.js:3", "直書き"]), ["前提(c)"])
-    prem_warn("(d)引き起こせない条件でAC:L", allp(d=["unk", "-", "障害時"]), [])
-    prem_warn("(d)yesでAT:N", allp(d=["yes", "a.js:4", "障害時のみ"]), ["前提(d)"])
+    prem_warn("all no: no WARN", allp(), [])
+    prem_warn("all no with --require-prem", allp(), [], require_prem=True)
+    prem_warn("(e) host intrusion with AV:N", allp(e=["yes", "a.js:2", "要侵入"]), ["前提(e)"])
+    prem_warn("(c) already public with C:H", allp(c=["yes", "a.js:3", "直書き"]), ["前提(c)"])
+    prem_warn("(d) condition not causable with AC:L", allp(d=["unk", "-", "障害時"]), [])
+    prem_warn("(d) yes with AT:N", allp(d=["yes", "a.js:4", "障害時のみ"]), ["前提(d)"])
 
-    def _d_vec(ac):  # v4.0をAT:Pにし、v3.1のACを ac にする（rawと別案も合わせる）
+    def _d_vec(ac):  # set v4.0 to AT:P and v3.1 AC to ac (raw and alternatives too)
         def f(d, r):
             allp(d=["yes", "a.js:4", "障害時のみ"])(d, r)
             for _, x in d:
@@ -455,22 +469,22 @@ def selftest(verbose=False):
 
         return f
 
-    # v3.1とv4.0の双方を見る: v4.0だけAT:Pにしても、v3.1のAC:Lに理由が無ければWARN
-    prem_warn("(d)yesでv4.0だけAT:P", _d_vec("L"), ["前提(d)", "v3.1 AC:L"])
-    prem_warn("(d)yesでAC:HかつAT:PならWARNなし", _d_vec("H"), [])
-    prem_warn("(a)開発依存でAV/AC既定", allp(a=["yes", "a.js:5", "dev"]), ["前提(a)"])
+    # both v3.1 and v4.0 are checked: even with AT:P only in v4.0, v3.1 AC:L without a reason is WARN
+    prem_warn("(d) yes with AT:P only in v4.0", _d_vec("L"), ["前提(d)", "v3.1 AC:L"])
+    prem_warn("(d) yes with AC:H and AT:P: no WARN", _d_vec("H"), [])
+    prem_warn("(a) dev dependency with default AV/AC", allp(a=["yes", "a.js:5", "dev"]), ["前提(a)"])
     d2, r2 = copy.deepcopy(D), copy.deepcopy(R)
     _d_vec("L")(d2, r2)
     if "v4.0 AT" in go(d2, r2)[1]:
         fails += 1
-        print("[未検出!] prem (d) AT:Pなのにv4.0を挙げた")
-    prem_warn("premが一部の指摘にだけある", _prem(0), [])
+        print("[NOT DETECTED!] prem (d) listed v4.0 although AT:P")
+    prem_warn("prem on only some findings", _prem(0), [])
     d2, r2 = copy.deepcopy(D), copy.deepcopy(R)
     _prem(0)(d2, r2)
-    if "premが一部の指摘にだけある" not in go(d2, r2)[1]:
+    if "prem exists on only some findings" not in go(d2, r2)[1]:
         fails += 1
-        print("[未検出!] prem 一部の指摘にだけある")
-    # 6節の「前提(x)」の記載（--report時）
+        print("[NOT DETECTED!] prem on only some findings")
+    # "前提(x)" written in section 6 (with --report)
     pr = {"prem": {**copy.deepcopy(PN), "b": ["yes", "a.js:1", "lockfile"]}}
     pr["prem"]["f"] = ["unk", "-", "将来"]
     p6 = (("前提(b): lockfileあり。前提（f）: 不明", 0), ("前提(b)のみ", 1))
@@ -479,8 +493,8 @@ def selftest(verbose=False):
         prem_report({"F1": (1, {**pr, "id": "5.1"})}, {"1": ("### 6.1", body)}, w6)
         if len(w6) != want or (want and "(f)" not in w6[0]):
             fails += 1
-            print(f"[未検出!] prem 6節の記載 {body}: {w6}")
-    # 6節の該当行に「前提(x)」があれば反映済み（版ごと。片方だけならもう片方をWARN）
+            print(f"[NOT DETECTED!] prem written in section 6 {body}: {w6}")
+    # "前提(x)" in the matching section-6 row counts as reflected (per version; if only one has it, the other is WARN)
     H6 = "| メトリクス | 値 | 判定根拠 |\n| --- | --- | --- |\n"
 
     def body6(v3rows, v4rows):
@@ -492,28 +506,28 @@ def selftest(verbose=False):
     cc, vc = "| C（機密性） | H | {} |\n", "| VC（機密性） | H | {} |\n"
     for name, x, body, want, nothave in (
         (
-            "dの片方",
+            "d in one version",
             "d",
             body6(ac.format("前提(d): 障害時のみ"), at.format("x")),
             1,
             "v3.1 AC",
         ),
         (
-            "dの双方",
+            "d in both versions",
             "d",
             body6(ac.format("前提(d): x"), at.format("前提（d）: x")),
             0,
             "",
         ),
         (
-            "aの反映",
+            "a reflected",
             "a",
             body6(av.format("前提(a): x"), at.format("前提(a): x")),
             0,
             "",
         ),
-        ("cの片方", "c", body6(cc.format("前提(c): x"), vc.format("x")), 1, "v3.1 C:H"),
-        ("eの記載なし", "e", body6(av.format("x"), av.format("x")), 1, "-"),
+        ("c in one version", "c", body6(cc.format("前提(c): x"), vc.format("x")), 1, "v3.1 C:H"),
+        ("e not written", "e", body6(av.format("x"), av.format("x")), 1, "-"),
     ):
         row = {**copy.deepcopy(D[0][1]), "id": "5.1"}
         row["prem"] = {**copy.deepcopy(PN), x: ["yes", "a.js:1", "前提"]}
@@ -523,115 +537,115 @@ def selftest(verbose=False):
             want and (f"前提({x})" not in w6[0] or nothave in w6[0])
         ):
             fails += 1
-            print(f"[未検出!] prem 6節の該当行 {name}: {w6}")
-    print("[OK確認] prem 6節の該当行の「前提(x)」（版ごと）")
+            print(f"[NOT DETECTED!] prem matching section-6 row {name}: {w6}")
+    print('[OK confirmed] prem "前提(x)" in the matching section-6 row (per version)')
     if not row_problems({**D[0][1], "prem": {"a": "x"}}):
         fails += 1
-        print("[未検出!] prem --appendの形式検査")
-    print("[OK確認] prem 6節の記載・--appendの形式検査")
+        print("[NOT DETECTED!] prem format check of --append")
+    print("[OK confirmed] prem written in section 6 / format check of --append")
 
-    # NGメッセージのヒント（手順書に書いていない運用上の落とし穴。HISTORY 43節・44節）
+    # hints in NG messages (operational pitfalls not in the procedure; HISTORY sections 43 and 44)
     def hint(name, f, want, **k):
         nonlocal fails
         d2, r2 = copy.deepcopy(D), copy.deepcopy(R)
         f(d2, r2)
         ok, out = go(d2, r2, **k)
         nglines = [l for l in out.splitlines() if l.startswith("NG:")]
-        if ok or "内部エラー" in out or not any(want in l for l in nglines):
+        if ok or "internal error" in out or not any(want in l for l in nglines):
             fails += 1
-            print(f"[ヒント未出力!] {name}: {out.strip()[:300]}")
+            print(f"[HINT MISSING!] {name}: {out.strip()[:300]}")
         else:
-            print(f"[ヒント出力] {name}")
+            print(f"[hint shown] {name}")
 
-    def _wk(d, r):  # 作業用ID（F12等）をtmpに書いた
+    def _wk(d, r):  # a working ID (F12 etc.) written in tmp
         d[0][1].update(tmp="F12")
         r[0][1].update(id="F12")
 
     hint(
-        "tmp不一致のヒント（作業用IDではない）",
+        "hint for tmp mismatch (not a working ID)",
         lambda d, r: None,
-        "群の作業用ID（F12等）ではない",
+        "not the group's working ID (F12 etc.)",
         mapping={"5.1": {"F1", "F9"}, "5.2": {"F2"}, "5.3": {"F3"}},
     )
     hint(
-        "tmp形式不正のヒント",
+        "hint for invalid tmp format",
         lambda d, r: d[0][1].update(tmp="F 1"),
-        "作業用ID（F12等）ではない",
+        "working ID (F12 etc.)",
     )
     hint(
-        "tmp形式不正にハイフン除去のヒント",
+        "hint to remove hyphens for invalid tmp format",
         lambda d, r: d[0][1].update(tmp="R01-01+R05-02"),
-        "ハイフンを除いた形",
+        "without the hyphens",
     )
     hint(
-        "規則タグ不正に許される接頭辞の一覧",
+        "list of allowed prefixes for an invalid rule tag",
         lambda d, r: d[0][1]["m3"]["C"].__setitem__(3, "例:なんとなく"),
-        "許される接頭辞: default / 表:<行名> / 原則:<名> / 迷: / 例外: / 逸脱:",
+        "allowed prefixes: start with one of default / table:<row name> / principle:<name> / unsure: / exception: / deviation:",
     )
     hint(
-        "規則タグ不正に「例:」は不可と明記",
+        'invalid rule tag states that "例:" is not allowed',
         lambda d, r: d[0][1]["m3"]["C"].__setitem__(3, "例:なんとなく"),
-        "「例:」は不可",
+        '"例:" is not allowed',
     )
 
-    # [["I",{alt…}]]（配列の配列）。正しい形は ["I"] ＋ m3.I の5番目の辞書
+    # [["I",{alt…}]] (array of arrays). The correct form is ["I"] + a dict as the 5th element of m3.I
     def _bl_pairs(d, r):
         d[2][1]["borderline"] = [["I", d[2][1]["m3"]["I"][4]]]
 
     hint(
-        "borderlineが配列の配列（クラッシュせず原因を示す）",
+        "borderline is an array of arrays (no crash; shows the cause)",
         _bl_pairs,
-        "borderlineはメトリクス名の文字列の配列",
+        "borderline is an array of metric-name strings",
     )
     hint(
-        "borderlineに辞書の要素",
+        "dict element in borderline",
         lambda d, r: d[2][1].update(borderline=[{"I": 1}]),
-        "要素が文字列（メトリクス名）でない",
+        "are not strings (metric names)",
     )
     hint(
-        "devが配列の配列",
+        "dev is an array of arrays",
         lambda d, r: d[2][1].update(dev=[["I"]]),
         "dev",
     )
     hint(
-        "borderlineに未知のメトリクス名",
+        "unknown metric name in borderline",
         lambda d, r: d[2][1].update(borderline=["I", "ZZ"]),
-        "未知のメトリクス名",
+        "unknown metric names",
     )
     hint(
-        "borderlineの5要素目が無いときもヒント",
+        "hint also when the 5th element of borderline is missing",
         lambda d, r: d[2][1]["m3"]["I"].pop(),
-        "別案は m3.<メトリクス> の5番目の要素に辞書",
+        "in the 5th element of m3.<metric>",
     )
     hint(
-        "idmapの連結順違いのヒント",
+        "hint for a different idmap join order",
         lambda d, r: (
             d[0][1].update(tmp="F1+A1"),
             r[0][1].update(id="F1+A1"),
             d[0][1].update(),
         ),
-        "昇順に連結",
+        "joined in ascending order",
         idmap={"A1+F1": "5.1", "F2": "5.2", "F3": "5.3"},
     )
     hint(
-        "idmapにtmpが無いときのヒント（作業用ID）",
+        "hint when tmp is not in idmap (working ID)",
         _wk,
-        "群の作業用ID（F12等）ではない",
+        "not the group's working ID (F12 etc.)",
         idmap={"F1": "5.1"},
     )
     assert idmap_hint("F1", {"F1": "5.1"}) == ""
-    assert "昇順" in idmap_hint("B1+A1", {"A1+B1": "5.1"})
-    # --append のrow_problems: borderlineが配列の配列の行は追記前に拒否される
+    assert "ascending" in idmap_hint("B1+A1", {"A1+B1": "5.1"})
+    # row_problems of --append: a row whose borderline is an array of arrays is refused before appending
     assert any(
         "borderline" in x
         for x in row_problems({"st": "memo", "borderline": [["I", {}]]})
-    ), "row_problemsがborderlineの配列の配列を見逃した"
+    ), "row_problems missed a borderline that is an array of arrays"
     assert not [
         x
         for x in row_problems({"st": "memo", "borderline": ["I"], "dev": []})
-        if "要素" in x
+        if "elements" in x
     ]
-    # --idmap は { で始まればJSON文字列、でなければファイルパス（File name too long の回避）
+    # --idmap is a JSON string if it starts with {, otherwise a file path (avoids File name too long)
     with tempfile.TemporaryDirectory() as td_:
         pp = lambda n, t_: (
             open(os.path.join(td_, n), "w", encoding="utf-8").write(t_),
@@ -646,8 +660,8 @@ def selftest(verbose=False):
         ipp = pp("i.json", '{"F1":"5.1"}')
         me = os.path.abspath(_MAIN_FILE)
         for nm, arg in (
-            ("JSON文字列", '{"F1":"5.1","F2":"5.2","F3":"5.3"}'),
-            ("ファイル", ipp),
+            ("JSON string", '{"F1":"5.1","F2":"5.2","F3":"5.3"}'),
+            ("file", ipp),
         ):
             pr = subprocess.run(
                 [
@@ -670,7 +684,7 @@ def selftest(verbose=False):
             if not fine:
                 fails += 1
             print(
-                ("[OK] " if fine else "[失敗!] ") + f"--idmapに{nm}: rc={pr.returncode}"
+                ("[OK] " if fine else "[FAILED!] ") + f"--idmap with {nm}: rc={pr.returncode}"
             )
         pr = subprocess.run(
             [
@@ -689,8 +703,8 @@ def selftest(verbose=False):
         )
         if pr.returncode == 0 or "RESULT: NG" not in pr.stdout:
             fails += 1
-            print("[失敗!] --idmapの不正なJSON文字列がNGにならない")
-    # seq/ts・時刻順・集中・rechk（--strict）の検査。memo(rev1)→raw→確定行(rev2)の順に時刻を付ける
+            print("[FAILED!] invalid JSON string for --idmap is not NG")
+    # checks of seq/ts, time order, concentration and rechk (--strict). Times are set in the order memo (rev1) -> raw -> final row (rev2)
     T0 = datetime.datetime(2026, 10, 8, 10, 0, tzinfo=datetime.timezone.utc)
     iso = lambda sec: (T0 + datetime.timedelta(seconds=sec)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
@@ -717,40 +731,40 @@ def selftest(verbose=False):
         return go(dd, rr, nomemo=True, adopted=nf, **k)
 
     ok, out = stampedgo(strict=True)
-    assert ok and "seq/ts" not in out and "集中" not in out, f"時刻付き: {out}"
+    assert ok and "seq/ts" not in out and "concentrated" not in out, f"with timestamps: {out}"
     ok, out = stampedgo(nf=12, step=0, rawat=0)
-    assert ok and "集中" in out and "同時刻" in out, f"集中はWARNのみ: {out}"
+    assert ok and "concentrated" in out and "same time" in out, f"concentration is WARN only: {out}"
     chg = lambda d, r: d[0][1].update(by="sub", v3=V + "/CR:H")
     ok, out = stampedgo(mut=chg)
-    assert ok and "rechk" in out, f"rechk無しはWARNのみ: {out}"
+    assert ok and "rechk" in out, f"missing rechk is WARN only: {out}"
     full = lambda d, r: (chg(d, r), d[3][1].update(rechk=list(RECHK)))
     ok, out = stampedgo(mut=full, strict=True)
-    assert ok, f"rechk全項目: {out}"
-    assert "履歴行" not in stampedgo(strict=True)[1], "メモrev1→確定rev2は正常"
-    def rsn(d, r):  # JUDGEの出力をそのまま--appendした記録（memo→reasons）
+    assert ok, f"all rechk items: {out}"
+    assert "history rows" not in stampedgo(strict=True)[1], "memo rev1 -> final rev2 is normal"
+    def rsn(d, r):  # record with the JUDGE output appended as is by --append (memo -> reasons)
         d.insert(1, (150, {"tmp": d[0][1]["tmp"], "r3": {}, "r4": {}, "ts": d[0][1]["ts"]}))
         for i, (_, x) in enumerate(d, 1):
             x["seq"] = i
 
     ok, out = stampedgo(mut=rsn, strict=True)
-    assert ok and "rechk" not in out, f"メモ行の後のreasons行（rev無し）は上書きでない: {out}"
+    assert ok and "rechk" not in out, f"a reasons row (no rev) after the memo row is not an overwrite: {out}"
 
-    def hist(d, r):  # 先頭の確定行をメモ行と同じrev1で先に追記した履歴が残る
+    def hist(d, r):  # history remains: the first final row was appended earlier with rev1, the same as the memo row
         d.insert(3, (99, {**d[3][1], "rev": 1}))
         for i, (_, x) in enumerate(d, 1):
             x["seq"] = i
 
     ok, out = stampedgo(mut=hist, strict=True)
-    assert ok and "履歴行あり（1行: L99）" in out, f"履歴行はWARNのみ: {out}"
+    assert ok and "(1 row(s): L99)" in out and "history rows with" in out, f"history rows are WARN only: {out}"
 
-    def memo_after(d, r):  # 確定行rev2の後に同じrev2のメモ行が残る（無視された行）
+    def memo_after(d, r):  # a memo row with the same rev2 remains after the final row rev2 (an ignored row)
         d.append((98, {**d[3][1], "st": "memo", "rev_why": "x", "seq": 7}))
         d[-1][1]["ts"] = iso(900)
 
     ok, out = stampedgo(mut=memo_after, strict=True)
-    assert ok and "先行行以下の履歴行あり（1行: L98）" in out, f"WARNのみ: {out}"
+    assert ok and "preceding-row rev (1 row(s): L98)" in out, f"WARN only: {out}"
 
-    def whys(*ws, vc="H"):  # F1・F2の帯を食い違わせv4diff.whyを書く。F2のv4はVC:vc
+    def whys(*ws, vc="H"):  # make the bands of F1 and F2 differ and write v4diff.why; F2's v4 has VC:vc
         def f(d, r):
             for i, w in enumerate(ws):
                 r[i][1]["raw"]["v4"]["severity"] = "Medium"
@@ -763,13 +777,13 @@ def selftest(verbose=False):
 
     W1 = "ATの扱い"
     ok, out = stampedgo(mut=whys(W1, W1), strict=True)
-    assert ok and "v4diff.why" not in out, f"同じベクターの同文はWARNなし: {out}"
+    assert ok and "v4diff.why" not in out, f"same text with the same vector: no WARN: {out}"
     ok, out = stampedgo(mut=whys(W1, W1, vc="L"), strict=True)
-    assert ok and "v4diff.whyの流用（ベクター" in out, f"WARNのみ: {out}"
+    assert ok and "v4diff.why reused (same text in findings with different vectors" in out, f"WARN only: {out}"
     ok, out = stampedgo(mut=whys(W1, "ATとVCの扱い", vc="L"), strict=True)
-    assert ok and "v4diff.why" not in out, f"別の文ならWARNなし: {out}"
+    assert ok and "v4diff.why" not in out, f"different text: no WARN: {out}"
 
-    def wr(*rows):  # why_reuse単体: (id, v3, st)の行。whyは全て同じ
+    def wr(*rows):  # why_reuse alone: rows (id, v3, st); every why is the same
         w = []
         e = {
             f"F{i}": (i, {"id": x, "v3": v3, "v4": V4, "st": st, "v4diff": {"why": W1}})
@@ -779,29 +793,29 @@ def selftest(verbose=False):
         return w
 
     V2 = V.replace("C:H", "C:L")
-    assert wr(("5.1", V, "final"), ("5.2", V2, "final")), "ベクター違いの同文"
-    assert not wr(("5.1", V, "final"), ("5.2", V + "/CR:H", "final")), "環境のみ"
-    assert not wr(("5.1", V, "final"), ("5.2", V2, "memo")), "確定行以外は対象外"
-    print("[OK確認] 時刻付き・集中はWARNのみ・rechk・rev順の履歴行・v4diff.whyの流用")
+    assert wr(("5.1", V, "final"), ("5.2", V2, "final")), "same text, different vector"
+    assert not wr(("5.1", V, "final"), ("5.2", V + "/CR:H", "final")), "environmental only"
+    assert not wr(("5.1", V, "final"), ("5.2", V2, "memo")), "only final rows are checked"
+    print("[OK confirmed] timestamps, concentration WARN only, rechk, history rows by rev order, v4diff.why reuse")
 
-    def late(d, r):  # 先頭のメモ行を最後に（時刻も最後に）追記し直す
+    def late(d, r):  # re-append the first memo row at the end (with the latest time)
         d.append(d.pop(0))
         d[-1][1].update(seq=7, ts=iso(900))
 
     stamp_cases = [
-        ("seqが増加しない", dict(mut=lambda d, r: d[3][1].update(seq=1))),
-        ("tsが戻る", dict(mut=lambda d, r: d[4][1].update(ts=iso(1)))),
-        ("tsが解釈できない", dict(mut=lambda d, r: d[0][1].update(ts="昨日"))),
-        ("一部の行だけseq無し", dict(mut=lambda d, r: d[2][1].pop("seq"))),
-        ("seqに欠番", dict(mut=lambda d, r: d[5][1].update(seq=9))),
-        ("tsが日付のみ", dict(mut=lambda d, r: d[0][1].update(ts="2026-10-08"))),
-        ("raw出力がメモ行より前", dict(rawat=-1000)),
-        ("確定行がraw出力より前", dict(rawat=5000)),
-        ("メモ行が確定行より後に追記", dict(mut=late)),
-        ("確定行のrevがメモ行と同じ", dict(mut=lambda d, r: d[3][1].update(rev=1))),
-        ("--strictで上書きにrechk無し", dict(mut=chg, strict=True)),
+        ("seq does not increase", dict(mut=lambda d, r: d[3][1].update(seq=1))),
+        ("ts goes back", dict(mut=lambda d, r: d[4][1].update(ts=iso(1)))),
+        ("ts cannot be parsed", dict(mut=lambda d, r: d[0][1].update(ts="昨日"))),
+        ("seq missing on some rows only", dict(mut=lambda d, r: d[2][1].pop("seq"))),
+        ("gap in seq", dict(mut=lambda d, r: d[5][1].update(seq=9))),
+        ("ts is a date only", dict(mut=lambda d, r: d[0][1].update(ts="2026-10-08"))),
+        ("raw output before the memo row", dict(rawat=-1000)),
+        ("final row before the raw output", dict(rawat=5000)),
+        ("memo row appended after the final row", dict(mut=late)),
+        ("final row rev equals the memo row", dict(mut=lambda d, r: d[3][1].update(rev=1))),
+        ("overwrite without rechk with --strict", dict(mut=chg, strict=True)),
         (
-            "--strictで上書きのrechkが一部",
+            "overwrite with partial rechk with --strict",
             dict(
                 mut=lambda d, r: (chg(d, r), d[3][1].update(rechk=["body"])),
                 strict=True,
@@ -813,12 +827,12 @@ def selftest(verbose=False):
         nglines = [x for x in out.splitlines() if x.startswith("NG:")]
         if ok:
             fails += 1
-            print(f"[未検出!] {name}")
+            print(f"[NOT DETECTED!] {name}")
         else:
-            print(f"[NG検出] {name} -> {nglines[0][4:].strip()}")
+            print(f"[NG detected] {name} -> {nglines[0][4:].strip()}")
 
     def report_cases(td, p, dp, rp, bd):
-        """5〜6節のスコア・値、未使用の表示、判定根拠の重複、--appendの検査"""
+        """Checks of the scores/values in sections 5-6, the unused display, duplicate rationales and --append"""
         rng = random.Random(7)
         rtxt = lambda: "".join(
             rng.choice("あいうえおかきくけこさしすせそたちつてと") for _ in range(50)
@@ -896,41 +910,41 @@ def selftest(verbose=False):
         const = lambda i, ver, m: fixed[ver, m]
         sw = lambda a_, b_: lambda t: t.replace(a_, b_, 1)
         ok, o = verdict(mkrep())
-        assert ok, f"5〜6節が記録と一致する正常系: {o}"
+        assert ok, f"normal case where sections 5-6 match the record: {o}"
         ok, o = verdict(mkrep(unused=(3,)), dpu)
-        assert ok, f"未使用の記述が揃った正常系: {o}"
+        assert ok, f"normal case with consistent unused statements: {o}"
         ok, o = verdict(mkrep(12, reuse), dp12, rp12, 12)
-        assert ok and "4指摘以上" in o, f"5指摘の流用はWARNのみ: {o}"
+        assert ok and "4+ findings" in o, f"reuse in 5 findings is WARN only: {o}"
         ok, o = verdict(mkrep(unused=(3,)))
-        assert ok and "未使用と述べる" in o, f"unused無しはWARNのみ: {o}"
+        assert ok and "says unused" in o, f"missing unused is WARN only: {o}"
         ok, o = verdict(mkrep(unused=(3,)), strict=True)
-        assert not ok and "NG: F3: 5.3は未使用と述べる" in o, f"--strictではNG: {o}"
+        assert not ok and "NG: F3: 5.3 says unused" in o, f"NG with --strict: {o}"
         mention = "### 5.2 [High] x\n\n5.3の指摘は" + UNUSED_MSG + "だが\n"
         other = sw("### 5.2 [High] x\n", mention)
         ok, o = verdict(mkrep(unused=(3,), mut=other), dpu)
-        assert ok and "未使用と述べる" not in o, f"他指摘への言及は対象外: {o}"
+        assert ok and "says unused" not in o, f"mentions in other findings are ignored: {o}"
 
         def twin(i, ver, m):
             return fixed[ver, "C"] if m in ("C", "I", "VC", "VI") else rtxt()
 
         ok, o = verdict(mkrep(why=twin))
-        assert ok and "似た判定根拠" in o, f"C/Iの対の重複はWARNのみ: {o}"
+        assert ok and "similar rationales" in o, f"duplicates in the C/I pair are WARN only: {o}"
         boldbody = sw(UNUSED_MSG + "。", "**" + UNUSED_MSG + "。**")
         ok, o = verdict(mkrep(unused=(3,), mut=boldbody), dpu)
-        assert ok, f"本文全体が太字でも本文として読む: {o}"
+        assert ok, f"read as body even if the whole body is bold: {o}"
         lack = sw("### 5.3 [High] x", "### 5.3 [High] 認証機構の欠如")
         ok, o = verdict(mkrep(unused=(3,), mut=lack), dpu)
-        assert ok and "判定質問③" in o, f"未使用で見出しが欠如を述べるのはWARNのみ: {o}"
-        S = "v4.0のACは防御機構の回避難度だけを表す。"  # 正規化後22字
-        HIT, NO = "判定根拠の文単位の流用（同じ文が3指摘以上", "文単位の流用"
+        assert ok and "decision question 3" in o, f"unused with a heading stating a lack is WARN only: {o}"
+        S = "v4.0のACは防御機構の回避難度だけを表す。"  # 22 chars after normalization
+        HIT, NO = "sentence-level reuse of rationales (same sentence in 3+ findings", "sentence-level reuse"
 
-        def sdup(cells, strict=False, head=None, n=3):  # セルの末尾（headは先頭）に文
+        def sdup(cells, strict=False, head=None, n=3):  # sentence at the end of the cell (head: at the start)
             def why(i, ver, m):
                 h = (head or {}).get((i, ver, m), "")
                 return h + rtxt() + "。" + cells.get((i, ver, m), "")
 
             t = mkrep(n, why)
-            if strict:  # seq/ts付きの記録で--strict
+            if strict:  # --strict with a record that has seq/ts
                 return stampedgo(strict=True, report=p("sd.md", t))
             return verdict(t) if n == 3 else verdict(t, dp12, rp12, 12)
 
@@ -939,39 +953,39 @@ def selftest(verbose=False):
             ok, o = sdup(three, strict)
             assert ok and HIT in o and "6.1(v4.0 AC)" in o, o
         ok, o = sdup({(i, "4", "AC"): S for i in (1, 2)})
-        assert ok and NO not in o, f"2指摘ならWARNなし: {o}"
+        assert ok and NO not in o, f"2 findings: no WARN: {o}"
         s19, s20 = (
             "このACは防御機構の回避難度だけを表す。",
             "そこでACは防御機構の回避難度だけを表す。",
         )
         assert (len(sent_key(s19)), len(sent_key(s20))) == (19, 20)
         ok, o = sdup({(i, "4", "AC"): s19 for i in (1, 2, 3)})
-        assert ok and NO not in o, f"20字未満は数えない: {o}"
+        assert ok and NO not in o, f"under 20 chars is not counted: {o}"
         ok, o = sdup({(i, "4", "AC"): s20 for i in (1, 2, 3)})
-        assert ok and HIT in o, f"20字は数える: {o}"
-        paren = "回避すべき機構（CSRF。署名）が無いためL。"  # 括弧内の「。」で切ると20字未満
+        assert ok and HIT in o, f"20 chars is counted: {o}"
+        paren = "回避すべき機構（CSRF。署名）が無いためL。"  # splitting at "。" inside the brackets would give under 20 chars
         ok, o = sdup({(i, "4", "AC"): paren for i in (1, 2, 3)})
-        assert ok and HIT in o, f"括弧内の「。」で切らない: {o}"
+        assert ok and HIT in o, f'does not split at "。" inside brackets: {o}'
         tagged3 = {(2, "4", "AC"): S[:-1] + "（根拠: a.js:1）。", (3, "4", "AC"): S}
         ok, o = sdup(tagged3, head={(1, "4", "AC"): "迷: " + S})
-        assert ok and HIT in o, f"規則タグ・（根拠: …）を除いて比べる: {o}"
+        assert ok and HIT in o, f"compared without rule tags and （根拠: …）: {o}"
         kana = {
             (1, "4", "AC"): S[:-1] + "．そのためL。",
             (2, "4", "AC"): S[:-1] + "．だからL。",
         }
         ok, o = sdup({**kana, (3, "4", "AC"): S})
-        assert ok and HIT in o, f"「．」の後がかなでも切る: {o}"
+        assert ok and HIT in o, f'splits at "．" even when kana follows: {o}'
         own = {(1, "3", "AC"): S, (1, "4", "AC"): S, (2, "4", "AC"): S}
         ok, o = sdup(own)
-        assert ok and NO not in o, f"同じ指摘の別版は1指摘: {o}"
+        assert ok and NO not in o, f"other versions within the same finding count as 1 finding: {o}"
         wide = {
             (1, "4", "AC"): "ｖ４．０のＡＣは防御機構の回避難度だけを表す．",
             (2, "4", "AC"): "v4.0の AC は防御機構の回避難度だけを表す",
             (3, "3", "AC"): S,
         }
         ok, o = sdup(wide)
-        assert ok and HIT in o, f"全角半角・空白・句点を揃える: {o}"
-        ms = list(vec(V)) + list(vec(V4))  # 12指摘の全19欄に5通りの文を流用
+        assert ok and HIT in o, f"normalizes full/half width, whitespace and periods: {o}"
+        ms = list(vec(V)) + list(vec(V4))  # 5 sentences reused in all 19 cells of 12 findings
         tpl = "番目の定型文としてこの指摘にも同じように書いた。"
         many = {
             (i, v_, m): f"{ms.index(m) % 5}{tpl}"
@@ -981,11 +995,11 @@ def selftest(verbose=False):
         }
         ok, o = sdup(many, n=12)
         line = next((x for x in o.splitlines() if NO in x), "")
-        assert ok and "等)" in line and "ほか2文" in line and len(line) < 500, line
-        ok, o = sdup({k: S for k in many}, n=12)  # 1文を12指摘の全19欄に流用
+        assert ok and "etc.)" in line and "and 2 more sentence(s)" in line and len(line) < 700, line  # English is longer than the Japanese (limit was 500)
+        ok, o = sdup({k: S for k in many}, n=12)  # 1 sentence reused in all 19 cells of 12 findings
         line = next((x for x in o.splitlines() if NO in x), "")
-        assert ok and "ほか8指摘" in line and len(line) < 200, line
-        print("[OK確認] 5〜6節の一致・未使用の表示・判定根拠の流用(WARN)・文単位の流用")
+        assert ok and "and 8 more finding(s)" in line and len(line) < 300, line  # English is longer than the Japanese (limit was 200)
+        print("[OK confirmed] sections 5-6 match, unused display, rationale reuse (WARN), sentence-level reuse")
         T7 = "## 7. 後続\n"
         NRC = "Arbiterの実機確認（記録#1）で停止しなかった。部分的な影響だけのためN。"
 
@@ -994,7 +1008,7 @@ def selftest(verbose=False):
         ):
             def why(i, ver, m):
                 far_ = {1: "攻撃は起きなかった。", 2: "成立しなかったためL。"}
-                far_[3] = "可用性への影響は観測されていない。"  # 弱い語（A:N）
+                far_[3] = "可用性への影響は観測されていない。"  # weak word (A:N)
                 if far and (i, ver, m) in (
                     (1, "3", "AV"),
                     (2, "3", "AC"),
@@ -1006,7 +1020,7 @@ def selftest(verbose=False):
             sec = h7 + "\n\n" + s7 + "\n\n## 12. 留意事項\n\n" + s12 + "\n"
             return verdict(mkrep(why=why, mut=sw(T7, sec)))
 
-        def a5(o):  # A-5のNG/WARN行
+        def a5(o):  # NG/WARN lines of A-5
             return [x for x in o.splitlines() if x[:3] in ("NG:", "WAR") and "A-5" in x]
 
         H7 = "**実機で再現できなかった主張**\n\n"
@@ -1021,38 +1035,38 @@ def selftest(verbose=False):
         U12 = "**未検証の事項**: 実ブラウザでの実行は未検証である。"
         NG12 = "**未検証の事項**: dicerの停止は再現できなかったが、陽性対照は無く、未検証である。"
         ok, o = nrrep(P7, U12)
-        assert ok and "A-5）: 1欄 6.1(v3.1 A)" in o and not a5(o), f"A-5の整合: {o}"
+        assert ok and "(A-5): 1 cell(s) 6.1(v3.1 A)" in o and not a5(o), f"A-5 consistency: {o}"
         ok, o = nrrep(
             "- 5.1のdicerの停止は再現できなかった。陽性対照は取ってある。", U12
         )
-        assert ok and not a5(o), f"見出しが無ければ7節全体で言及を探す: {o}"
+        assert ok and not a5(o), f"without the item heading, the whole of section 7 is searched: {o}"
         ok, o = nrrep(P7, NG12)
-        assert ok and "食い違う（A-5。1組。dicer" in o, f"7節と12節の陽性対照: {o}"
+        assert ok and "disagree on whether a positive control exists (A-5; 1 pair(s); dicer" in o, f"positive control in sections 7 and 12: {o}"
         L12 = "**未検証の事項**: lodashの汚染は、陽性対照は無く、未検証である。"
         ok, o = nrrep(P7, L12)
-        assert ok and not a5(o), f"別パッケージは食い違いにしない: {o}"
+        assert ok and not a5(o), f"a different package is not a disagreement: {o}"
         ok, o = nrrep(N7, "特記事項なし。")
-        assert ok and "12節に「未検証」の記載が無い" in o, f"12節の未検証: {o}"
-        GR = "6節で引き下げの根拠に使われている（A-5。人間が確認）: "
+        assert ok and 'section 12 does not mention "未検証"' in o, f"未検証 in section 12: {o}"
+        GR = "used in section 6 as grounds for lowering (A-5; human check): "
         ok, o = nrrep(N7, NG12)
-        assert ok and len(a5(o)) == 1 and GR + "6.1(v3.1 A)" in o, f"自己申告: {o}"
+        assert ok and len(a5(o)) == 1 and GR + "6.1(v3.1 A)" in o, f"self-declared: {o}"
         C7 = H7 + "- 5.1のdicerの停止は再現できず、条件2を満たさないため未検証とする。"
         ok, o = nrrep(C7, U12)
-        assert ok and GR + "6.1(v3.1 A)" in o, f"条件2の自己申告: {o}"
+        assert ok and GR + "6.1(v3.1 A)" in o, f"self-declared condition 2: {o}"
         ok, o = nrrep(sw("条件2を満たさない", "3条件を満たさない")(C7), U12)
         assert ok and GR in o, f"3条件を満たさない: {o}"
         ok, o = nrrep(
             sw("条件2を満たさないため未検証とする", "条件1〜3をすべて満たしている")(C7),
             U12,
         )
-        assert ok and GR not in o, f"条件を満たしている（肯定）は対象外: {o}"
+        assert ok and GR not in o, f"conditions met (affirmative) is ignored: {o}"
         ok, o = nrrep(N7, NG12, cell=(1, "3", "AV"))
-        assert ok and GR not in o, f"引き下げ側でない欄は対象外: {o}"
+        assert ok and GR not in o, f"cells not on the lowering side are ignored: {o}"
         ok, o = nrrep(H7 + "- x\n\n**dicer（5.1）**\n\n" + P7[len(H7) :], U12)
-        assert ok and not a5(o), f"項の中の太字の小見出しで切らない: {o}"
+        assert ok and not a5(o), f"does not cut at a bold subheading inside the item: {o}"
         D12 = "**未検証の事項**: dicerのビルドは未検証。lodashの汚染は陽性対照は無く、未検証。"
         ok, o = nrrep(P7, D12)
-        assert ok and not a5(o), f"12節は段落の先頭文の語を引き継がない: {o}"
+        assert ok and not a5(o), f"section 12 does not carry over the words of the paragraph's first sentence: {o}"
         PoC = {
             "1": (
                 "",
@@ -1068,9 +1082,9 @@ def selftest(verbose=False):
             ("1", "v3.1 I", True),
             ("2", "v3.1 AC", False),
             ("2", "v3.1 A", True),
-        ], got  # 「再現しない」はPoC等の語が無いAVでは数えない
+        ], got  # "再現しない" is not counted for AV without PoC words etc.
         ok, o = nrrep("なし。", "なし。", far=True)
-        assert ok and "A-5" not in o, f"引き下げと無関係の語・弱い語: {o}"
+        assert ok and "A-5" not in o, f"words unrelated to lowering, weak words: {o}"
         pol = [
             pc_polarity(x, 4)
             for x in (
@@ -1096,35 +1110,35 @@ def selftest(verbose=False):
         assert topics("[5.20](#520-low-設定apiのbody) `qs`") == {"5.20", "qs"}
         assert refs("5.32はMedium（5.3）。qs 6.5.1、6.2/High") == {"5.32"}
         assert refs("5.16/5.25、スコア5.3、CVSS 6.1、v5.2") == {"5.16", "5.25"}
-        # 2乗にならない（閉じない太字行・多数の番号）
+        # not quadratic (unclosed bold lines, many numbers)
         t0 = datetime.datetime.now(datetime.timezone.utc)
         refs("5.1 " * 50000), nr_scope("**" + "再現できなかった" * 30000 + "\n- x")
         assert (
             datetime.datetime.now(datetime.timezone.utc) - t0
-        ).total_seconds() < 3, "refs/nr_scopeが遅い"
+        ).total_seconds() < 3, "refs/nr_scope is slow"
         drop_pc = sw("陽性対照は取ってある", "")
         nrres = [
-            ("6節の非再現の根拠に7節の言及が無い", nrrep(sw("5.1の", "")(P7), U12)[0]),
+            ("section-6 rationale relying on non-reproduction not mentioned in section 7", nrrep(sw("5.1の", "")(P7), U12)[0]),
             (
-                "7節の言及が「再現できなかった主張」の項の外だけ",
+                'section 7 mentions it only outside the item "再現できなかった主張"',
                 nrrep(
                     "**判定に迷い**\n\n- 5.1\n\n" + drop_pc(sw("5.1の", "")(P7)), U12
                 )[0],
             ),
             (
-                "項の後の既知の見出し（判定に迷い）の下だけに言及",
+                "mentioned only under a known heading after the item (判定に迷い)",
                 nrrep(H7 + "- x\n\n**判定に迷い**\n\n- 5.1", U12)[0],
             ),
             (
-                "6節の「再現しない」（PoC）に7節の言及が無い",
+                'section-6 "再現しない" (PoC) not mentioned in section 7',
                 nrrep("なし。", U12, txt="勧告のPoCが再現しないためN。")[0],
             ),
         ]
         ok, o = nrrep(P7, U12, h7="## ７． 要確認事項")
-        assert not ok and "7節の見出し（`## 7. `）が見つからない" in o, o
-        nrres.append(("7節の見出しの形が違う（## ７．）", ok))
+        assert not ok and "section-7 heading (`## 7. `) not found" in o, o
+        nrres.append(("section-7 heading in a different form (## ７．)", ok))
         print(
-            "[OK確認] A-5の6・7・12節の整合（言及・陽性対照の食い違い・未検証・自己申告）"
+            "[OK confirmed] A-5 consistency of sections 6, 7 and 12 (mention, positive-control disagreement, 未検証, self-declaration)"
         )
         PL, TD = "わかりやすい解説（専門知識を前提としない説明）", "技術的詳細解説"
         INT, ALT = "元の処理の意図と、修正による挙動の変化", "設計方針に従えない場合の代替案"
@@ -1132,113 +1146,113 @@ def selftest(verbose=False):
         DE = "誰でも削除できる。全件を消せる。回数の制限も無い。"
         MS = "誰でも削除できます。全件を消せます。回数の制限もありません。"
 
-        def st(fs):  # {見出し: 本文} の1指摘に対する文体のWARN
+        def st(fs):  # style WARN for one finding {heading: body}
             w = []
             body = "".join(f"**{h}**\n\n{x}\n\n" for h, x in fs.items())
             style_check({"1": ("", body)}, w)
             return w
 
-        X = "説明する。\n\n"  # 除外が無ければ、続くです・ます調の文で過半になる
+        X = "説明する。\n\n"  # without the exclusion, the following です・ます sentences would be the majority
         BUL = "- `12行目`: 認証が無いです\n- `20行目`: 誰でも呼べます"
         for name_, fs, hit in (
-            ("である調のみ", {PL: DE}, False),
-            ("です・ます調", {PL: MS}, True),
+            ("である style only", {PL: DE}, False),
+            ("です・ます style", {PL: MS}, True),
             (
-                "混在（2/4文で過半でない）",
+                "mixed (2/4 sentences is not a majority)",
                 {PL: "削除できます。消せます。制限は無い。復旧できない。"},
                 False,
             ),
             (
-                "コードブロック",
+                "code block",
                 {PL: X + "```\n削除しました。\n\n消せます。\n\n止まります。\n```"},
                 False,
             ),
-            # コードフェンスの開閉（CommonMark）: 中の行で閉じない
+            # code fence opening/closing (CommonMark): lines inside do not close it
             (
-                "コードブロック（外側````の中のdiffの文脈行「 ```」）",
+                'code block (diff context line " ```" inside an outer ````)',
                 {PL: X + "````diff\n ```\n削除しました。\n\n消せます。\n\n止まります。\n````"},
                 False,
             ),
             (
-                "コードブロック（~~~の中の```）",
+                "code block (``` inside ~~~)",
                 {PL: X + "~~~\n```\n削除しました。\n\n消せます。\n\n止まります。\n~~~"},
                 False,
             ),
             (
-                "コードブロック（```の中の~~~）",
+                "code block (~~~ inside ```)",
                 {PL: X + "```\n~~~\n削除しました。\n\n消せます。\n\n止まります。\n```"},
                 False,
             ),
             (
-                "コードブロック（開きより短い閉じ）",
+                "code block (closing shorter than the opening)",
                 {PL: X + "````\n```\n削除しました。\n\n消せます。\n\n止まります。\n````"},
                 False,
             ),
             (
-                "コードブロック（行頭の空白1つの開き・閉じ）",
+                "code block (opening/closing with one leading space)",
                 {PL: X + " ```\n削除しました。\n\n消せます。\n\n止まります。\n   ```"},
                 False,
             ),
-            (  # 外側が```なら「 ```」で閉じる（CommonMark）。後の文は本文
-                "コードブロック（外側```は「 ```」で閉じる）",
+            (  # an outer ``` is closed by " ```" (CommonMark); the following sentences are body
+                'code block (outer ``` is closed by " ```")',
                 {
                     PL: X
                     + "```diff\n-a\n ```\n削除しました。\n\n消せます。\n\n止まります。"
                 },
                 True,
             ),
-            ("引用", {PL: X + "> 削除しました。\n> 消せます。"}, False),
+            ("quote", {PL: X + "> 削除しました。\n> 消せます。"}, False),
             (
-                "表",
+                "table",
                 {
                     PL: X
                     + "| a | 削除しました。 |\n| b | 消せます。 |\n| c | 止まります。 |"
                 },
                 False,
             ),
-            ("1文だけ", {PL: "誰でも削除できます。"}, False),
+            ("one sentence only", {PL: "誰でも削除できます。"}, False),
             ("でした", {PL: "説明する。脆弱でした。危険でした。"}, True),
-            ("ください・ましょう", {PL: "削除してください。確認しましょう。"}, True),
-            ("〜か？", {PL: X + "消せますか？\n\n止まりますか？"}, True),
-            ("！", {PL: X + "消せます！\n\n止まります！"}, True),
+            ("ください / ましょう", {PL: "削除してください。確認しましょう。"}, True),
+            ("〜か?", {PL: X + "消せますか？\n\n止まりますか？"}, True),
+            ("!", {PL: X + "消せます！\n\n止まります！"}, True),
             (".", {PL: X + "消せます.\n\n止まります."}, True),
             (
-                "文末の括弧の補足",
+                "trailing parenthetical note",
                 {PL: "削除できます（認証なし）。消せます（全件（一度に））。"},
                 True,
             ),
-            ("箇条書き（句点なし）", {"該当コードの問題点": BUL}, True),
-            ("長い欄に薄められない", {PL: MS, TD: DE * 4}, True),
-            ("攻撃シナリオ", {"攻撃シナリオ": MS}, True),
-            ("対象外の見出し", {"概要": MS}, False),
-            # S1-3の新ブロックも同じ基準（修正内容の解説の後ろにあっても対象になる）
-            ("新ブロック: 元の処理の意図（です・ます調）", {INT: MS}, True),
-            ("新ブロック: 元の処理の意図（である調）", {INT: DE}, False),
-            ("新ブロック: 代替案（です・ます調）", {ALT: MS}, True),
+            ("list items (no periods)", {"該当コードの問題点": BUL}, True),
+            ("not diluted by a long cell", {PL: MS, TD: DE * 4}, True),
+            ("attack scenario", {"攻撃シナリオ": MS}, True),
+            ("heading not targeted", {"概要": MS}, False),
+            # the S1-3 new blocks use the same criterion (targeted even after the fix explanation)
+            ("new block: original intent (です・ます)", {INT: MS}, True),
+            ("new block: original intent (である)", {INT: DE}, False),
+            ("new block: alternatives (です・ます)", {ALT: MS}, True),
             (
-                "新ブロック: 代替案（表は対象外）",
+                "new block: alternatives (tables not targeted)",
                 {ALT: X + "| 案 | 消せます。 |\n| 1 | 止まります。 |"},
                 False,
             ),
-            ("新ブロック: 修正内容の解説の後ろ", {"修正内容の解説": DE, INT: MS}, True),
-            # 修正内容の解説の直後の新ブロックも同じ基準
-            ("新ブロック: 残るリスク（です・ます調）", {RES: MS}, True),
-            ("新ブロック: 残るリスク（である調）", {RES: DE}, False),
-            ("新ブロック: 残るリスク（箇条書き）", {RES: BUL}, True),
+            ("new block: after the fix explanation", {"修正内容の解説": DE, INT: MS}, True),
+            # the new block right after the fix explanation uses the same criterion
+            ("new block: residual risk (です・ます)", {RES: MS}, True),
+            ("new block: residual risk (である)", {RES: DE}, False),
+            ("new block: residual risk (list items)", {RES: BUL}, True),
             (
-                "新ブロック: 解説の直後の残るリスク",
+                "new block: residual risk right after the explanation",
                 {"修正内容の解説": DE, RES: MS, INT: DE},
                 True,
             ),
             (
-                "新ブロック: 残るリスクで解説が終わる",
+                "new block: explanation ends with residual risk",
                 {"修正内容の解説": DE, RES: DE, INT: DE},
                 False,
             ),
         ):
             w = st(fs)
-            assert bool(w) == hit and (not w or "5.1(" in w[0]), f"文体: {name_}: {w}"
-        # fence_step単体: 行の並びと、各行がフェンス行（開き・閉じ）か（1）中身・本文か（0）
+            assert bool(w) == hit and (not w or "5.1(" in w[0]), f"style: {name_}: {w}"
+        # fence_step alone: sequence of lines, and whether each line is a fence line (opening/closing) (1) or content/body (0)
         for seq, exp in (
             (["````diff", " ```", "-a", "````"], "1001"),
             (["```diff", " ```", "```"], "111"),
@@ -1255,7 +1269,7 @@ def selftest(verbose=False):
             for ln in seq:
                 isf, fs_ = fence_step(ln, fs_)
                 got += "1" if isf else "0"
-            assert got == exp, f"fence_step: {seq}: {got}（期待{exp}）"
+            assert got == exp, f"fence_step: {seq}: {got} (expected {exp})"
         for v_ in [
             "なりすます",
             "励ます",
@@ -1268,42 +1282,42 @@ def selftest(verbose=False):
             "さます",
             "飲ます",
         ]:
-            assert not st({PL: f"{v_}。{v_}。"}), f"文体: 普通体の{v_}"
+            assert not st({PL: f"{v_}。{v_}。"}), f"style: plain-form {v_}"
         w = st({PL: MS, "攻撃シナリオ": MS})
         assert (
             w
-            and "（わかりやすい解説1件・攻撃シナリオ1件） 5.1(わかりやすい・攻撃シナリオ)。"
+            and "(わかりやすい解説: 1, 攻撃シナリオ: 1) 5.1(plain/attack scenario). "
             in w[0]
         ), w
-        # 2乗にならない（閉じた括弧が続く長い文）
+        # not quadratic (long sentence with consecutive closed parentheses)
         t0 = datetime.datetime.now(datetime.timezone.utc)
         st({PL: "()" * 500000})
         assert (
             datetime.datetime.now(datetime.timezone.utc) - t0
-        ).total_seconds() < 1, "tailが遅い"
+        ).total_seconds() < 1, "tail is slow"
         ins = sw("### 5.2 [High] x\n", f"### 5.2 [High] x\n\n**{PL}**\n\n{MS}\n")
         ok, o = verdict(mkrep(mut=ins))
-        assert ok and "1/3件（わかりやすい解説1件）" in o, o
-        assert "5.2(わかりやすい解説3/3文)" in o and "5.1(" not in o, o
-        assert "である調で統一" in o, o
-        print("[OK確認] 5節の文体（です・ます調が過半の見出し。WARNのみ）")
+        assert ok and "1/3 (わかりやすい解説: 1)" in o, o
+        assert "5.2(わかりやすい解説 3/3 sentences)" in o and "5.1(" not in o, o
+        assert "Use である style throughout" in o, o
+        print("[OK confirmed] section-5 style (headings with a です・ます majority; WARN only)")
         swaps = [
-            ("4節のスコアが記録と違う", "| High | 7.5 | 8.7 |", "| High | 9.8 | 8.7 |"),
-            ("4節の重大度が記録と違う", "| [5.2](#x) | High", "| [5.2](#x) | Low"),
-            ("5節のスコアが記録と違う", "| CVSS v3.1 | 7.5（", "| CVSS v3.1 | 5.0（"),
-            ("5節の見出しの重大度が記録と違う", "### 5.2 [High]", "### 5.2 [Low]"),
-            ("6節のベーススコアが記録と違う", "ベーススコア: 7.5", "ベーススコア: 6.5"),
-            ("6節のv4スコアが記録と違う", "- スコア: 8.7", "- スコア: 9.9"),
-            ("6節のメトリクス値がベクターと違う", "| AV（x） | N |", "| AV（x） | L |"),
-            # スコア欄の括弧の区分は計算どおり（0.0（None）をLowと書かない。v4.0も読み替えない）
-            ("5節のv3.1の区分が計算と違う", "| CVSS v3.1 | 7.5（High）", "| CVSS v3.1 | 7.5（Low）"),
-            ("5節のv4.0の区分が計算と違う", "| CVSS v4.0 | 8.7（High）", "| CVSS v4.0 | 8.7（Low）"),
-            ("6節のベーススコアの区分が計算と違う", "ベーススコア: 7.5（High）", "ベーススコア: 7.5（Low）"),
-            ("6節のv4スコアの区分が計算と違う", "- スコア: 8.7（High）", "- スコア: 8.7（Medium）"),
+            ("section-4 score differs from the record", "| High | 7.5 | 8.7 |", "| High | 9.8 | 8.7 |"),
+            ("section-4 severity differs from the record", "| [5.2](#x) | High", "| [5.2](#x) | Low"),
+            ("section-5 score differs from the record", "| CVSS v3.1 | 7.5（", "| CVSS v3.1 | 5.0（"),
+            ("section-5 heading severity differs from the record", "### 5.2 [High]", "### 5.2 [Low]"),
+            ("section-6 base score differs from the record", "ベーススコア: 7.5", "ベーススコア: 6.5"),
+            ("section-6 v4 score differs from the record", "- スコア: 8.7", "- スコア: 9.9"),
+            ("section-6 metric value differs from the vector", "| AV（x） | N |", "| AV（x） | L |"),
+            # the class in the score's parentheses follows the calculation (0.0（None） is not written as Low; v4.0 is not re-read either)
+            ("section-5 v3.1 class differs from the calculation", "| CVSS v3.1 | 7.5（High）", "| CVSS v3.1 | 7.5（Low）"),
+            ("section-5 v4.0 class differs from the calculation", "| CVSS v4.0 | 8.7（High）", "| CVSS v4.0 | 8.7（Low）"),
+            ("section-6 base score class differs from the calculation", "ベーススコア: 7.5（High）", "ベーススコア: 7.5（Low）"),
+            ("section-6 v4 score class differs from the calculation", "- スコア: 8.7（High）", "- スコア: 8.7（Medium）"),
         ]
         ok, o = verdict(mkrep(mut=sw("ベーススコア: 7.5（High）", "ベーススコア: 7.5（High。注記）")))
-        assert ok, f"区分の後ろの注記は区分の一致を妨げない: {o}"
-        # v3.1=0.0: スコア欄は「0.0（None）」（v4.0も）、見出し・4節はLow、1節に件数の注記
+        assert ok, f"a note after the class does not prevent the class from matching: {o}"
+        # v3.1=0.0: score cells "0.0（None）" (v4.0 too), headings and section 4 Low, count note in section 1
         z3 = {"vector": V, "base_score": 0.0, "base_severity": "None"}
         zraw = {"F1": {"raw": {"v3": z3, "v4": {"vector": V4, "score": 0.0, "severity": "None"}}}}
         zeff = {"F1": (1, {"id": "5.1", "band": "Low"})}
@@ -1321,30 +1335,113 @@ def selftest(verbose=False):
             ng_ = []
             report_scores(txt_, zeff, zraw, False, ng_, [])
             assert len(ng_) == want, (want, ng_)
-        print("[OK確認] 0.0（None）: スコア欄はNone、見出し・4節はLow、1節の件数の注記（欠ければNG）")
+        print("[OK confirmed] 0.0 (None): score cells None, headings/section 4 Low, count note in section 1 (NG if missing)")
+        # en report (report_i18n.py / cvss-scoring.md wording): same checks with the English labels
+        EN = (("（x）", " (x)"), ("7.5（High）", "7.5 (High)"), ("8.7（High）", "8.7 (High)"),
+              ("- ベーススコア:", "- Base score:"), ("- スコア:", "- Score:"),
+              ("**実害の有無（未使用の欠陥）**", "**Actual impact (unused defect)**"),
+              (UNUSED_MSG, "unused at present, therefore of no practical impact"),
+              ("（未使用・実質問題なし）", " (unused; no practical impact)"),
+              # section headings (report_i18n.py _SECTIONS)
+              ("## 4. 指摘サマリー", "## 4. Findings Summary"), ("## 5. 指摘詳細", "## 5. Finding Details (by Severity)"),
+              ("## 6. リスク分析", "## 6. Risk Analysis (CVSS Metric Details)"),
+              ("## 7. 後続", "## 7. Items Requiring Confirmation (PLAUSIBLE Verdicts)"))
+
+        def en(t):
+            for a_, b_ in EN:
+                t = t.replace(a_, b_)
+            return t
+
+        ok, o = verdict(en(mkrep()))
+        assert ok and "6.1 (v3.1)" not in o, f"en report: normal case: {o}"
+        ok, o = verdict(en(mkrep(unused=(3,))), dpu)
+        assert ok, f"en report: unused statements: {o}"
+        old_msg = sw("unused at present, therefore of no practical impact", "not a practical issue at present because it is unused")
+        ok, o = verdict(old_msg(en(mkrep(unused=(3,)))), dpu)
+        assert not ok, f"en report: the superseded wording of the unused phrase must be NG: {o}"
+        for n_, a_, b_ in (("en section-4 score", "| High | 7.5 | 8.7 |", "| High | 9.8 | 8.7 |"),
+                           ("en section-5 class", "| CVSS v3.1 | 7.5 (High)", "| CVSS v3.1 | 7.5 (Low)"),
+                           ("en section-6 base score", "- Base score: 7.5", "- Base score: 6.5"),
+                           ("en section-6 v4 score", "- Score: 8.7", "- Score: 9.9"),
+                           ("en section-6 metric value", "| AV (x) | N |", "| AV (x) | L |")):
+            assert not verdict(sw(a_, b_)(en(mkrep())))[0], n_
+        assert not verdict(en(mkrep()), dpu)[0], "en report: unused without the phrase"
+        for note_, want in (("The 1 finding(s) with a CVSS v3.1 score of 0.0 (None) are counted as Low.", 0),
+                            ("1 findings with a CVSS v3.1 score of 0.0 (None) are counted as Low.", 0),
+                            ("2 findings with a CVSS v3.1 score of 0.0 (None) are counted as Low.", 1)):
+            ng_ = []
+            report_scores(zrep(note_, "None", "None").replace("（None）", " (None)"), zeff, zraw, False, ng_, [])
+            assert len(ng_) == want, (note_, ng_)
+        w6 = []
+        rowp = {**copy.deepcopy(D[0][1]), "id": "5.1", "prem": {**copy.deepcopy(PN), "e": ["yes", "a.js:1", "x"]}}
+        prem_report({"F1": (1, rowp)}, {"1": ("### 6.1", body6(av.format("Precondition (e): x"), av.format("Precondition (e): y")))}, w6)
+        assert not w6, w6
+        # en template wording: "**Actual impact (unused defect)**" + "Unused at present, therefore of no practical impact."
+        tpl_en = sw("**Actual impact (unused defect)**\n\nunused at present, therefore of no practical impact",
+                    "**Actual impact (unused defect)**\n\nUnused at present, therefore of no practical impact")
+        ok, o = verdict(tpl_en(en(mkrep(unused=(3,)))), dpu)
+        assert ok and "Actual impact" not in o, f"en report: template heading/phrase: {o}"
+        # the です・ます style check applies only to ja reports
+        ok, o = verdict(en(mkrep(mut=ins)))
+        assert ok and "です・ます" not in o, f"en report: no style check: {o}"
+        # A-5 in an en report (report_i18n.py asm.unrepro_h, en report_template.md sections 7 and 12)
+        NRC_EN = "Arbiter's check on a running system (record #1): the process did not stop. N because only partial impact."
+        H7E = "**Claims that could not be reproduced on a running system**\n\n"
+        P7E = H7E + "- The stop of 5.1 by `dicer` could not be reproduced. A positive control was run (record #1)."
+        N7E = H7E + "- The stop of 5.1 by `dicer` could not be reproduced. No positive control was available."
+        U12E = "**Unverified matters**: execution in a real browser is not verified."
+        NG12E = "**Unverified matters**: the stop of `dicer` could not be reproduced and there is no positive control; not verified."
+
+        def nren(s7, s12, txt=NRC_EN):
+            def why(i, ver, m):
+                return txt if (i, ver, m) == (1, "3", "A") else rtxt()
+
+            sec = "## 7. 後続\n\n" + s7 + "\n\n## 12. Notes on This Report\n\n" + s12 + "\n"
+            return verdict(en(mkrep(why=why, mut=sw(T7, sec))))
+
+        ok, o = nren(P7E, U12E)
+        assert ok and "(A-5): 1 cell(s) 6.1(v3.1 A)" in o and not a5(o), f"en A-5 consistency: {o}"
+        assert not nren(sw("5.1 ", "the ")(P7E), U12E)[0], "en A-5: section 7 does not mention 5.1"
+        ok, o = nren(P7E, NG12E)
+        assert ok and "disagree on whether a positive control exists (A-5; 1 pair(s); dicer" in o, f"en positive control: {o}"
+        ok, o = nren(N7E, "No special notes.")
+        assert ok and 'does not mention "未検証"/"not verified"' in o, f"en not verified: {o}"
+        ok, o = nren(N7E, NG12E)
+        assert ok and GR + "6.1(v3.1 A)" in o, f"en self-declared: {o}"
+        C7E = H7E + "- The stop of 5.1 by `dicer` could not be reproduced; condition 2 is not met, so it is treated as not verified."
+        ok, o = nren(C7E, U12E)
+        assert ok and GR + "6.1(v3.1 A)" in o, f"en self-declared condition 2: {o}"
+        ok, o = nren(H7E + "- x", U12E, txt="The advisory PoC does not reproduce, so N.")
+        assert not ok, f"en PoC does not reproduce without a section-7 mention: {o}"
+        assert [pc_polarity_en(x, x.lower().find("positive control"), x.lower().find("positive control") + 16) for x in (
+            "No positive control was available", "without a positive control", "the positive control was not run",
+            "A positive control was run", "with a positive control", "the positive control design")] == [
+            False, False, False, True, True, None]
+        print("[OK confirmed] en report: scores, classes, metric rows, headings, unused phrase/heading, 0.0 note, "
+              "Precondition (x), no style check, A-5 (sections 7/12)")
         res = [(n_, verdict(mkrep(mut=sw(a_, b_)))[0]) for n_, a_, b_ in swaps]
         res += nrres
         nohead = sw("**実害の有無（未使用の欠陥）**", "**概要**")
         after = sw(UNUSED_MSG + "。", "別の内容。\n\n**概要**\n\n" + UNUSED_MSG + "。")
         nomark = sw("CONFIRMED（未使用・実質問題なし）", "CONFIRMED")
         res += [
-            ("unusedなのに報告書に未使用の記述が無い", verdict(mkrep(), dpu)[0]),
+            ("unused but the report has no unused statement", verdict(mkrep(), dpu)[0]),
             (
-                "unusedなのに4節に未使用が無い",
+                "unused but section 4 has no 未使用",
                 verdict(mkrep(unused=(3,), mut=nomark), dpu)[0],
             ),
-            ("同一指摘内の別メトリクスに同じ長文の根拠", verdict(mkrep(why=same))[0]),
-            ("規則タグ・根拠を除くと同じ文", verdict(mkrep(why=tagged))[0]),
+            ("same long rationale for other metrics within one finding", verdict(mkrep(why=same))[0]),
+            ("same sentence after removing rule tags and evidence", verdict(mkrep(why=tagged))[0]),
             (
-                "未使用の記述が「実害の有無」の下に無い",
+                'unused statement not under "実害の有無"',
                 verdict(mkrep(unused=(3,), mut=nohead), dpu)[0],
             ),
             (
-                "未使用の記述が次の見出しより後ろにある",
+                "unused statement after the next heading",
                 verdict(mkrep(unused=(3,), mut=after), dpu)[0],
             ),
             (
-                "全指摘で同じ判定根拠(定型化)",
+                "same rationale in all findings (boilerplate)",
                 verdict(mkrep(12, const), dp12, rp12, 12)[0],
             ),
         ]
@@ -1359,47 +1456,47 @@ def selftest(verbose=False):
         assert list(w[0]) == ["id", "kind", "of", "raw"] and read_objs("{bad") is None
         before = open(bd, encoding="utf-8").read()
         assert not append_rows(bd, w) and open(bd, encoding="utf-8").read() == before
-        res.append(("--appendの入力が空", read_objs("") is not None))
+        res.append(("empty --append input", read_objs("") is not None))
         nodir = os.path.join(td, "x", "y")
-        res.append(("--appendの出力先ディレクトリが無い", append_rows(nodir, w)))
+        res.append(("--append target directory missing", append_rows(nodir, w)))
         cli = [sys.executable, os.path.abspath(_MAIN_FILE)]
         both = cli + ["--append", op, "--final"]
         rc = subprocess.run(both, input=b"{}", stderr=subprocess.DEVNULL).returncode
-        assert rc != 0, "--appendと他フラグの併用はエラー"
+        assert rc != 0, "--append combined with other flags is an error"
         memo = {k: 1 for k in BASE_K} | {"tmp": "F1", "st": "memo", "m3": {}}
         memo |= {"dev": [], "borderline": [], "rev": 1}
         mp_ = os.path.join(td, "memo.jsonl")
-        assert append_rows(mp_, [memo]), "必須キーを満たすメモ行は追記できる"
+        assert append_rows(mp_, [memo]), "a memo row with the required keys can be appended"
         before = open(mp_, encoding="utf-8").read()
         short = {"tmp": "F2", "st": "memo"}
-        res.append(("必須キーの無いメモ行の追記", append_rows(mp_, [short])))
+        res.append(("appending a memo row without required keys", append_rows(mp_, [short])))
         res.append(
-            ("revが文字列のメモ行の追記", append_rows(mp_, [{**memo, "rev": "1"}]))
+            ("appending a memo row whose rev is a string", append_rows(mp_, [{**memo, "rev": "1"}]))
         )
-        assert open(mp_, encoding="utf-8").read() == before, "拒否時は未変更"
+        assert open(mp_, encoding="utf-8").read() == before, "unchanged when refused"
         fin = {**memo, "st": "final"}
-        res.append(("確定行のrevがメモ行と同じで追記", append_rows(mp_, [fin])))
+        res.append(("appending a final row whose rev equals the memo row", append_rows(mp_, [fin])))
         two = [{**memo, "tmp": "F2"}, {**fin, "tmp": "F2"}]
-        res.append(("同じstdin内のメモ行と同じrevの確定行", append_rows(mp_, two)))
+        res.append(("final row with the same rev as a memo row in the same stdin", append_rows(mp_, two)))
         np_ = os.path.join(td, "new.jsonl")
-        res.append(("新規ファイルへのメモ行と同じrev", append_rows(np_, two)))
-        assert not os.path.exists(np_), "拒否時はファイルを作らない"
-        assert open(mp_, encoding="utf-8").read() == before, "拒否時は未変更"
+        res.append(("same rev as the memo row into a new file", append_rows(np_, two)))
+        assert not os.path.exists(np_), "no file is created when refused"
+        assert open(mp_, encoding="utf-8").read() == before, "unchanged when refused"
         q = subprocess.run(
             cli + ["--append", mp_], input=json.dumps(fin).encode(), capture_output=True
         )
-        assert q.returncode == 1 and "rev 2 以上" in q.stdout.decode("utf-8"), q
-        assert append_rows(mp_, [{**fin, "rev": 2}]), "メモ最大rev+1の確定行"
-        assert append_rows(mp_, [{**fin, "tmp": "F3"}]), "メモ行が無い確定行"
+        assert q.returncode == 1 and "Use rev 2 or higher" in q.stdout.decode("utf-8"), q
+        assert append_rows(mp_, [{**fin, "rev": 2}]), "final row with max memo rev + 1"
+        assert append_rows(mp_, [{**fin, "tmp": "F3"}]), "final row without a memo row"
         two2 = [{**memo, "tmp": "F4", "rev": 3}, {**fin, "tmp": "F4", "rev": 4}]
-        assert append_rows(mp_, two2), "同じstdin内のメモrev3→確定rev4"
+        assert append_rows(mp_, two2), "memo rev3 -> final rev4 in the same stdin"
         before = open(mp_, encoding="utf-8").read()
         memo2 = [{**memo, "rev": 2}]
-        res.append(("確定行rev2の後にメモ行rev2", append_rows(mp_, memo2)))
+        res.append(("memo row rev2 after final row rev2", append_rows(mp_, memo2)))
         rev2 = [{**fin, "tmp": "F5"}, {**memo, "tmp": "F5"}]
-        res.append(("同じstdin内の確定行の後に同じrevのメモ行", append_rows(mp_, rev2)))
-        assert open(mp_, encoding="utf-8").read() == before, "拒否時は未変更"
-        assert append_rows(mp_, [{**memo, "rev": 3}]), "確定行rev2の後のメモ行rev3"
+        res.append(("memo row with the same rev after a final row in the same stdin", append_rows(mp_, rev2)))
+        assert open(mp_, encoding="utf-8").read() == before, "unchanged when refused"
+        assert append_rows(mp_, [{**memo, "rev": 3}]), "memo row rev3 after final row rev2"
         ao, ab = load(mp_)
         assert [o["seq"] for _, o in ao] == [1, 2, 3, 4, 5, 6] and not ab
         errs = []
@@ -1407,14 +1504,14 @@ def selftest(verbose=False):
             c = cli + ["--append-raw", op, "--id", "F1"] + extra
             q = subprocess.run(c, input=b"{}", stderr=subprocess.PIPE)
             errs.append((q.returncode, q.stderr.decode("utf-8")))
-        assert errs[0][0] == 2 and "--of" in errs[0][1] and "必要" in errs[0][1], errs
+        assert errs[0][0] == 2 and "--of" in errs[0][1] and "requires" in errs[0][1], errs
         assert errs[1][0] == 2 and "--kind alt" in errs[1][1], errs
         old_ = p("legacy.jsonl", '{"a": 1}\n')
         q = subprocess.run(
             cli + ["--append", old_], input=b'{"b": 2}\n', stderr=subprocess.PIPE
         )
-        assert q.returncode == 0 and "旧形式" in q.stderr.decode("utf-8")
-        # stdinの文字コードがロケール（cp932）でも、UTF-8の日本語をそのまま追記できる
+        assert q.returncode == 0 and "old format" in q.stderr.decode("utf-8")
+        # even if the stdin encoding is the locale (cp932), UTF-8 Japanese is appended as is
         jp_ = os.path.join(td, "jp.jsonl")
         env_ = {**os.environ, "PYTHONIOENCODING": "cp932:surrogateescape"}
         env_.pop("PYTHONUTF8", None)
@@ -1426,8 +1523,8 @@ def selftest(verbose=False):
             env=env_,
         )
         assert q.returncode == 0, q.stderr.decode("utf-8", "replace")
-        assert load(jp_)[0][0][1]["why"] == "攻撃者が任意の値を送れる", "UTF-8のstdin"
-        if fcntl:  # 並列に--appendしてもseqが重複しない
+        assert load(jp_)[0][0][1]["why"] == "攻撃者が任意の値を送れる", "UTF-8 stdin"
+        if fcntl:  # parallel --append does not duplicate seq
             pp = os.path.join(td, "par.jsonl")
             pipe, null = subprocess.PIPE, subprocess.DEVNULL
             procs = [
@@ -1438,8 +1535,8 @@ def selftest(verbose=False):
                 q.communicate(b'{"a": 1}\n{"b": 2}\n')
             po, pb = load(pp)
             seqs = [o["seq"] for _, o in po]
-            assert seqs == list(range(1, 17)) and not pb, "並列追記のseq"
-            print("[OK確認] 並列8プロセスの--appendでseqが1..16の連番")
+            assert seqs == list(range(1, 17)) and not pb, "seq of parallel appends"
+            print("[OK confirmed] --append from 8 parallel processes gives seq 1..16 consecutively")
         return res
 
     with tempfile.TemporaryDirectory() as td:
@@ -1466,19 +1563,19 @@ def selftest(verbose=False):
             + "`\n"
         )
         with contextlib.redirect_stdout(io.StringIO()):
-            assert run(dp, rp, p("rep.md", rep), 3, None, True), "報告書突合の正常系"
+            assert run(dp, rp, p("rep.md", rep), 3, None, True), "normal case of the report cross-check"
             bad = [
                 (
-                    "報告書ベクター不一致",
+                    "report vector mismatch",
                     rep.replace(
                         "`" + V4 + "`", "`" + V4.replace("AV:N", "AV:L") + "`", 1
                     ),
                 ),
                 (
-                    "報告書の見出し重大度違い",
+                    "report heading severity differs",
                     rep.replace("### 6.2 [High]", "### 6.2 [Low]"),
                 ),
-                ("報告書5節の見出し不足", rep.replace("### 5.3 [High] x\n", "")),
+                ("report section 5 heading missing", rep.replace("### 5.3 [High] x\n", "")),
             ]
             res = [(n, run(dp, rp, p("rep2.md", t), 3, None, True)) for n, t in bad]
             open(os.path.join(td, "b.bin"), "wb").write(b"\xff\xfe{")
@@ -1486,32 +1583,32 @@ def selftest(verbose=False):
             before = open(bd, encoding="utf-8").read()
             assert (
                 not fill_ids(bd, rp, {}) and open(bd, encoding="utf-8").read() == before
-            ), "--fill-idsが不正行を含むログを書き換えた"
+            ), "--fill-ids rewrote a log with invalid lines"
             assert not fill_ids(
                 dp,
                 os.path.join(td, "nonexistent.jsonl"),
                 {},
-            ), "--fill-idsがraw無しで失敗しない"
+            ), "--fill-ids does not fail without raw"
             res += report_cases(td, p, dp, rp, bd)
             res += [
-                ("非UTF-8", run(dp, os.path.join(td, "b.bin"), None, 3, None, True)),
-                ("JSON不正行", run(p("j.jsonl", "{bad\n"), rp, None, 3, None, True)),
-                ("dictでない行", run(p("l.jsonl", "[1]\n"), rp, None, 3, None, True)),
+                ("non-UTF-8", run(dp, os.path.join(td, "b.bin"), None, 3, None, True)),
+                ("invalid JSON line", run(p("j.jsonl", "{bad\n"), rp, None, 3, None, True)),
+                ("line that is not a dict", run(p("l.jsonl", "[1]\n"), rp, None, 3, None, True)),
             ]
         for n, ok in res:
             if ok:
                 fails += 1
-                print(f"[未検出!] {n}")
+                print(f"[NOT DETECTED!] {n}")
             else:
-                print(f"[NG検出] {n}")
-    assert not fails, f"{fails}件が未検出"
+                print(f"[NG detected] {n}")
+    assert not fails, f"{fails} case(s) not detected"
     print(
-        f"self-test OK (正常系 + 破壊{len(cases) + len(stamp_cases) + len(res)}ケース全てNG)"
+        f"self-test OK (normal cases + all {len(cases) + len(stamp_cases) + len(res)} broken cases NG)"
     )
 
 
 def _st_entry(main_globals, *args, **kwargs):
-    """本体のモジュールの名前（globals()）を写し、selftest を実行して戻り値を返す。"""
+    """Copy the names (globals()) of the main module, run selftest and return its result."""
     global _MAIN_FILE, _MAIN_GLOBALS
     g = globals()
     for k, v in main_globals.items():

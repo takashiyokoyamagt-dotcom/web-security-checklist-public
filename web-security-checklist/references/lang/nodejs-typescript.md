@@ -1,73 +1,73 @@
-# Node.js / TypeScript 向け実装例 (Express, Next.js等)
+# Implementation examples for Node.js / TypeScript (Express, Next.js, etc.)
 
-`principles.md` の各カテゴリに対応する、このスタックでの具体的な実装パターンです。フレームワークが
-異なっても考え方は流用できます。
+These are concrete implementation patterns for this stack, corresponding to each category of `principles.md`. The ideas
+carry over even with a different framework.
 
-## データベース
+## Database
 ```ts
-// NG: 文字列結合でSQLiに脆弱
+// NG: vulnerable to SQLi through string concatenation
 await db.query(`SELECT * FROM users WHERE email = '${email}'`);
 
-// OK: プレースホルダ (node-postgres の例)
+// OK: placeholder (node-postgres example)
 await db.query('SELECT * FROM users WHERE email = $1', [email]);
 
-// OK: ORM経由 (Prisma の例、常にパラメータ化される)
+// OK: through an ORM (Prisma example; always parameterized)
 await prisma.user.findUnique({ where: { email } });
 
-// 動的にソート列を組み立てる場合は allowlist で変換する
+// When building the sort column dynamically, convert it through an allowlist
 const SORTABLE_COLUMNS = new Set(['created_at', 'name']);
 const sortBy = SORTABLE_COLUMNS.has(input.sortBy) ? input.sortBy : 'created_at';
 ```
-接続情報は `process.env.DATABASE_URL` 等から読み込み、`.env` は `.gitignore` に含める。
-本番はTLS必須（Postgresは `sslmode=verify-full` で証明書も検証）。
+Read connection information from `process.env.DATABASE_URL` etc., and include `.env` in `.gitignore`.
+TLS is required in production (for Postgres, `sslmode=verify-full` also verifies the certificate).
 
-## 入力値検証
-- `zod` / `yup` / `class-validator` 等でリクエストスキーマを定義し、ハンドラの先頭で検証する。
-- テンプレートエンジン（EJS/Pug/JSX）はデフォルトでHTMLエスケープされる書き方（EJSなら `<%= %>`、
-  Pugなら `#{}`、Reactなら通常のJSX式）を使い、`dangerouslySetInnerHTML` や `<%- %>` は必要最小限に。
+## Input validation
+- Define the request schema with `zod` / `yup` / `class-validator`, etc., and validate at the start of the handler.
+- In template engines (EJS/Pug/JSX), use the forms that HTML-escape by default (`<%= %>` in EJS,
+  `#{}` in Pug, ordinary JSX expressions in React), and keep `dangerouslySetInnerHTML` and `<%- %>` to the minimum necessary.
 
-## 認証・パスワード
+## Authentication and passwords
 ```ts
 import bcrypt from 'bcrypt';
-const hash = await bcrypt.hash(password, 12); // saltRoundsは10〜12程度
+const hash = await bcrypt.hash(password, 12); // saltRounds of about 10-12
 const ok = await bcrypt.compare(inputPassword, hash);
 ```
-JWTを使う場合、有効期限(`exp`)を必ず設定し、`alg: 'none'`を許可しない設定でverifyする。
+When using JWTs, always set an expiry (`exp`) and verify with settings that do not allow `alg: 'none'`.
 
-## セッション
-- `express-session` を使う場合、`cookie: { httpOnly: true, secure: true, sameSite: 'lax' }` を設定。
-- セッションストアは本番では `MemoryStore` ではなく Redis 等の永続ストアを使う。
+## Sessions
+- When using `express-session`, set `cookie: { httpOnly: true, secure: true, sameSite: 'lax' }`.
+- In production, use a persistent session store such as Redis instead of `MemoryStore`.
 
-## CSRF / セキュリティヘッダ
-- `helmet` ミドルウェアでセキュリティヘッダを一括設定する。
-- state変更を伴うAPIには `csurf` 相当のCSRFトークン検証、またはSameSite Cookie + カスタムヘッダ確認を行う。
+## CSRF / security headers
+- Set the security headers together with the `helmet` middleware.
+- For APIs that change state, validate a CSRF token equivalent to `csurf`, or use SameSite cookies plus a custom header check.
 
-## 秘密情報管理
-- APIキー・シークレットは `process.env` 経由。`dotenv` を使う場合 `.env` は必ず `.gitignore`。
-- リポジトリに秘密情報が誤コミットされていないか `git log -p` やgit-secrets等のツールで確認する。
-- **環境変数が未設定の場合、既知の固定文字列へ静かにフォールバックしない（fail-fast）**。
-  `NODE_ENV === 'production'` など特定の環境変数の値に依存したガードだけでは、その値が
-  確実に設定される保証のない環境（ステージング等）で既知の固定値が使われてしまう。
-  どの環境であっても未設定なら起動時に例外を投げて停止するのが安全:
+## Secrets management
+- API keys and secrets go through `process.env`. When using `dotenv`, always put `.env` in `.gitignore`.
+- Check that no secrets were accidentally committed to the repository with `git log -p` or tools such as git-secrets.
+- **When an environment variable is not set, do not silently fall back to a known fixed string (fail fast).**
+  A guard that depends only on the value of a specific environment variable, such as `NODE_ENV === 'production'`, lets the known
+  fixed value be used in environments where that value is not guaranteed to be set (staging, etc.).
+  It is safe to throw an exception and stop at startup whenever it is not set, in any environment:
   ```ts
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) {
-    throw new Error('JWT_SECRET is not set'); // 環境を問わず常に停止。既知の固定値へは逃げない
+    throw new Error('JWT_SECRET is not set'); // Always stop, in any environment. Never fall back to a known fixed value
   }
   ```
-  ローカル開発を簡便にしたい場合は、固定文字列へのフォールバックではなく、未設定時に
-  `crypto.randomBytes(32).toString('hex')` 等でその場限りのランダム値を生成し、
-  起動のたびに変わる値であることをログで明示する（推測可能な既知値にしないのが目的）。
+  If you want to make local development easier, instead of falling back to a fixed string, generate a one-off random value
+  when it is not set, e.g. with `crypto.randomBytes(32).toString('hex')`, and state in the log that
+  the value changes on every start (the purpose is to avoid a guessable known value).
 
-## 依存関係
+## Dependencies
 ```bash
 npm audit --audit-level=high
 ```
 
-## エラー処理
+## Error handling
 ```ts
 app.use((err, req, res, next) => {
-  logger.error(err); // 詳細はログへ
-  res.status(500).json({ message: 'Internal Server Error' }); // クライアントには詳細を返さない
+  logger.error(err); // details go to the log
+  res.status(500).json({ message: 'Internal Server Error' }); // do not return details to the client
 });
 ```

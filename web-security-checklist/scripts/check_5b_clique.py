@@ -1,74 +1,110 @@
 #!/usr/bin/env python3
-"""5b補足2の検算。ペア表+群表から群を再導出し、鎖・不一致・欠落をNGにする。
-同点で節点を共有する最大クリークは、構成IDの昇順列が辞書順で最小の組から1つずつ統合する。
-第2引数に一時ID→最終番号の対応表(TSV: temp_id, final_number, work_id)を渡すと、判定表と最終番号の一致も検査する。
-さらに --report 報告書.md で、別の最終指摘どうしの連鎖切断の組について、双方の5.Nの「修正内容の解説」に
-相手の最終番号があるかを検査する（欠落はNG、5.Nの見出し・解説ブロックが無ければrc2）。
---unwritten ID1,ID2 で、未執筆項目（finding-final.md 5d補足）の一時IDに
-関わる「対応表に一時IDが無い」WARNを除外し件数を1行で示す（対応表に無いIDが
-全て指定内のペアだけ。除外した連鎖切断の組は列挙し、相互言及は検査しない。
-ペア表に無いID・対応表にあるIDはWARN。対応表TSVが必要）。
---report では5c(c)の注記も検査する: 基準指摘（--base 5.N、無ければ5.Nの検証方式の行に「5c合成」か
-推奨される修正に「合成した統合版」を持ち、推奨される修正に「(5.Nの…統合済み」の行が無い指摘）以外の各5.Nの
-「推奨される修正」で、最後のコードブロック末尾の「(」で始まる行の並び（フェンス内）か閉じフェンス直後の行に
-「(5.Nの修正案に統合済み。本diffは単独で適用する場合の参考)」（半角括弧）があり、番号が基準指摘であること。
-欠落・文言違い・番号違いはNG。基準指摘が無ければ省略を表示し、注記があるのに基準を特定できない・基準が複数
-見つかった（--base無し）・検査対象が0件・基準指摘自身に注記がある場合はWARN（rc0）。
-合成に取り込んでいない指摘は --not-merged 5.N,5.M で除外する（注記があれば番号は検査する）。
-後方互換: --report では、連鎖切断の組に関わらず5.Nの見出しの重複をrc2にする（以前は組の当事者だけ）。
-限界: 5c群が複数あるとき、注記の番号はいずれかの基準に一致すればOK（群の対応は検査しない）。
-限界: 番号の偶然一致・HTMLコメント内・####見出し・全角数字は区別しない。
-限界: 表の内部整合だけを見る。共有CWEの実在・行重なりの正しさは検証しない。
-コードフェンスの開閉はCommonMarkに沿う（fence_step。外側が````以上のフェンスの中の```の行やdiffの文脈行の「 ```」は閉じない。外側が```なら「 ```」で閉じる）。
-限界: リスト・引用の中のフェンス（行頭の空白4文字以上・「> 」付き）はフェンスとして数えない。
-5b補足4（同一箇所の指摘の相互参照）: 参考表の行 | I3-U5 | routes/users.js:20-34 | 同一箇所 | は、群の導出に
-使わない（統合しない）。検査: 2列目が「ファイル:行」を含む、同じペアの重複が無い、ペア表で統合・非統合・
-連鎖切断のどれかと判定したペアでない（以上NG）。対応表TSVがあれば両者が別の最終番号
-であること（NG）、--report では連鎖切断と同じく双方の「修正内容の解説」に相手の最終番号があること（欠落は
-NG）。同一箇所の行が無い表は従来どおり（ペア行が0件でも同一箇所の行があれば空表としない）。
---findings findings-log.jsonl（対応表TSVが必要）: 各行の一時ID（tmp_id・tmp・temp_id。対応表のIDに、
-そのまま・ハイフン除去・ハイフンを「.」で合うもの）と file_line（または file/line）から、5b補足の重なり
-（整数の閉区間、共有行数が長い方の半分以上）を満たし、ペア表に無く（統合・非統合・連鎖切断のどれでもない）、
-同じ最終番号でもないペアを洗い出し、参考表に無ければNG（同一箇所の漏れ）、参考表にあるのに重ならなければ
-WARN。最終番号どうしの組が20組を超えたらWARNでまとめ方を示す。--emit-same で参考表の行を出力する。
-限界: findings の file/line が、報告書の確定した位置と違うことがある（Redの記載のまま）。行が数値でない・
-「a.js,b.js / 43 / 12」の位置対応の書式は範囲なしとして扱う。
-ペア行 | I3-U3 | 79 | 統合 |  (判定=統合/非統合/連鎖切断)   群行 | F6 | I3+U1 |
-終了コード 0=OK(警告ありでも0) 1=NG 2=入力エラー"""
+"""Cross-check for 5b supplement 2. Re-derives the groups from the pair table + group table and reports
+chains, mismatches and missing entries as NG.
+Among maximum cliques of equal size that share a node, merge one at a time starting from the set whose
+ascending list of member IDs is lexicographically smallest.
+When a temp-ID -> final-number mapping (TSV: temp_id, final_number, work_id) is given as the 2nd argument,
+also checks that the judgement table agrees with the final numbers.
+With --report REPORT.md, additionally checks, for each chain-cut pair between different final findings,
+that the "修正内容の解説" (fix explanation) block of both 5.N sections contains the other final number
+(missing = NG; a missing 5.N heading or explanation block = rc2).
+--unwritten ID1,ID2 suppresses the "temp ID not in mapping" WARNs for the temp IDs of unwritten items
+(finding-final.md 5d supplement) and prints the count on one line (only pairs whose IDs missing from the
+mapping are all in the given list. Excluded chain-cut pairs are listed and their mutual mentions are not
+checked. IDs not in the pair table, and IDs present in the mapping, are WARN. Requires the mapping TSV).
+--report also checks the 5c(c) note: in the "推奨される修正" (recommended fix) of every 5.N other than the
+base finding (--base 5.N; otherwise the finding whose verification-method row contains "5c合成" or whose
+recommended fix contains "合成した統合版", and whose recommended fix has no "(5.Nの…統合済み" line), the run
+of lines starting with "(" at the end of the last code block (inside the fence) or the line right after
+the closing fence must contain "(5.Nの修正案に統合済み。本diffは単独で適用する場合の参考)" (ASCII
+parentheses) with the base finding's number. Missing note, different wording or wrong number = NG. With
+no base finding, prints that the check was skipped; notes present but base not identifiable, several bases
+found (without --base), zero findings checked, or a note on the base finding itself = WARN (rc0).
+Findings not taken into the merge are excluded with --not-merged 5.N,5.M (if they have a note, its number
+is still checked).
+Backward compatibility: with --report, a duplicated 5.N heading is rc2 regardless of chain-cut pairs
+(previously only for the parties of a pair).
+Limitation: with several 5c groups, a note's number is OK if it matches any base (the group correspondence
+is not checked).
+Limitation: accidental number matches, HTML comments, #### headings and full-width digits are not told apart.
+Limitation: only checks the table's internal consistency. Whether the shared CWEs exist and whether the line
+overlaps are correct is not verified.
+Code fences open and close per CommonMark (fence_step: inside a fence of ```` or longer, a ``` line or a
+diff context line " ```" does not close it; inside ```, " ```" closes it).
+Limitation: fences inside lists or quotes (4+ leading spaces, "> " prefix) are not counted as fences.
+5b supplement 4 (cross-references between findings at the same location): reference-table rows
+| I3-U5 | routes/users.js:20-34 | same-location | are not used to derive groups (no merge). Checks: the 2nd
+column contains "file:line", no duplicate pair, and the pair was not judged merge / no-merge / chain-cut in
+the pair table (all NG). With the mapping TSV the two must have different final numbers (NG); with --report,
+as for chain-cut, both "修正内容の解説" blocks must contain the other final number (missing = NG). Tables
+without same-location rows behave as before (with same-location rows, zero pair rows is not an empty table).
+--findings findings-log.jsonl (requires the mapping TSV): from each row's temp ID (tmp_id / tmp / temp_id,
+matching a mapping ID as is, with hyphens removed, or with hyphens replaced by ".") and file_line (or
+file/line), lists the pairs that satisfy the 5b-supplement overlap (closed integer ranges, shared lines at
+least half of the longer range), are not in the pair table (none of merge / no-merge / chain-cut) and do not
+share a final number. NG if such a pair is not in the reference table (missed same-location pair); WARN if
+a reference-table pair does not overlap. WARN with a hint on how to condense when more than 20 pairs of
+final numbers result. --emit-same prints the reference-table rows.
+Limitation: a finding's file/line may differ from the location settled in the report (it is RED's text).
+Non-numeric lines and the "a.js,b.js / 43 / 12" positional format are treated as having no range.
+Pair row | I3-U3 | 79 | merge |  (judgement = merge / no-merge / chain-cut; the legacy Japanese values
+統合 / 非統合 / 連鎖切断 / 同一箇所 are also accepted)   Group row | F6 | I3+U1 |
+The table header is not parsed (e.g. | Pair | Shared CWE | Decision |, | Pair | Overlapping location | Decision |
+or | ペア | 共有CWE | 判定 |; a row whose first cell is Pair or ペア is skipped).
+Report labels and the 5c(c) note are accepted in both the Japanese and the English report wording
+(English: "Explanation of the fix", "Recommended fix", "| Verification method |" with "5c composite" /
+"5c composition", and "(Merged into the proposed fix of 5.N. This diff is for reference when applied on its own)").
+Exit codes 0=OK (also with warnings) 1=NG 2=input error"""
 
 import itertools
 import json
+import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from enums import canon  # noqa: E402
+
 DASH = "-‐‑–—－ー―"
-NOTAIL = r"(?![0-9A-Za-z]|\.\d)"  # 5.1が5.12・5.1a・5.1.2の一部でない
-# 修正内容の解説ブロックの終わり（report_templateの5.Nの小見出し。太字だけの行一般では切らない）
+NOTAIL = r"(?![0-9A-Za-z]|\.\d)"  # 5.1 is not part of 5.12, 5.1a or 5.1.2
+JUDGE = ("merge", "no-merge", "chain-cut")  # canonical pair-table judgements (enums.py)
+# Report-format patterns: Japanese and English report text (English labels from scripts/report_i18n.py s5.*).
+# End of the fix-explanation block (5.N sub-headings of assets/templates/ja/report_template.md and
+# assets/templates/en/report_template.md; not every bold-only line ends it)
 LABELS = (
     "概要|実害の有無|わかりやすい解説|技術的詳細解説|該当コード|攻撃シナリオ"
     "|推奨される修正|修正案の監査レビュー|CVSS|判定記録"
-    # S1-3の新ブロック。ここで終えるので、相手の番号は従来どおり「修正内容の解説」自体に要る
+    # New S1-3 blocks. The block ends here, so the other number is still required in the fix explanation itself
     "|元の処理の意図と、修正による挙動の変化|設計方針に従えない場合の代替案"
-    # 修正内容の解説の直後の新ブロック。ここでも終える（相手の番号は同じく「修正内容の解説」自体に要る）
+    # New block right after the fix explanation. It also ends here (the other number is required in the
+    # fix explanation itself)
     "|修正後に残るリスクと別経路"
+    # English report labels (same blocks)
+    "|Summary|Plain-language explanation|Technical details|Affected code|Problems in the affected code"
+    "|Attack scenario|Recommended fix|Audit review of the proposed fix|Judgement record"
+    "|Intent of the original code and behavior change caused by the fix"
+    "|Alternatives when the design policy cannot be followed|Residual risk and other paths after the fix"
 )
-# コードフェンスの行（CommonMark）: 行頭の空白0〜3文字＋同じ文字（`か~）3個以上＋残り
+EXPL = ("**修正内容の解説", "**Explanation of the fix")  # fix-explanation label (report text)
+FIX = ("**推奨される修正", "**Recommended fix")  # recommended-fix label (report text)
+EXPL_RE = "修正内容の解説|Explanation of the fix"
+# Code-fence line (CommonMark): 0-3 leading spaces + 3 or more of the same character (` or ~) + rest
 FENCE = re.compile(r"( {0,3})(`{3,}|~{3,})(.*)$")
 
 
 def fence_step(ln, open_):
-    """CommonMarkに沿ってコードフェンスの開閉を1行ずつ判定する。
-    open_ は開いているフェンスの(文字, 個数)、外ならNone。(この行がフェンス行か, 次のopen_)を返す。
-    開き: 行頭の空白0〜3文字＋```か~~~（3個以上）＋任意の情報文字列（```の情報文字列に`は不可）。
-    閉じ: 開きと同じ文字で、同じかそれ以上の個数＋空白のみ（行頭の空白は3文字以内）。
-    フェンスの中で閉じにならない行（外側が````の中の```、diffの文脈行の「 ```」、~~~の中の```、
-    開きより短い```）は中身として扱う。フェンスの外の「 ```」（空白1つ）は開きになる"""
+    """Decide code-fence opening/closing line by line per CommonMark.
+    open_ is the open fence's (character, count), or None outside. Returns (is this a fence line, next open_).
+    Open: 0-3 leading spaces + ``` or ~~~ (3 or more) + optional info string (no ` in a ``` info string).
+    Close: the opening character, the same count or more, then only spaces (at most 3 leading spaces).
+    Lines inside a fence that do not close it (``` inside ````, a diff context line " ```", ``` inside ~~~,
+    a ``` shorter than the opening) are content. Outside a fence, " ```" (one space) opens one"""
     m = FENCE.match(ln)
     if not m:
         return False, open_
     ch, n, rest = m.group(2)[0], len(m.group(2)), m.group(3)
     if not open_:
-        if ch == "`" and "`" in rest:  # インラインコード（```x```）は開きでない
+        if ch == "`" and "`" in rest:  # inline code (```x```) does not open a fence
             return False, None
         return True, (ch, n)
     if ch == open_[0] and n >= open_[1] and not rest.strip():
@@ -96,7 +132,7 @@ def derive(nodes, ok):
             adj = {x: {y for y in comp if y != x and ok(x, y)} for x in comp}
             cl = []
 
-            def bk(r, p, x):  # Bron-Kerbosch(ピボット付き)
+            def bk(r, p, x):  # Bron-Kerbosch (with pivot)
                 if not p and not x:
                     cl.append(r)
                     return
@@ -113,7 +149,7 @@ def derive(nodes, ok):
                 continue
             taken = (
                 set()
-            )  # 同点で節点を共有する組は、IDの昇順列が辞書順で最小の組から採る
+            )  # among tied sets sharing a node, take the one whose ascending ID list is lexicographically smallest
             for c in sorted(top, key=sorted):
                 if not (c & taken):
                     out.append(frozenset(c))
@@ -128,9 +164,9 @@ def numkey(s):  # 5.2 < 5.10
     return [int(x) for x in re.findall(r"\d+", s)]
 
 
-def mentions(report, cuts, label="連鎖切断"):
-    """連鎖切断（または同一箇所）の組 {(甲, 乙): [ペア]} の双方の「修正内容の解説」に
-    相手の最終番号があるか。(欠落の一覧, 構造エラーの一覧) を返す"""
+def mentions(report, cuts, label="chain-cut"):
+    """For chain-cut (or same-location) pairs {(A, B): [pairs]}, whether both fix-explanation blocks
+    contain the other final number. Returns (list of missing mentions, list of structure errors)"""
     try:
         lines = open(report, encoding="utf-8").read().split("\n")
     except (OSError, UnicodeDecodeError) as e:
@@ -138,10 +174,10 @@ def mentions(report, cuts, label="連鎖切断"):
     sec, dup, cur, blk, fence = {}, set(), None, False, None
     for ln in lines:
         s = ln.strip()
-        isfence, fence = fence_step(ln, fence)  # 開閉はCommonMarkに沿う（fence_step）
+        isfence, fence = fence_step(ln, fence)  # open/close per CommonMark (fence_step)
         if isfence:
             pass
-        elif not fence and re.match(r"#{1,3} ", s):  # 見出しで節・ブロックが終わる
+        elif not fence and re.match(r"#{1,3} ", s):  # a heading ends the section and the block
             m = re.match(rf"### (\d+(?:\.\d+)+){NOTAIL}", s)
             cur, blk = m.group(1) if m else None, False
             if cur in sec:
@@ -149,9 +185,9 @@ def mentions(report, cuts, label="連鎖切断"):
             elif cur:
                 sec[cur] = None
             continue
-        elif not fence and cur and s.startswith("**修正内容の解説"):
-            blk, sec[cur] = True, sec[cur] or ""  # 同じ行の本文も数える
-        elif not fence and re.match(rf"\*\*({LABELS})", s):  # 次の節ラベルまで
+        elif not fence and cur and s.startswith(EXPL):
+            blk, sec[cur] = True, sec[cur] or ""  # text on the same line counts too
+        elif not fence and re.match(rf"\*\*({LABELS})", s):  # up to the next section label
             blk = False
         if blk and cur:
             sec[cur] += ln + "\n"
@@ -159,24 +195,33 @@ def mentions(report, cuts, label="連鎖切断"):
     for (a, b), ps in sorted(cuts.items(), key=lambda kv: list(map(numkey, kv[0]))):
         for x, y in ((a, b), (b, a)):
             if x not in sec or x in dup:
-                err.append(f"### {x} の見出しが{'重複' if x in dup else '無い'}")
+                err.append(f"### {x} heading {'duplicated' if x in dup else 'missing'}")
             elif sec[x] is None:
-                err.append(f"### {x} に**修正内容の解説**が無い")
+                err.append(f"### {x} has no **修正内容の解説** (fix explanation)")
             elif not re.search(rf"(?<![0-9A-Za-z.]){re.escape(y)}{NOTAIL}", sec[x]):
                 miss.append(
-                    f"{label} {a}↔{b}（{', '.join(ps)}）: {x}の修正内容の解説に{y}が無い"
+                    f"{label} {a}<->{b} ({', '.join(ps)}): the fix explanation of {x} does not mention {y}"
                 )
     return miss, sorted(set(err))
 
 
-NOTE5C = re.compile(r"\((5\.\d+)の修正案に統合済み。本diffは単独で適用する場合の参考\)")
-NOTELIKE = re.compile(r"\(5\.\d+の[^()]*統合済み")  # 文言ゆれを含む注記らしい行
-NM = "（合成に取り込んでいない指摘は --not-merged で除外）"
+# Report text (the 5c(c) note is written in the report's Japanese wording)
+NOTE5C = re.compile(
+    r"\((5\.\d+)の修正案に統合済み。本diffは単独で適用する場合の参考\)"
+    # English report (report_i18n bf.note; the same wording as references/pipeline/finding-arbiter.md 5c(c))
+    r"|\(Merged into the proposed fix of (5\.\d+)\. This diff is "
+    r"for reference when applied on its own\)"
+)
+# lines that look like the note, including wording variants
+NOTELIKE = re.compile(r"\(5\.\d+の[^()]*統合済み|\([Mm]erged into [^()]*5\.\d+")
+MERGED = ("統合済み", "Merged into", "merged into")  # words of a note with the wrong wording or position
+NOTE_EN = "(Merged into the proposed fix of {n}. This diff is for reference when applied on its own)"
+NM = " (exclude findings not taken into the merge with --not-merged)"
 
 
 def notes5c(report, base=None, notmerged=()):
-    """5c(c)の注記の検査。(基準指摘の一覧, 検査した件数, NGの一覧, WARNの一覧,
-    構造エラーの一覧, 省略時の表示)を返す。検査しなければ基準指摘の一覧は空"""
+    """Check the 5c(c) notes. Returns (list of base findings, number checked, NG list, WARN list,
+    structure-error list, message when skipped). The base list is empty when nothing was checked"""
     try:
         with open(report, encoding="utf-8") as fh:
             lines = fh.read().split("\n")
@@ -185,7 +230,7 @@ def notes5c(report, base=None, notmerged=()):
     sec, dup, cur, blk, fence = {}, set(), None, False, None
     for ln in lines:
         s = ln.strip()
-        isfence, fence = fence_step(ln, fence)  # 開閉はCommonMarkに沿う（fence_step）
+        isfence, fence = fence_step(ln, fence)  # open/close per CommonMark (fence_step)
         if isfence:
             if blk:
                 sec[cur]["fix"].append(("F", s))
@@ -204,40 +249,43 @@ def notes5c(report, base=None, notmerged=()):
             continue
         if not cur:
             continue
-        if s.startswith("**推奨される修正"):
+        if s.startswith(FIX):
             blk, sec[cur]["fix"] = True, sec[cur]["fix"] or []
             continue
-        if re.match(rf"\*\*(修正内容の解説|{LABELS})", s):
+        if re.match(rf"\*\*({EXPL_RE}|{LABELS})", s):
             blk = False
-        if s.startswith("|") and "検証方式" in s and "5c合成" in s:
+        if s.startswith("|") and (  # report text (ja / en)
+            ("検証方式" in s and "5c合成" in s)
+            or ("Verification method" in s and re.search(r"5c compos(?:ite|ition)", s))
+        ):
             sec[cur]["base"] = True
         if blk:
             sec[cur]["fix"].append(("T", s))
-            sec[cur]["base"] |= "合成した統合版" in s
-    err = [f"### {x} の見出しが重複" for x in sorted(dup, key=numkey)]
-    err += [f"### {b} の見出しが無い（--base）" for b in base or () if b not in sec]
+            sec[cur]["base"] |= "合成した統合版" in s  # report text
+    err = [f"### {x} heading duplicated" for x in sorted(dup, key=numkey)]
+    err += [f"### {b} heading missing (--base)" for b in base or () if b not in sec]
     warn = [
-        f"{x}: --not-merged の番号が5節に無い" for x in notmerged or () if x not in sec
+        f"{x}: --not-merged number is not in section 5" for x in notmerged or () if x not in sec
     ]
     if err:
         return [], 0, [], warn, err, None
-    noted = {  # 推奨される修正に注記らしい行を持つ節（基準の候補から外す）
+    noted = {  # sections whose recommended fix has a note-like line (not base candidates)
         x for x in sec if any(NOTELIKE.match(t) for _, t in sec[x]["fix"] or [])
     }
     found = [x for x in sorted(sec, key=numkey) if sec[x]["base"] and x not in noted]
     bases = list(base) if base else found
     if not bases:
         if noted:
-            warn.append("注記はあるが基準指摘を特定できない。--base 5.N を指定")
+            warn.append("notes exist but the base finding cannot be identified; specify --base 5.N")
             return [], 0, [], warn, [], None
-        return [], 0, [], warn, [], "SKIP: 5c基準指摘なし（検査省略）"
+        return [], 0, [], warn, [], "SKIP: no 5c base finding (check skipped)"
     if len(bases) > 1 and not base:
         warn.append(
-            f"基準指摘が複数見つかった（{', '.join(bases)}）。--base 5.N を指定"
+            f"several base findings found ({', '.join(bases)}); specify --base 5.N"
         )
         return [], 0, [], warn, [], None
     warn += [
-        f"{x}: 基準指摘の推奨される修正に統合済みの注記がある（自己参照）"
+        f"{x}: the base finding's recommended fix has a merged note (self-reference)"
         for x in bases
         if x in noted
     ]
@@ -249,7 +297,7 @@ def notes5c(report, base=None, notmerged=()):
         free = x in (notmerged or ())
         n += not free
         idx = [i for i, (k, _) in enumerate(fix or []) if k == "F"]
-        # 最後のコードブロック末尾の「(」で始まる行の並びと、閉じフェンス直後の行
+        # the run of lines starting with "(" at the end of the last code block, and the line after the closing fence
         cand = []
         if len(idx) >= 2:
             inner = [t for _, t in fix[idx[-2] + 1 : idx[-1]] if t]
@@ -257,34 +305,35 @@ def notes5c(report, base=None, notmerged=()):
             while inner and inner[-1].startswith("("):
                 cand.append(inner.pop())
             cand += after[:1]
-        hit = [m.group(1) for m in map(NOTE5C.fullmatch, cand) if m]
+        hit = [m.group(1) or m.group(2) for m in map(NOTE5C.fullmatch, cand) if m]
         if hit:
             if hit[0] not in bases:
                 ng.append(
-                    f"{x}: 5c(c)の注記の番号{hit[0]}が基準指摘（{', '.join(bases)}）と違う"
+                    f"{x}: 5c(c) note number {hit[0]} differs from the base finding ({', '.join(bases)})"
                 )
         elif free:
             continue
         elif fix is None or len(idx) < 2:
-            ng.append(f"{x}: 推奨される修正にdiffが無い{NM}")
-        elif any("統合済み" in t for _, t in fix):
+            ng.append(f"{x}: the recommended fix has no diff{NM}")
+        elif any(w in t for _, t in fix for w in MERGED):
             ng.append(
-                f"{x}: 5c(c)の注記の文言か位置が所定と違う（diffの末行か直後に"
-                f"「({bases[0]}の修正案に統合済み。本diffは単独で適用する場合の参考)」）"
+                f"{x}: 5c(c) note wording or position differs from the required form (last line of the diff"
+                f" or the line right after it: \"({bases[0]}の修正案に統合済み。本diffは単独で適用する場合の参考)\""
+                f" in a Japanese report, \"{NOTE_EN.format(n=bases[0])}\" in an English report)"
             )
         else:
-            ng.append(f"{x}: 推奨される修正のdiffの直後に5c(c)の注記が無い{NM}")
+            ng.append(f"{x}: no 5c(c) note right after the diff in the recommended fix{NM}")
     if not n:
-        warn.append("5c(c)の注記: 検査対象の指摘が0件")
+        warn.append("5c(c) note: 0 findings to check")
     return bases, n, ng, warn, [], None
 
 
-SAME_MANY = 20  # 同一箇所の組（最終番号どうし）がこれを超えたら、まとめ方を案内する
+SAME_MANY = 20  # above this many same-location pairs (of final numbers), print how to condense them
 
 
 def spans(file_line):
-    """`file/line` の文字列から {ファイル: 行の集合}（5b補足の展開: 「6,9-14」は6と9〜14、
-    単一のNはN）。行が数値でない部分（全体・各所・-）は範囲を持たない"""
+    """{file: set of lines} from a `file/line` string (5b-supplement expansion: "6,9-14" is 6 and 9-14,
+    a single N is N). Non-numeric parts (whole file, various, -) have no range"""
     out = {}
     for f, spec in re.findall(
         r"([^\s,:;、（）()]+?)\s*:\s*(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)",
@@ -299,8 +348,8 @@ def spans(file_line):
 
 
 def overlaps(x, y):
-    """5b補足の重なり: 同じファイル名で共有する行が1行以上、かつ長い方の範囲の半分以上。
-    重なるファイルと共有行の (ファイル, 行の集合)、無ければ None"""
+    """5b-supplement overlap: at least one shared line in the same file name, and at least half of the
+    longer range. Returns (file, set of shared lines) for the overlapping file, or None"""
     for f in sorted(set(x) & set(y)):
         sh = x[f] & y[f]
         if sh and 2 * len(sh) >= max(len(x[f]), len(y[f])):
@@ -309,7 +358,7 @@ def overlaps(x, y):
 
 
 def compact(lines):
-    """行の集合を「3-5,9」の形に"""
+    """A set of lines in the form "3-5,9\""""
     out, xs = [], sorted(lines)
     for v in xs:
         if out and v == out[-1][1] + 1:
@@ -320,9 +369,9 @@ def compact(lines):
 
 
 def load_findings(path, known):
-    """findings-log.jsonl から {一時ID: {ファイル: 行の集合}}。IDは tmp_id・tmp・temp_id の
-    いずれかで、対応表のIDに合うもの（そのまま・ハイフン除去・ハイフンを「.」）を使う。
-    同じIDの行は、file_line（または file/line）がある最後の行を使う。(結果, 読めない行数)"""
+    """{temp ID: {file: set of lines}} from findings-log.jsonl. The ID is one of tmp_id / tmp / temp_id,
+    using the form that matches a mapping ID (as is, hyphens removed, hyphens replaced by ".").
+    For rows with the same ID, the last row with file_line (or file/line) wins. (result, unreadable rows)"""
     out, bad = {}, 0
     with open(path, encoding="utf-8-sig") as fh:
         for ln in fh:
@@ -359,19 +408,19 @@ def main(
     emit_same=False,
 ):
     if report and not tsv:
-        print("ERROR: --report には一時ID対応表TSV（第2引数）が必要")
+        print("ERROR: --report requires the temp-ID mapping TSV (2nd argument)")
         return 2
     if (base or notmerged) and not report:
-        print("ERROR: --base・--not-merged には --report が必要")
+        print("ERROR: --base / --not-merged require --report")
         return 2
     if unwritten is not None and not tsv:
-        print("ERROR: --unwritten には一時ID対応表TSV（第2引数）が必要")
+        print("ERROR: --unwritten requires the temp-ID mapping TSV (2nd argument)")
         return 2
     if (findings or emit_same) and not tsv:
-        print("ERROR: --findings・--emit-same には一時ID対応表TSV（第2引数）が必要")
+        print("ERROR: --findings / --emit-same require the temp-ID mapping TSV (2nd argument)")
         return 2
     if emit_same and not findings:
-        print("ERROR: --emit-same には --findings が必要")
+        print("ERROR: --emit-same requires --findings")
         return 2
     try:
         lines = open(path, encoding="utf-8").read().split("\n")
@@ -386,57 +435,62 @@ def main(
             continue
         c = [x.strip() for x in l.strip().strip("|").split("|")]
         m = re.fullmatch(rf"([\w.]+)[{DASH}]([\w.]+)", c[0]) if c else None
-        if len(c) >= 3 and m and c[2] in ("統合", "非統合", "連鎖切断"):
+        j = canon(c[2]) if len(c) >= 3 else None  # legacy Japanese values are accepted (enums.py)
+        if len(c) >= 3 and m and j in JUDGE:
             k = frozenset(m.groups())
             if k in pairs:
-                bad.append(f"L{i}: ペア重複 {c[0]}")
-            pairs[k] = c[2]
-        elif len(c) >= 3 and m and c[2] == "同一箇所":  # 5b補足4の参考表
+                bad.append(f"L{i}: duplicate pair {c[0]}")
+            pairs[k] = j
+        elif len(c) >= 3 and m and j == "same-location":  # 5b supplement 4 reference table
             k = frozenset(m.groups())
             if k in sloc:
-                bad.append(f"L{i}: 同一箇所のペア重複 {c[0]}")
+                bad.append(f"L{i}: duplicate same-location pair {c[0]}")
             if not re.search(r"\S+:\d+", c[1]):
-                bad.append(f"L{i}: 同一箇所の2列目が「ファイル:行」でない: {c[1][:40]}")
+                bad.append(f"L{i}: same-location 2nd column is not \"file:line\": {c[1][:40]}")
             sloc[k] = c[0]
         elif len(c) >= 2 and re.fullmatch(r"F\d+", c[0]):
             if c[0] in groups:
-                bad.append(f"L{i}: 群キー重複 {c[0]}")
+                bad.append(f"L{i}: duplicate group key {c[0]}")
             groups[c[0]] = frozenset(c[1].split("+"))
         elif (
             len(c) >= 3
-            and (any(d in c[0] for d in DASH) or re.match("統合|非統合|連鎖切断", c[2]))
-            and c[0] != "ペア"
+            and (
+                any(d in c[0] for d in DASH)
+                or re.match("統合|非統合|連鎖切断|merge|no-merge|chain-cut", c[2])
+            )
+            and c[0] not in ("ペア", "Pair")
         ):
-            warn.append(f"L{i}: 解釈できない行を無視した: {l.strip()[:50]}")
+            warn.append(f"L{i}: ignored a row that could not be parsed: {l.strip()[:50]}")
     if not pairs and not sloc:
-        bad.append("ペア行が0件（空表・書式不一致）")
-    ok = lambda a, b: pairs.get(frozenset((a, b))) in ("統合", "連鎖切断")
+        bad.append("0 pair rows (empty table or format mismatch)")
+    ok = lambda a, b: pairs.get(frozenset((a, b))) in ("merge", "chain-cut")
     nodes = {x for p in pairs for x in p} | {x for g in groups.values() for x in g}
     want, have = set(derive(nodes, ok)), set(groups.values())
     for n, g in groups.items():
         miss = [
             tuple(sorted(p))
             for p in itertools.combinations(sorted(g), 2)
-            if pairs.get(frozenset(p)) != "統合"
+            if pairs.get(frozenset(p)) != "merge"
         ]
         if miss:
-            bad.append(f"{n}: 全ペアが「統合」でない(鎖): {miss}")
+            bad.append(f"{n}: not every pair is \"merge\" (chain): {miss}")
     for p, v in pairs.items():
         same = any(p <= g for g in have)
-        if v == "統合" and not same:
-            bad.append(f"{sorted(p)}: 統合なのに群が別")
-        if v == "連鎖切断" and same:
-            bad.append(f"{sorted(p)}: 連鎖切断なのに同一群")
+        if v == "merge" and not same:
+            bad.append(f"{sorted(p)}: merge but in different groups")
+        if v == "chain-cut" and same:
+            bad.append(f"{sorted(p)}: chain-cut but in the same group")
     for p, raw in sloc.items():
         if p in pairs:
             bad.append(
-                f"{raw}: 同一箇所の行に、ペア表で{pairs[p]}と判定したペアがある"
-                "（同一箇所は共有CWEの無いペア。重なりを満たす共有CWEありのペアは"
-                "5bで統合か連鎖切断になる）"
+                f"{raw}: a same-location row has a pair judged {pairs[p]} in the pair table"
+                " (same-location is for pairs without a shared CWE; a pair with a shared CWE that"
+                " satisfies the overlap becomes merge or chain-cut in 5b)"
             )
     if want != have:
         bad.append(
-            f"群が規則の導出と不一致: 期待{sorted(map(sorted, want))} 実際{sorted(map(sorted, have))}"
+            f"groups do not match the rule's derivation: expected {sorted(map(sorted, want))}"
+            f" actual {sorted(map(sorted, have))}"
         )
     if tsv:
         try:
@@ -454,48 +508,48 @@ def main(
                 fin.setdefault(r[0], set()).add(r[1])
         for t, v in sorted(fin.items()):
             if len(v) > 1:
-                bad.append(f"{t}: 一時IDが複数の最終番号に対応: {sorted(v)}")
+                bad.append(f"{t}: temp ID maps to several final numbers: {sorted(v)}")
         pids = {x for p in pairs for x in p}
         for u in sorted(set(unwritten or ())):
             if u not in pids:
-                warn.append(f"{u}: --unwritten のIDがペア表に無い")
+                warn.append(f"{u}: --unwritten ID is not in the pair table")
             if u in fin:
                 warn.append(
-                    f"{u}: --unwritten のIDが対応表にある"
-                    "（対応表から外すか、指定を外す）"
+                    f"{u}: --unwritten ID is in the mapping"
+                    " (remove it from the mapping, or drop it from the option)"
                 )
         for p, v in pairs.items():
             a, b = sorted(p)
             fa, fb = fin.get(a), fin.get(b)
             if fa is None or fb is None:
                 if unwritten and {x for x in p if x not in fin} <= set(unwritten):
-                    skipped += 1  # 対応表に無いIDが全て未執筆項目のペアだけ除外
-                    if v == "連鎖切断":  # 相互言及は7節と相手の5.Nで人が確かめる
+                    skipped += 1  # excluded only if every ID missing from the mapping is an unwritten item
+                    if v == "chain-cut":  # the mutual mention is checked by a person in section 7 and the other 5.N
                         skipcut.append(f"{a}-{b}")
                 else:
-                    warn.append(f"{a}-{b}: 対応表に一時IDが無い")
+                    warn.append(f"{a}-{b}: temp ID not in the mapping")
                 continue
-            if v == "統合" and not (fa & fb):
-                bad.append(f"{a}-{b}: 統合なのに最終番号が別")
-            if v != "統合" and (fa & fb):
-                bad.append(f"{a}-{b}: {v}なのに同じ最終番号に統合されている")
-            elif v == "連鎖切断" and len(fa) == len(fb) == 1:  # 別の最終番号どうし
+            if v == "merge" and not (fa & fb):
+                bad.append(f"{a}-{b}: merge but different final numbers")
+            if v != "merge" and (fa & fb):
+                bad.append(f"{a}-{b}: {v} but merged into the same final number")
+            elif v == "chain-cut" and len(fa) == len(fb) == 1:  # between different final numbers
                 k = tuple(sorted(fa | fb, key=numkey))
                 cuts.setdefault(k, []).append(f"{a}-{b}")
-        sames = {}  # 同一箇所の組（別の最終番号どうし）
+        sames = {}  # same-location pairs (between different final numbers)
         for p in sloc:
             a, b = sorted(p)
             fa, fb = fin.get(a), fin.get(b)
             if fa is None or fb is None:
                 if not (unwritten and {x for x in p if x not in fin} <= set(unwritten)):
-                    warn.append(f"{a}-{b}: 同一箇所の一時IDが対応表に無い")
+                    warn.append(f"{a}-{b}: same-location temp ID not in the mapping")
                 continue
             if fa & fb:
-                bad.append(f"{a}-{b}: 同一箇所なのに同じ最終番号に統合されている")
+                bad.append(f"{a}-{b}: same-location but merged into the same final number")
             elif len(fa) == len(fb) == 1:
                 k = tuple(sorted(fa | fb, key=numkey))
                 sames.setdefault(k, []).append(f"{a}-{b}")
-        if findings:  # 5b補足4の対象ペアを findings-log.jsonl の file/line から洗い出す
+        if findings:  # find the 5b supplement 4 pairs from file/line in findings-log.jsonl
             try:
                 loc, unread = load_findings(findings, set(fin))
             except (OSError, UnicodeDecodeError) as e:
@@ -511,18 +565,18 @@ def main(
             extra = [p for p in sloc if p not in want_s and all(x in loc for x in p)]
             for p in lost:
                 bad.append(
-                    f"{'-'.join(sorted(p))}: 同一箇所の漏れ（findingsのfile/lineが"
-                    f"{want_s[p]}で重なり、5bで統合も連鎖切断もしていない）"
+                    f"{'-'.join(sorted(p))}: missed same-location pair (findings file/line overlap at"
+                    f" {want_s[p]}, and 5b neither merged nor chain-cut it)"
                 )
             for p in sorted(extra, key=sorted):
                 warn.append(
-                    f"{sloc[p]}: 同一箇所の行だが、findingsのfile/lineでは重ならない"
+                    f"{sloc[p]}: same-location row, but the findings file/line do not overlap"
                 )
             nr = len(set(fin) - set(loc))
             if unread or nr:
                 warn.append(
-                    f"findings: file/lineを読めない行{unread}件・対応表の一時IDのうち"
-                    f"findingsに無い{nr}件（照合の対象外）"
+                    f"findings: {unread} row(s) with unreadable file/line; {nr} temp ID(s) of the"
+                    " mapping not in findings (not compared)"
                 )
             fins = {
                 tuple(sorted(fin[a] | fin[b], key=numkey))
@@ -530,53 +584,54 @@ def main(
             }
             if len(fins) > SAME_MANY:
                 warn.append(
-                    f"同一箇所の組が{len(fins)}組（最終番号どうし）で{SAME_MANY}組を超える: 参考表は"
-                    "--emit-same の出力をそのまま貼り、修正内容の解説では相手の番号を1文に"
-                    "列挙してよい（5b補足4）"
+                    f"{len(fins)} same-location pairs (of final numbers), more than {SAME_MANY}: paste the"
+                    " --emit-same output as the reference table as is; the fix explanation may list the"
+                    " other numbers in one sentence (5b supplement 4)"
                 )
             if emit_same:
-                print("| ペア | 重なる位置 | 判定 |\n| --- | --- | --- |")
+                print("| Pair | Overlapping location | Decision |\n| --- | --- | --- |")
                 for p in sorted(want_s, key=sorted):
-                    print(f"| {'-'.join(sorted(p))} | {want_s[p]} | 同一箇所 |")
+                    print(f"| {'-'.join(sorted(p))} | {want_s[p]} | same-location |")
         if report:
             miss, err = mentions(report, cuts)
             if not err and sames:
-                m2, err = mentions(report, sames, "同一箇所")
+                m2, err = mentions(report, sames, "same-location")
                 miss += m2
             if err:
-                print("\n".join("ERROR: 報告書の構造: " + x for x in err))
+                print("\n".join("ERROR: report structure: " + x for x in err))
                 return 2
             bad += miss
             bases, n5c, ng5c, w5c, err, skip = notes5c(report, base, notmerged)
             if err:
-                print("\n".join("ERROR: 報告書の構造: " + x for x in err))
+                print("\n".join("ERROR: report structure: " + x for x in err))
                 return 2
             bad, warn = bad + ng5c, warn + w5c
     for w in warn:
         print("WARN:", w)
     if unwritten is not None and tsv:
-        cut = f"。うち連鎖切断{len(skipcut)}組" if skipped else ""
+        cut = f"; {len(skipcut)} of them chain-cut" if skipped else ""
         cut += f": {', '.join(skipcut)}" if skipcut else ""
-        print(f"（未執筆項目として除外: {skipped}ペア{cut}）")
+        print(f"(excluded as unwritten items: {skipped} pair(s){cut})")
     print(
         "\n".join("NG: " + b for b in bad)
-        or "OK: 全群がクリーク・導出と一致（表の内部整合のみ。CWE共有の実在は未検証）"
+        or "OK: every group is a clique and matches the derivation (table consistency only;"
+        " shared CWEs not verified)"
     )
     if report and not bad:
-        print(f"OK: 連鎖切断{len(cuts)}組の修正内容の解説に相手の番号あり（双方向）")
+        print(f"OK: {len(cuts)} chain-cut pair(s) mention each other in the fix explanation (both ways)")
         if sloc:
             print(
-                f"OK: 同一箇所{len(sames)}組の修正内容の解説に相手の番号あり（双方向）"
+                f"OK: {len(sames)} same-location pair(s) mention each other in the fix explanation (both ways)"
             )
     if report and skip:
         print(skip)
     elif report and bases and n5c and not bad:
-        print(f"OK: 5c(c)の注記あり（基準{', '.join(bases)}、{n5c}指摘）")
+        print(f"OK: 5c(c) notes present (base {', '.join(bases)}, {n5c} finding(s))")
     return 1 if bad else 0
 
 
 def self_test():
-    """内蔵自己テスト: 正常系は全てOK(rc0)、破壊系は全てNG(rc1)、入力エラーはrc2。"""
+    """Built-in self-test: valid cases are all OK (rc0), broken cases all NG (rc1), input errors rc2."""
     import os
     import random
     import tempfile
@@ -657,7 +712,7 @@ def self_test():
             "| A-1-B-2 | 79 | 統合 |\n| X-Y | 1 | 統合 |\n| F1 | X+Y |\n",
             0,
         ),
-        # 5b補足4: 同一箇所の参考表（群の導出に使わない）
+        # 5b supplement 4: same-location reference table (not used to derive groups)
         (
             "same_ok",
             tbl([("A", "B")], [("A", "B")]) + "| A-C | a.js:1-3 | 同一箇所 |\n",
@@ -677,6 +732,24 @@ def self_test():
             + "| B-C | a.js:1 | 同一箇所 |\n",
             1,
         ),
+        # canonical (English) judgement values and the English header are read the same way
+        (
+            "canonical_values_ok",
+            "| Pair | Shared CWE | Decision |\n| --- | --- | --- |\n"
+            "| A-B | 89 | merge |\n| B-C | 89 | chain-cut |\n| A-D | 1 | no-merge |\n"
+            "| A-E | a.js:1 | same-location |\n| F1 | A+B |\n",
+            0,
+        ),
+        ("canonical_chain_merged", "| A-B | x | merge |\n| B-C | x | merge |\n| F1 | A+B+C |\n", 1),
+        ("canonical_empty_table", "| Pair | Shared CWE | Decision |\n|---|---|---|\n", 1),
+        (
+            "english_same_table_ok",
+            "| Pair | Shared CWE | Decision |\n| --- | --- | --- |\n| A-B | 89 | merge |\n| F1 | A+B |\n\n"
+            "| Pair | Overlapping location | Decision |\n| --- | --- | --- |\n| A-C | a.js:1-3 | same-location |\n",
+            0,
+        ),
+        ("canonical_annotated", "| X-Y | 1 | merge (SQLi) |\n", 1),
+        ("mixed_values_ok", "| A-B | 89 | 統合 |\n| B-C | 89 | chain-cut |\n| F1 | A+B |\n", 0),
     ]
     fails = 0
     d = tempfile.mkdtemp()
@@ -690,7 +763,7 @@ def self_test():
             rc = main(p)
         ok = rc == exp
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
     tp = os.path.join(d, "t.md")
     open(tp, "w", encoding="utf-8").write(
         tbl([("A", "B"), ("B", "C")], [("A", "B")], cut=[("B", "C")])
@@ -707,8 +780,8 @@ def self_test():
             rc = main(tp, mp)
         ok = rc == exp
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
-    # --report: 連鎖切断B-C（5.1↔5.2）の双方の修正内容の解説に相手の番号
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
+    # --report: chain-cut B-C (5.1<->5.2), the other number in both fix explanations
     rep = (
         "## 5. 指摘詳細\n\n### 5.1 [High] a\n\n**修正内容の解説**\n\n"
         "相手は認証の欠如（[5.2](#52-x)）。\n\n**修正案の監査レビュー**\n\n5.2も見た。\n\n"
@@ -722,21 +795,21 @@ def self_test():
         "相手の説明。\n\n**元の処理の意図と、修正による挙動の変化**\n\n- 修正による挙動の変化: 5.1と連動\n"
         "\n**設計方針に従えない場合の代替案**\n\n| 案 | 内容 |\n| --- | --- |\n| 1 | 5.1 |\n",
     )
-    # 修正内容の解説の直後の新ブロック「修正後に残るリスクと別経路」でも解説のブロックが終わる
+    # the new block right after the fix explanation ("修正後に残るリスクと別経路") also ends the block
     nr = rep.replace(
         "相手は5.1。\n",
         "相手の説明。\n\n**修正後に残るリスクと別経路**\n\n- 別経路: 5.1と同じ入力から到達できる（`a.js:1`）\n"
         "\n**元の処理の意図と、修正による挙動の変化**\n\n- 修正による挙動の変化: なし\n",
     )
-    # コードフェンスの開閉（CommonMark）: 5.1の解説の前にフェンスを置き、中の見出しで節が切れないこと
+    # code fences (CommonMark): a fence before 5.1's explanation; a heading inside it does not end the section
     def fenced(*body):
         return rep.replace(
             "相手は認証の欠如", "\n".join(body) + "\n\n相手は認証の欠如", 1
         )
 
-    h59 = "### 5.9 [Low] z"  # フェンスの中なら見出しでない（5.1の解説が切れない）
+    h59 = "### 5.9 [Low] z"  # not a heading inside a fence (5.1's explanation does not end)
     fence_reports = [
-        # 外側が````の中の「 ```」（diffの文脈行）は閉じでない。奇数個でも後続の見出しを見失わない
+        # " ```" (diff context line) inside ```` does not close; an odd count does not lose later headings
         ("report_fence_outer4", fenced("````diff", " ```", "-a", h59, "````")),
         ("report_fence_outer4_info", fenced("````diff", " ```js", h59, " ```", "````")),
         ("report_fence_tilde_mix", fenced("~~~diff", "```", h59, "~~~")),
@@ -749,9 +822,9 @@ def self_test():
     for name, text, tsv, exp in [
         ("report_ok", rep, mok, 0),
         *((n, t, mok, 0) for n, t in fence_reports),
-        # フェンスの外の「 ```」（空白1つ）は開き。閉じが無ければ文書の末尾まで中身（見出しを見失う）
+        # " ```" (one space) outside a fence opens one; unclosed, the rest of the document is content (headings lost)
         ("report_fence_unclosed", fenced(" ```", "-a"), mok, 2),
-        # 外側が```なら「 ```」で閉じる（CommonMark）。後の見出しは見出しとして数える
+        # inside ```, " ```" closes (CommonMark); later headings count as headings
         ("report_fence_closed_by_space1", fenced("```diff", " ```", h59), mok, 1),
         ("report_one_side", rep.replace("（[5.2](#52-x)）", "（5.21）"), mok, 1),
         ("report_prefix_only", rep.replace("相手は5.1。", "相手は5.10。"), mok, 1),
@@ -759,10 +832,10 @@ def self_test():
         ("report_no_heading", rep.replace("### 5.2 [High] b", "5.2 b"), mok, 2),
         ("report_no_block", rep.replace("**修正内容の解説**\n\n`", "`"), mok, 2),
         ("report_without_tsv", rep, None, 2),
-        # S1-3の新ブロックは「修正内容の解説」の一部ではない: 相手の番号が新ブロックだけにあればNG
+        # the S1-3 blocks are not part of the fix explanation: NG if the other number is only in a new block
         ("report_newblock_only_ng", nb, mok, 1),
         ("report_newblock_ok", nb.replace("相手の説明。", "相手は5.1。"), mok, 0),
-        # 相手の番号が「修正後に残るリスクと別経路」だけにあればNG（解説自体に要る）
+        # NG if the other number is only in "修正後に残るリスクと別経路" (it is required in the explanation)
         ("report_residual_only_ng", nr, mok, 1),
         ("report_residual_ok", nr.replace("相手の説明。", "相手は5.1。"), mok, 0),
     ]:
@@ -772,8 +845,8 @@ def self_test():
             rc = main(tp, tsv, rp)
         ok = rc == exp
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
-    # 5b補足4: 同一箇所の組（A-C。5.1↔5.2）の相互言及と最終番号
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
+    # 5b supplement 4: mutual mention and final numbers of the same-location pair (A-C, 5.1<->5.2)
     ts = os.path.join(d, "same.md")
     with open(ts, "w", encoding="utf-8") as fh:
         fh.write(tbl([("A", "B")], [("A", "B")]) + "| A-C | a.js:1-3 | 同一箇所 |\n")
@@ -785,19 +858,19 @@ def self_test():
         fh.write("A\t5.1\nB\t5.1\n")
     rp0, rp1 = (os.path.join(d, n + ".md") for n in ("report_ok", "report_one_side"))
     for name, args, exp, has in [
-        ("same_report_ok", (ts, mok, rp0), 0, ["OK: 同一箇所1組"]),
-        ("same_report_one_side", (ts, mok, rp1), 1, ["同一箇所 5.1↔5.2（A-C）"]),
-        ("same_same_final", (ts, m1), 1, ["A-C: 同一箇所なのに同じ最終番号"]),
-        ("same_unknown_id", (ts, mab), 0, ["A-C: 同一箇所の一時IDが対応表に無い"]),
+        ("same_report_ok", (ts, mok, rp0), 0, ["OK: 1 same-location pair(s)"]),
+        ("same_report_one_side", (ts, mok, rp1), 1, ["same-location 5.1<->5.2 (A-C)"]),
+        ("same_same_final", (ts, m1), 1, ["A-C: same-location but merged into the same final number"]),
+        ("same_unknown_id", (ts, mab), 0, ["A-C: same-location temp ID not in the mapping"]),
     ]:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = main(*args)
         ok = rc == exp and all(h in buf.getvalue() for h in has)
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
 
-    # --findings: findings-log.jsonl の file/line から同一箇所の対象ペアを洗い出し、漏れをNG
+    # --findings: find same-location pairs from file/line in findings-log.jsonl; a missed one is NG
     def fjson(path, rows):
         with open(path, "w", encoding="utf-8") as fh:
             for tid, fl in rows:
@@ -811,7 +884,7 @@ def self_test():
     f_far = fjson(
         os.path.join(d, "f_far.jsonl"), [("A", "a.js:1-10"), ("C", "a.js:9-10")]
     )
-    f_cut = fjson(  # B-Cは連鎖切断（ペア表にある）ので同一箇所の対象外
+    f_cut = fjson(  # B-C is chain-cut (in the pair table), so not a same-location candidate
         os.path.join(d, "f_cut.jsonl"),
         [("A", "z.js:1"), ("B", "a.js:1-3"), ("C", "a.js:1-3")],
     )
@@ -839,20 +912,20 @@ def self_test():
     f_m = fjson(os.path.join(d, "f_m.jsonl"), [(x, "m.js:1") for x in many])
     for name, args, kw, exp, has in [
         ("findings_ok", (ts, mok), {"findings": f_ok}, 0, []),
-        ("findings_lost", (tno, mok), {"findings": f_ok}, 1, ["A-C: 同一箇所の漏れ"]),
+        ("findings_lost", (tno, mok), {"findings": f_ok}, 1, ["A-C: missed same-location pair"]),
         (
             "findings_extra",
             (ts, mok),
             {"findings": f_far},
             0,
-            ["findingsのfile/lineでは重ならない"],
+            ["the findings file/line do not overlap"],
         ),
         (
             "findings_emit",
             (tno, mok),
             {"findings": f_ok, "emit_same": True},
             1,
-            ["| A-C | a.js:2-3 | 同一箇所 |"],
+            ["| Pair | Overlapping location | Decision |", "| A-C | a.js:2-3 | same-location |"],
         ),
         ("findings_hyphen_id", (th, mh), {"findings": f_h}, 0, []),
         (
@@ -860,17 +933,17 @@ def self_test():
             (tno, mh),
             {"findings": f_h},
             1,
-            ["R1.1-R2.1: 同一箇所の漏れ"],
+            ["R1.1-R2.1: missed same-location pair"],
         ),
         (
             "findings_missing_id",
             (ts, mok),
             {"findings": f_far},
             0,
-            ["findingsに無い1件"],
+            ["1 temp ID(s) of the mapping not in findings"],
         ),
         ("findings_cut_excluded", (tp, mok), {"findings": f_cut}, 0, []),
-        ("findings_many", (tm, mm), {"findings": f_m}, 0, ["20組を超える"]),
+        ("findings_many", (tm, mm), {"findings": f_m}, 0, ["more than 20"]),
         ("findings_without_tsv", (ts,), {"findings": f_ok}, 2, []),
         ("emit_without_findings", (ts, mok), {"emit_same": True}, 2, []),
     ]:
@@ -879,15 +952,15 @@ def self_test():
             rc = main(*args, **kw)
         ok = rc == exp and all(h in buf.getvalue() for h in has)
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
-    # 既存の連鎖切断だけの表では同一箇所の行を出さない（従来の出力のまま）
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
+    # a table with only chain-cut rows prints no same-location line (output unchanged)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = main(tp, mok, rp0)
-    ok = rc == 0 and "同一箇所" not in buf.getvalue()
+    ok = rc == 0 and "same-location" not in buf.getvalue()
     fails += not ok
-    print(f"[{'PASS' if ok else 'FAIL'}] same_absent_unchanged: rc={rc} (期待0)")
-    # --unwritten: 未執筆項目の一時IDに関わる「対応表に一時IDが無い」WARNだけを除外
+    print(f"[{'PASS' if ok else 'FAIL'}] same_absent_unchanged: rc={rc} (expected 0)")
+    # --unwritten: only the "temp ID not in the mapping" WARNs for unwritten items are suppressed
     nc = os.path.join(d, "no_c.tsv")
     with open(nc, "w", encoding="utf-8") as fh:
         fh.write("A\t5.1\nB\t5.1\n")
@@ -904,21 +977,21 @@ def self_test():
     m2 = os.path.join(d, "t2.tsv")
     with open(m2, "w", encoding="utf-8") as fh:
         fh.write("A\t5.1\nB\t5.1\nD\t5.2\n")
-    miss = "対応表に一時IDが無い"
+    miss = "temp ID not in the mapping"
     for name, args, exp, has, hasnot in [
-        ("unwritten_none", (tp, nc), 0, ["B-C: " + miss], ["未執筆"]),
+        ("unwritten_none", (tp, nc), 0, ["B-C: " + miss], ["unwritten items"]),
         (
             "unwritten_c_cut",
             (tp, nc, None, ["C"]),
             0,
-            ["（未執筆項目として除外: 1ペア。うち連鎖切断1組: B-C）"],
+            ["(excluded as unwritten items: 1 pair(s); 1 of them chain-cut: B-C)"],
             [miss],
         ),
         (
             "unwritten_other_kept",
             (t2, m2, None, ["C"]),
             0,
-            ["D-E: " + miss, "C-E: " + miss, "除外: 1ペア。うち連鎖切断1組: B-C）"],
+            ["D-E: " + miss, "C-E: " + miss, "excluded as unwritten items: 1 pair(s); 1 of them chain-cut: B-C)"],
             ["B-C: " + miss],
         ),
         (
@@ -928,7 +1001,7 @@ def self_test():
             [
                 "B-C: " + miss,
                 "C-E: " + miss,
-                "（未執筆項目として除外: 1ペア。うち連鎖切断0組）",
+                "(excluded as unwritten items: 1 pair(s); 0 of them chain-cut)",
             ],
             ["D-E: " + miss],
         ),
@@ -936,28 +1009,28 @@ def self_test():
             "unwritten_unknown_id",
             (tp, nc, None, ["C", "Z"]),
             0,
-            ["Z: --unwritten のIDがペア表に無い", "除外: 1ペア"],
+            ["Z: --unwritten ID is not in the pair table", "unwritten items: 1 pair(s)"],
             [miss],
         ),
         (
             "unwritten_in_tsv",
             (tp, mok, None, ["C"]),
             0,
-            ["C: --unwritten のIDが対応表にある", "（未執筆項目として除外: 0ペア）"],
-            ["うち連鎖切断"],
+            ["C: --unwritten ID is in the mapping", "(excluded as unwritten items: 0 pair(s))"],
+            ["of them chain-cut"],
         ),
         (
             "unwritten_report_ok",
             (tp, nc, rp0, ["C"]),
             0,
-            ["OK: 連鎖切断0組", "除外: 1ペア"],
+            ["OK: 0 chain-cut pair(s)", "unwritten items: 1 pair(s)"],
             [miss],
         ),
         (
             "unwritten_report_ng_kept",
             (tp, mok, rp1, ["C"]),
             1,
-            ["除外: 0ペア", "5.2が無い"],
+            ["unwritten items: 0 pair(s)", "does not mention 5.2"],
             [],
         ),
         ("unwritten_without_tsv", (tp, None, None, ["C"]), 2, [], []),
@@ -972,8 +1045,8 @@ def self_test():
             and not any(h in out for h in hasnot)
         )
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
-    # 5c(c)の注記: 5.1が基準（検証方式に5c合成）。5.2は閉じフェンスの直後、5.3はフェンス内の末尾
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
+    # 5c(c) note: 5.1 is the base (5c合成 in the verification method); 5.2 right after the closing fence, 5.3 at the end inside the fence
     note = "(5.1の修正案に統合済み。本diffは単独で適用する場合の参考)"
     r5 = (
         "## 5. 指摘詳細\n\n### 5.1 [High] a\n\n**推奨される修正**\n\n"
@@ -985,69 +1058,69 @@ def self_test():
         f"### 5.3 [Low] c\n\n**推奨される修正**\n\n```diff\n-e\n+f\n\n{note}\n"
         "(補足の1行)\n```\n\n**修正内容の解説**\n\nなし。\n\n## 6. リスク分析\n"
     )
-    nob = r5.replace("合成した統合版", "x").replace("5c合成", "x")  # 基準の手がかり無し
-    gone = r5.replace(f"\n\n{note}\n\n**", "\n\n**")  # 5.2の注記を削除
-    n52 = r5.replace(f"\n{note}\n(", "\n(5.2の" + note[5:] + "\n(")  # 5.3の番号違い
-    wide = r5.replace(f"{note}\n\n**", "（" + note[1:-1] + "）\n\n**")  # 全角括弧
+    nob = r5.replace("合成した統合版", "x").replace("5c合成", "x")  # no hint of the base
+    gone = r5.replace(f"\n\n{note}\n\n**", "\n\n**")  # 5.2's note removed
+    n52 = r5.replace(f"\n{note}\n(", "\n(5.2の" + note[5:] + "\n(")  # wrong number in 5.3
+    wide = r5.replace(f"{note}\n\n**", "（" + note[1:-1] + "）\n\n**")  # full-width parentheses
     other = r5.replace(f"\n{note}\n(", "\n(5.1に統合済み)\n(")
-    first = gone.replace("```diff\n-c", f"{note}\n\n```diff\n-c")  # diffの前
-    mid = r5.replace(f"\n{note}\n(補足の1行)\n", f"\n{note}\n+g\n")  # 後にdiff行
+    first = gone.replace("```diff\n-c", f"{note}\n\n```diff\n-c")  # before the diff
+    mid = r5.replace(f"\n{note}\n(補足の1行)\n", f"\n{note}\n+g\n")  # a diff line after it
     nodiff = r5.replace("```diff\n-c\n+d\n```", "要検討。")
-    pos = "5c(c)の注記の文言か位置"
-    fake = "合成した統合版にも含む。\n\n```diff\n-c"  # 非基準の節に基準の手がかり
+    pos = "5c(c) note wording or position"
+    fake = "合成した統合版にも含む。\n\n```diff\n-c"  # base hint in a non-base section
     audit = "\n\n**修正案の監査レビュー**\n\n| 検証方式 | 5c合成diff |\n\n"
-    allm = r5.replace("5.1。\n\n", "5.1。" + audit)  # 全節の検証方式に5c合成
+    allm = r5.replace("5.1。\n\n", "5.1。" + audit)  # 5c合成 in every section's verification method
     allm = allm.replace("なし。\n\n", "なし。" + audit)
-    two = gone.replace(f"\n{note}\n(", "\n(5.2の" + note[5:] + "\n(")  # 5.3→5.2
-    two = two.replace("5.1。\n\n", "5.1。" + audit)  # 5.1と5.2が基準
+    two = gone.replace(f"\n{note}\n(", "\n(5.2の" + note[5:] + "\n(")  # 5.3 -> 5.2
+    two = two.replace("5.1。\n\n", "5.1。" + audit)  # 5.1 and 5.2 are bases
     selfref = r5.replace("+b\n```\n\n", f"+b\n```\n\n{note}\n\n")
-    inner = r5.replace("-c\n+d", "-c\n### 5.9 [Low] z\n## 6. x\n+d")  # フェンス内
-    # 外側が````のdiffに文脈行「 ```」（README.mdの変更など）。閉じは````だけ
+    inner = r5.replace("-c\n+d", "-c\n### 5.9 [Low] z\n## 6. x\n+d")  # inside the fence
+    # a ```` diff with a context line " ```" (e.g. a README.md change); only ```` closes
     out4 = r5.replace("```diff\n-c\n+d\n```", "````diff\n-c\n ```\n+d\n````")
-    # ~~~のdiffの中の```は閉じでない（5.2）。```のdiffの中の~~~も同じ（5.3、注記はフェンス内の末尾）
+    # ``` inside a ~~~ diff does not close (5.2); likewise ~~~ inside ``` (5.3, note at the end inside the fence)
     tilde = r5.replace("```diff\n-c\n+d\n```", "~~~diff\n-c\n```\n+d\n~~~")
     tilde = tilde.replace("```diff\n-e", "```diff\n-e\n~~~")
-    # 開きより短い```は閉じでない
+    # a ``` shorter than the opening does not close
     short = r5.replace("```diff\n-c\n+d\n```", "````diff\n-c\n```\n+d\n````")
-    multi, nob5, zero = "基準指摘が複数見つかった（", "基準指摘を特定できない", "0件"
+    multi, nob5, zero = "several base findings found (", "base finding cannot be identified", "0 findings"
     for name, text, kw, exp, has in [
-        ("c5_ok", r5, {}, 0, ["OK: 5c(c)の注記あり（基準5.1、2指摘）"]),
-        ("c5_missing", gone, {}, 1, ["5.2: 推奨される修正のdiffの直後に"]),
-        ("c5_wrong_number", n52, {}, 1, ["5.3: 5c(c)の注記の番号5.2が基準指摘（5.1）"]),
-        ("c5_no_base", nob.replace(note, "x"), {}, 0, ["SKIP: 5c基準指摘なし"]),
+        ("c5_ok", r5, {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
+        ("c5_missing", gone, {}, 1, ["5.2: no 5c(c) note right after the diff"]),
+        ("c5_wrong_number", n52, {}, 1, ["5.3: 5c(c) note number 5.2 differs from the base finding (5.1)"]),
+        ("c5_no_base", nob.replace(note, "x"), {}, 0, ["SKIP: no 5c base finding"]),
         ("c5_wording_fullwidth", wide, {}, 1, ["5.2: " + pos]),
         ("c5_wording_other", other, {}, 1, ["5.3: " + pos]),
         ("c5_before_diff", first, {}, 1, ["5.2: " + pos]),
         ("c5_mid_fence", mid, {}, 1, ["5.3: " + pos]),
-        ("c5_only_integrated", r5.replace("5c合成", "x"), {}, 0, ["基準5.1、2指摘"]),
-        ("c5_base_opt", nob, {"base": ["5.1"]}, 0, ["基準5.1、2指摘"]),
-        ("c5_base_opt_wrong", r5, {"base": ["5.2"]}, 1, ["5.1: 推", "番号5.1が"]),
-        ("c5_base_opt_missing", r5, {"base": ["5.9"]}, 2, ["5.9 の見出しが無い"]),
-        ("c5_not_merged", gone, {"notmerged": ["5.2", "5.8"]}, 0, ["、1指摘", "5.8: "]),
-        ("c5_not_merged_num", n52, {"notmerged": ["5.3"]}, 1, ["番号5.2"]),
-        ("c5_no_diff", nodiff, {}, 1, ["5.2: 推奨される修正にdiffが無い"]),
-        ("c5_dup_heading", r5 + "### 5.2 [Low] d\n", {}, 2, ["5.2 の見出しが重複"]),
-        ("c5_fake_base_noted", r5.replace("```diff\n-c", fake), {}, 0, ["基準5.1、2"]),
+        ("c5_only_integrated", r5.replace("5c合成", "x"), {}, 0, ["base 5.1, 2 finding(s)"]),
+        ("c5_base_opt", nob, {"base": ["5.1"]}, 0, ["base 5.1, 2 finding(s)"]),
+        ("c5_base_opt_wrong", r5, {"base": ["5.2"]}, 1, ["5.1: no 5c(c) note", "number 5.1 differs"]),
+        ("c5_base_opt_missing", r5, {"base": ["5.9"]}, 2, ["5.9 heading missing"]),
+        ("c5_not_merged", gone, {"notmerged": ["5.2", "5.8"]}, 0, [", 1 finding(s)", "5.8: "]),
+        ("c5_not_merged_num", n52, {"notmerged": ["5.3"]}, 1, ["number 5.2"]),
+        ("c5_no_diff", nodiff, {}, 1, ["5.2: the recommended fix has no diff"]),
+        ("c5_dup_heading", r5 + "### 5.2 [Low] d\n", {}, 2, ["5.2 heading duplicated"]),
+        ("c5_fake_base_noted", r5.replace("```diff\n-c", fake), {}, 0, ["base 5.1, 2"]),
         ("c5_fake_base_missing", gone.replace("```diff\n-c", fake), {}, 0, [multi]),
-        ("c5_all_marked", allm, {}, 0, ["OK: 5c(c)の注記あり（基準5.1、2指摘）"]),
+        ("c5_all_marked", allm, {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
         ("c5_all_marked_no_note", allm.replace(note, "x"), {}, 0, [multi, "!OK: 5c"]),
-        ("c5_multi_base", two, {}, 0, [multi + "5.1, 5.2）", "!OK: 5c"]),
-        ("c5_multi_base_opt", two, {"base": ["5.1", "5.2"]}, 0, ["基準5.1, 5.2、1"]),
+        ("c5_multi_base", two, {}, 0, [multi + "5.1, 5.2)", "!OK: 5c"]),
+        ("c5_multi_base_opt", two, {"base": ["5.1", "5.2"]}, 0, ["base 5.1, 5.2, 1"]),
         ("c5_notes_no_base", nob, {}, 0, [nob5, "!SKIP", "!OK: 5c"]),
         ("c5_zero", r5, {"notmerged": ["5.2", "5.3"]}, 0, [zero, "!OK: 5c"]),
         ("c5_self_ref_auto", selfref, {}, 0, [nob5]),
-        ("c5_self_ref_opt", selfref, {"base": ["5.1"]}, 0, ["（自己参照）", "OK: 5c"]),
-        ("c5_crlf", r5.replace("\n", "\r\n"), {}, 0, ["基準5.1、2指摘"]),
-        ("c5_heading_in_fence", inner, {}, 0, ["基準5.1、2指摘"]),
-        ("c5_fence_outer4_context", out4, {}, 0, ["OK: 5c(c)の注記あり（基準5.1、2指摘）"]),
-        ("c5_fence_tilde_mix", tilde, {}, 0, ["OK: 5c(c)の注記あり（基準5.1、2指摘）"]),
-        ("c5_fence_short_close", short, {}, 0, ["OK: 5c(c)の注記あり（基準5.1、2指摘）"]),
+        ("c5_self_ref_opt", selfref, {"base": ["5.1"]}, 0, ["(self-reference)", "OK: 5c"]),
+        ("c5_crlf", r5.replace("\n", "\r\n"), {}, 0, ["base 5.1, 2 finding(s)"]),
+        ("c5_heading_in_fence", inner, {}, 0, ["base 5.1, 2 finding(s)"]),
+        ("c5_fence_outer4_context", out4, {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
+        ("c5_fence_tilde_mix", tilde, {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
+        ("c5_fence_short_close", short, {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
         (
             "c5_fence_outer4_missing",
             out4.replace(f"\n\n{note}\n\n**", "\n\n**"),
             {},
             1,
-            ["5.2: 推奨される修正のdiffの直後に"],
+            ["5.2: no 5c(c) note right after the diff"],
         ),
     ]:
         rp = os.path.join(d, name + ".md")
@@ -1056,12 +1129,63 @@ def self_test():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = main(tp, mok, rp, None, kw.get("base"), kw.get("notmerged"))
-        out = buf.getvalue()  # 「!」で始まる語は出力に無いこと
+        out = buf.getvalue()  # words starting with "!" must not be in the output
         ok = rc == exp and all(
             h[1:] not in out if h[0] == "!" else h in out for h in has
         )
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (期待{exp})")
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
+    # English report wording (report_i18n s5.* labels and bf.note): same checks as the Japanese cases
+    def en(t):
+        for a, b in (
+            ("**修正内容の解説**", "**Explanation of the fix**"),
+            ("**推奨される修正**", "**Recommended fix**"),
+            ("**修正案の監査レビュー**", "**Audit review of the proposed fix**"),
+            ("**修正後に残るリスクと別経路**", "**Residual risk and other paths after the fix**"),
+            ("**元の処理の意図と、修正による挙動の変化**",
+             "**Intent of the original code and behavior change caused by the fix**"),
+            ("| 検証方式 | 独立検証（5c合成diff） |", "| Verification method | Independent verification (5c composite diff) |"),
+            ("全指摘の修正を合成した統合版である。", "The fixes of all findings composed into one."),
+            ("(5.1の修正案に統合済み。本diffは単独で適用する場合の参考)",
+             "(Merged into the proposed fix of 5.1. This diff is for reference when applied on its own)"),
+        ):
+            t = t.replace(a, b)
+        return t
+
+    note_doc = "(Merged into the proposed fix of 5.1. This diff is a reference for applying it alone.)"
+    for name, text, kw, exp, has in [
+        ("en_report_ok", en(rep), None, 0, ["OK: 1 chain-cut pair(s)"]),
+        ("en_report_one_side", en(rep).replace("（[5.2](#52-x)）", "（5.21）"), None, 1, ["does not mention 5.2"]),
+        ("en_report_residual_only_ng", en(nr), None, 1, ["does not mention 5.1"]),
+        ("en_report_no_block", en(rep).replace("**Explanation of the fix**\n\n`", "`"), None, 2, ["has no"]),
+        ("en_c5_ok", en(r5), {}, 0, ["OK: 5c(c) notes present (base 5.1, 2 finding(s))"]),
+        ("en_c5_old_doc_wording_ng", en(r5).replace(note.replace("5.1の修正案に統合済み。本diffは単独で適用する場合の参考",
+                                                          "Merged into the proposed fix of 5.1. This diff is for "
+                                                          "reference when applied on its own"), note_doc),
+         {}, 1, ["5c(c) note wording or position"]),  # the old e2 wording is no longer accepted (one wording)
+        ("en_c5_missing", en(gone), {}, 1, ["5.2: no 5c(c) note right after the diff"]),
+        ("en_c5_wrong_number", en(n52).replace("(5.2の修正案に統合済み。本diffは単独で適用する場合の参考)",
+                                               "(Merged into the proposed fix of 5.2. This diff is for reference"
+                                               " when applied on its own)"),
+         {}, 1, ["5.3: 5c(c) note number 5.2 differs"]),
+        ("en_c5_wording_other", en(other).replace("(5.1に統合済み)", "(merged into 5.1)"), {}, 1,
+         ["5.3: 5c(c) note wording or position", "Merged into the proposed fix of 5.1"]),
+        ("en_c5_no_base", en(nob).replace("Independent verification (5c composite diff)", "x"), {}, 0,
+         ["base finding cannot be identified"]),
+    ]:
+        rp = os.path.join(d, name + ".md")
+        with open(rp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            if kw is None:
+                rc = main(tp, mok, rp)
+            else:
+                rc = main(tp, mok, rp, None, kw.get("base"), kw.get("notmerged"))
+        out = buf.getvalue()
+        ok = rc == exp and all(h in out for h in has)
+        fails += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={rc} (expected {exp})")
     rp5 = os.path.join(d, "c5_ok.md")
     import subprocess
 
@@ -1085,21 +1209,21 @@ def self_test():
         opt = b"--base" if "base" in name or "merged" in name else b"--unwritten"
         ok = r.returncode == exp and (exp != 2 or opt in r.stdout)
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={r.returncode} (期待{exp})")
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: rc={r.returncode} (expected {exp})")
     bp = os.path.join(d, "bad_utf8.md")
     open(bp, "wb").write(b"| X-Y | 1 \xff\xfe |\n")
     with contextlib.redirect_stdout(io.StringIO()):
         rc = main(bp)
     ok = rc == 2
     fails += not ok
-    print(f"[{'PASS' if ok else 'FAIL'}] non_utf8: rc={rc} (期待2)")
+    print(f"[{'PASS' if ok else 'FAIL'}] non_utf8: rc={rc} (expected 2)")
     with contextlib.redirect_stdout(io.StringIO()):
         rc = main(os.path.join(d, "no_such.md"))
     ok = rc == 2
     fails += not ok
-    print(f"[{'PASS' if ok else 'FAIL'}] missing_file: rc={rc} (期待2)")
+    print(f"[{'PASS' if ok else 'FAIL'}] missing_file: rc={rc} (expected 2)")
 
-    # fence_step単体: 行の並びと、各行がフェンス行（開き・閉じ）か（1）中身・本文か（0）
+    # fence_step alone: line sequence, and whether each line is a fence line (open/close) (1) or content/text (0)
     for name, seq, exp in [
         ("outer4_inner3", ["````diff", " ```", "-a", "````"], "1001"),
         ("outer3_space1_closes", ["```diff", " ```", "```"], "111"),
@@ -1120,9 +1244,9 @@ def self_test():
             got += "1" if isf else "0"
         ok = got == exp
         fails += not ok
-        print(f"[{'PASS' if ok else 'FAIL'}] fence_{name}: {got} (期待{exp})")
+        print(f"[{'PASS' if ok else 'FAIL'}] fence_{name}: {got} (expected {exp})")
 
-    # 総当たり仕様実装との突合せ
+    # compare with a brute-force reference implementation
     def spec(n, E):
         nodes, out = set(range(n)), []
         while True:
@@ -1184,23 +1308,23 @@ def self_test():
 
 if __name__ == "__main__":
     av, rep, unw = sys.argv[1:], None, None
-    if "--report" in av:  # --report 報告書.md（位置は問わない）
+    if "--report" in av:  # --report REPORT.md (any position)
         i = av.index("--report")
         rep, av = (av[i + 1 : i + 2] or [""])[0], av[:i] + av[i + 2 :]
-    if "--unwritten" in av:  # --unwritten ID1,ID2（位置は問わない）
+    if "--unwritten" in av:  # --unwritten ID1,ID2 (any position)
         i = av.index("--unwritten")
         s, av = (av[i + 1 : i + 2] or [""])[0], av[:i] + av[i + 2 :]
         ids = [x.strip() for x in s.split(",") if x.strip()]
-        # 空・不正なIDは使い方の誤り（""）
+        # empty or invalid IDs are a usage error ("")
         unw = ids if ids and all(re.fullmatch(r"[\w.]+", x) for x in ids) else ""
     fnd, emit = None, False
-    if "--findings" in av:  # --findings findings-log.jsonl（位置は問わない）
+    if "--findings" in av:  # --findings findings-log.jsonl (any position)
         i = av.index("--findings")
         fnd, av = (av[i + 1 : i + 2] or [""])[0], av[:i] + av[i + 2 :]
     if "--emit-same" in av:
         emit, av = True, [x for x in av if x != "--emit-same"]
     opt = {}
-    for o in ("--base", "--not-merged"):  # 5.N,5.M（位置は問わない）
+    for o in ("--base", "--not-merged"):  # 5.N,5.M (any position)
         if o in av:
             i = av.index(o)
             s, av = (av[i + 1 : i + 2] or [""])[0], av[:i] + av[i + 2 :]
@@ -1232,7 +1356,7 @@ if __name__ == "__main__":
         and "" not in opt.values()
         else (
             print(
-                "usage: check_5b_clique.py 表.md [対応表.tsv [--report 報告書.md"
+                "usage: check_5b_clique.py TABLE.md [MAPPING.tsv [--report REPORT.md"
                 " [--base 5.N] [--not-merged 5.N,5.M]] [--unwritten ID1,ID2]"
                 " [--findings findings-log.jsonl [--emit-same]]] | "
                 "--self-test"

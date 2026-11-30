@@ -1,44 +1,52 @@
 #!/usr/bin/env python3
-"""Redが引用した断片を実ファイルから探し、実ファイルの行番号を返す（標準ライブラリのみ）。
-WRITERに渡す「該当コード」（file・start_line・end_line・code）の start_line が、断片の省略・
-抜粋で実ファイルとずれる事例（docs/HISTORY.md 43・45節）への対応。Arbiterが5dの入力を作るとき、Redの
-file_lineをそのまま使わずに、この結果の行番号にする（references/pipeline/finding-final.md 5d）。
+"""Find a fragment quoted by Red in the actual file and return the actual line numbers (standard library only).
+Addresses cases where the start_line of the "affected code" passed to WRITER (file, start_line, end_line, code) drifted
+from the actual file because of omissions or excerpts in the fragment (docs/HISTORY.md sections 43 and 45). When the
+Arbiter builds the 5d input, it uses the line numbers of this result instead of Red's file_line as is
+(references/pipeline/finding-final.md 5d).
 
-使い方:
-  locate_snippet.py --repo <対象ディレクトリ> --file <repoからの相対パス> --code-file <断片テキスト>
+Usage:
+  locate_snippet.py --repo <target directory> --file <path relative to repo> --code-file <fragment text>
                     [--hint-start N]
   locate_snippet.py --self-test
-出力（JSON1行。標準出力）:
+Output (one JSON line on standard output):
   {"file":..., "matched":true|false, "contiguous":true|false,
    "chunks":[{"start":N,"end":M},...], "start_line":N, "end_line":M,
    "candidates":K, ...}
-  matched=false のときは chunks=[]、reason に理由、断片の一部だけが見つかったときは
-  unmatched_chunks（見つからなかったチャンクの番号。1始まり）と partial_chunks（単独で見つかったもの）を付ける。
-  unmatched_detail は、見つからなかったチャンクごとに、行数（lines）、実ファイルのどこかに同じ行がある行数
-  （present）、実ファイルで連続して一致する最長の部分（longest_run。無ければnull）を示す。present が
-  lines と同じで longest_run が短ければ、Redが省略記号なしに行を落とした／並べ替えた断片、present が少なければ、
-  Redの注記・他ファイルの断片が混ざった、または要約的な書き換えで原文にない断片である（どれも
-  WRITERに実ファイルの行番号で書き直させる対象）。
-断片の扱い:
-  - 「...」「…」だけの行、またはその前後にコメント記号・括弧が付いた行（`// ...`・`# ...`・`/* ... */`・
-    `<!-- ... -->`・`[...]`・`(...)`）は省略行とし、そこで断片を複数のチャンクに分ける。
-    断片の先頭・末尾の省略行は無視する。コードの行の途中の `...`（スプレッド等）は省略行ではない。
-  - 各チャンクは、前後のインデント・連続する空白（タブ含む）の違いと空行を無視して、実ファイルの
-    連続した行（間に空行があってもよい）に一致するものを探す。大文字小文字・文字の違いは無視しない。
-  - チャンクは断片の順に、前のチャンクの後ろで見つける。複数箇所に一致するときは、--hint-start（Redの
-    file_line。断片の途中の行を指すことがある）の行を範囲に含むもの、無ければ範囲の端が最も近いもの
-    （同じなら先頭が近いもの）の組を選ぶ。--hint-start が無ければ範囲が最も狭いもの（同じなら先頭に
-    近いもの）。candidates に一致した組の数を出す。
-  - contiguous は、チャンクが1つ、またはチャンクの間に空行以外の行が無いとき true。
-    false のときは断片が実ファイルの離れた箇所を省略記号でつないだもので、start_line〜end_line は
-    その全体を含む範囲である（報告書の「ファイル」行と「該当コード」の見出しはこの範囲に合わせる）。
-  - repo の外を指す --file（.. や絶対パス、シンボリックリンクを含む）は読まない（エラー）。
-  - 行は改行（\\n。CRLFの\\rは除く）だけで分け、\\x0c・U+2028等では割らない。UTF-8のBOMは除く。
-  - 一致した組が10000を超える（`}`だけの断片など）ときは matched=false（理由「候補が多すぎる」）。
-終了コード 0=一致 / 1=一致なし（matched=false。断片が要約的な書き換えで原文にない等）/
-  2=入力不正（ファイルを読めない、断片が空、repoの外、引数の不足）。入力不正のときも標準出力に
-  {"matched":false,"chunks":[],"error":...} を出す（argparse が拒む未知のオプション・--hint-start
-  の非整数だけは、標準エラーに使い方を出して終了コード2で、標準出力は空）。Python 3.9以上で動く。"""
+  When matched=false: chunks=[] and the reason in reason; when only part of the fragment was found,
+  unmatched_chunks (numbers of the chunks not found, 1-based) and partial_chunks (those found on their own) are added.
+  unmatched_detail gives, for each chunk not found, the number of lines (lines), the number of lines that exist
+  somewhere in the actual file (present), and the longest part that matches consecutively in the actual file
+  (longest_run; null if none). If present equals lines and longest_run is short, Red dropped or reordered lines without
+  an ellipsis; if present is low, Red's notes or fragments of other files are mixed in, or the fragment is a summarizing
+  rewrite that is not in the original (in every case WRITER is to rewrite it with the actual file's line numbers).
+Fragment handling:
+  - A line consisting only of "..." or "…", optionally surrounded by comment markers or brackets (`// ...`, `# ...`,
+    `/* ... */`, `<!-- ... -->`, `[...]`, `(...)`), is an omission line, and the fragment is split into chunks there.
+    Omission lines at the start or end of the fragment are ignored. `...` in the middle of a code line (spread etc.) is
+    not an omission line.
+  - Each chunk is searched for as consecutive lines of the actual file (blank lines in between are allowed), ignoring
+    differences in leading/trailing indentation and runs of whitespace (including tabs) and blank lines. Case and
+    character differences are not ignored.
+  - Chunks are found in fragment order, each after the previous chunk. When there are several matches, choose the set
+    whose range contains the --hint-start line (Red's file_line; it may point into the middle of the fragment), else the
+    one whose range edge is nearest (on a tie, the one whose start is nearest). Without --hint-start, the narrowest
+    range (on a tie, the one nearest the start). candidates gives the number of matching sets.
+  - contiguous is true when there is one chunk, or when there are no non-blank lines between the chunks.
+    When false, the fragment joins distant parts of the actual file with ellipses, and start_line to end_line is the
+    range containing all of it (the "File" line and the heading of the "affected code" in the report follow this
+    range).
+  - A mask token (`<masked>`, legacy `<マスク>`; the handoff files are masked on ingest) in a fragment line matches any
+    text in its place (the line still has to match as a whole).
+  - A --file pointing outside the repo (.., an absolute path, or via a symbolic link) is not read (error).
+  - Lines are split only at newlines (\\n; the \\r of CRLF is removed), not at \\x0c, U+2028 etc. A UTF-8 BOM is removed.
+  - When there are more than 10000 matching sets (e.g. a fragment of only `}`), matched=false (reason "too many
+    candidates").
+Exit code 0=match / 1=no match (matched=false; e.g. the fragment is a summarizing rewrite not in the original) /
+  2=invalid input (file unreadable, empty fragment, outside the repo, missing arguments). On invalid input,
+  {"matched":false,"chunks":[],"error":...} is also printed on standard output (only for unknown options rejected by
+  argparse and a non-integer --hint-start, usage goes to standard error with exit code 2 and standard output is
+  empty). Runs on Python 3.9+."""
 
 from __future__ import annotations
 
@@ -52,11 +60,14 @@ import re
 import sys
 import tempfile
 
-MAX_BYTES = 5_000_000  # 読むファイルの上限（巨大な生成物で止まらないように）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_secret_leak  # noqa: E402  (mask_pattern)
+
+MAX_BYTES = 5_000_000  # size limit of a file to read (so as not to stall on huge generated files)
 MAX_CANDIDATES = (
-    10000  # 一致した組の数の上限（超えたら matched=false。頻出行だけの断片）
+    10000  # limit on the number of matching sets (above it matched=false; fragments of only frequent lines)
 )
-# 省略行: 記号・括弧に囲まれた「...」または「…」だけの行
+# omission line: a line of only "..." or "…", surrounded by markers or brackets
 OMIT_RE = re.compile(
     r"^(?:(?://+|#+|--+|;+|\*+|/\*+|<!--|\[|\()\s*)?"
     r"(?:\.\.\.|…)"
@@ -65,17 +76,17 @@ OMIT_RE = re.compile(
 
 
 class TooMany(Exception):
-    """一致した組が MAX_CANDIDATES を超えた"""
+    """The matching sets exceeded MAX_CANDIDATES"""
 
 
 def split_lines(text: str) -> list[str]:
-    r"""行に分ける。区切りは改行（\n。CRLFは行末の\rを除く）だけで、\x0b・\x0c・\x1c-\x1e・
-    \x85・U+2028・U+2029では割らない（エディタや git の行番号と合わせるため）"""
+    r"""Split into lines, only at newlines (\n; for CRLF the trailing \r is removed), not at \x0b, \x0c, \x1c-\x1e,
+    \x85, U+2028, U+2029 (to agree with the line numbers of editors and git)"""
     return [ln.removesuffix("\r") for ln in text.split("\n")]
 
 
 def norm(line: str) -> str:
-    """比較用の正規化: 前後の空白を除き、連続する空白（タブ含む）を1つのスペースにする"""
+    """Normalization for comparison: strip leading/trailing whitespace and turn runs of whitespace (tabs too) into one space"""
     return re.sub(r"\s+", " ", line.strip())
 
 
@@ -84,8 +95,8 @@ def is_omit(line: str) -> bool:
 
 
 def split_chunks(code: str) -> list[list[str]]:
-    """断片を省略行で区切り、空行を除いた正規化済みの行のチャンクの列にする。
-    空のチャンク（連続する省略行、先頭・末尾の省略行）は捨てる"""
+    """Split the fragment at omission lines into a list of chunks of normalized lines without blank lines.
+    Empty chunks (consecutive omission lines, leading/trailing omission lines) are dropped"""
     chunks: list[list[str]] = [[]]
     for raw in split_lines(code):
         if is_omit(raw):
@@ -96,7 +107,7 @@ def split_chunks(code: str) -> list[list[str]]:
 
 
 def index_lines(nonblank: list[tuple[int, str]]) -> dict[str, list[int]]:
-    """正規化した行 → nonblank 内の添字の昇順リスト"""
+    """normalized line -> ascending list of indices within nonblank"""
     pos: dict[str, list[int]] = {}
     for k, (_, text) in enumerate(nonblank):
         pos.setdefault(text, []).append(k)
@@ -104,7 +115,7 @@ def index_lines(nonblank: list[tuple[int, str]]) -> dict[str, list[int]]:
 
 
 def chunk_matches(nonblank, pos, chunk) -> list[int]:
-    """chunk が連続して一致する位置（nonblank 内の先頭の添字）の昇順リスト"""
+    """Ascending list of positions (first index within nonblank) where chunk matches consecutively"""
     m, n = len(chunk), len(nonblank)
     out = []
     for i in pos.get(chunk[0], ()):
@@ -116,10 +127,10 @@ def chunk_matches(nonblank, pos, chunk) -> list[int]:
 
 
 def placements(nonblank, chunks, matches):
-    """全チャンクを順に置ける組（各チャンクの(先頭行, 末尾行)の列）を全て列挙する。
-    matches[c] は chunk_matches の結果。先頭チャンクの候補ごとに、後続のチャンクは
-    前のチャンクの末尾より後ろの最初の一致に置く（重ならない）。
-    組が MAX_CANDIDATES を超えたら TooMany"""
+    """Enumerate all sets in which every chunk can be placed in order (lists of (first line, last line) per chunk).
+    matches[c] is the result of chunk_matches. For each candidate of the first chunk, each following chunk is placed
+    at the first match after the end of the previous chunk (no overlap).
+    TooMany when the sets exceed MAX_CANDIDATES"""
     out = []
     for i0 in matches[0]:
         placed = [i0]
@@ -141,9 +152,9 @@ def placements(nonblank, chunks, matches):
 
 
 def longest_run(nonblank, pos, chunk):
-    """チャンクの連続した部分で、実ファイルに連続して一致する最長のもの。
-    {"lines":k,"start":N,"end":M}（実ファイルの行番号）。1行も無ければ None"""
-    best = (0, 0)  # (長さ, 実ファイル側の末尾の添字)
+    """The longest consecutive part of the chunk that matches consecutively in the actual file.
+    {"lines":k,"start":N,"end":M} (actual file line numbers). None if not even one line"""
+    best = (0, 0)  # (length, last index on the actual file side)
     prev: dict[int, int] = {}
     for line in chunk:
         cur: dict[int, int] = {}
@@ -159,11 +170,15 @@ def longest_run(nonblank, pos, chunk):
 
 
 def locate(lines: list[str], code: str, hint=None) -> dict:
-    """ファイルの行の列と断片から結果の辞書を返す（ファイル名なし）"""
+    """Return the result dict from the file's lines and the fragment (without the file name)"""
     chunks = split_chunks(code)
     if not chunks:
-        return {"matched": False, "chunks": [], "reason": "断片に比較できる行がない"}
+        return {"matched": False, "chunks": [], "reason": "the fragment has no lines to compare"}
     nonblank = [(i, norm(s)) for i, s in enumerate(lines, 1) if s.strip()]
+    pats = [(ln, check_secret_leak.mask_pattern(ln)) for ch in chunks for ln in ch]
+    pats = [(ln, p) for ln, p in pats if p]
+    if pats:  # a masked fragment line stands for the actual line it matches with the token as a wildcard
+        nonblank = [(i, next((ln for ln, p in pats if p.fullmatch(t)), t)) for i, t in nonblank]
     pos = index_lines(nonblank)
     matches = [chunk_matches(nonblank, pos, ch) for ch in chunks]
     try:
@@ -172,13 +187,13 @@ def locate(lines: list[str], code: str, hint=None) -> dict:
         return {
             "matched": False,
             "chunks": [],
-            "reason": f"候補が多すぎる（一致が{MAX_CANDIDATES}組を超える）",
+            "reason": f"too many candidates (more than {MAX_CANDIDATES} matching sets)",
         }
     if not found:
         res = {
             "matched": False,
             "chunks": [],
-            "reason": "断片が実ファイルに連続して一致しない",
+            "reason": "the fragment does not match the actual file consecutively",
         }
         part = []
         for idx, hits in enumerate(matches, 1):
@@ -206,13 +221,13 @@ def locate(lines: list[str], code: str, hint=None) -> dict:
         if part:
             res["partial_chunks"] = part
             if not missing:
-                res["reason"] = "各チャンクは見つかるが、断片の順に並ぶ組がない"
+                res["reason"] = "each chunk is found, but no set is in fragment order"
         return res
     if hint is None:
         best = min(found, key=lambda p: (p[-1][1] - p[0][0], p[0][0]))
     else:
 
-        def dist(p):  # ヒントを含む範囲は0、含まなければ範囲の端までの距離
+        def dist(p):  # 0 for a range containing the hint, else the distance to the range edge
             a, b = p[0][0], p[-1][1]
             return 0 if a <= hint <= b else min(abs(a - hint), abs(b - hint))
 
@@ -233,21 +248,21 @@ def locate(lines: list[str], code: str, hint=None) -> dict:
 
 
 def read_target(repo: str, rel: str) -> list[str]:
-    """repo 内のファイルを読む。repoの外・読めない・大きすぎるときは ValueError。
-    BOM（UTF-8）は除き、行は split_lines で分ける"""
+    """Read a file in the repo. ValueError when outside the repo, unreadable or too large.
+    The (UTF-8) BOM is removed and lines are split with split_lines"""
     root = os.path.realpath(repo)
     if not os.path.isdir(root):
-        raise ValueError(f"--repo がディレクトリでない: {repo}")
+        raise ValueError(f"--repo is not a directory: {repo}")
     path = os.path.realpath(os.path.join(root, rel))
     if os.path.commonpath([root, path]) != root:
-        raise ValueError(f"--file が repo の外を指す: {rel}")
+        raise ValueError(f"--file points outside the repo: {rel}")
     try:
         if os.path.getsize(path) > MAX_BYTES:
-            raise ValueError(f"ファイルが大きすぎる（{MAX_BYTES}B超）: {rel}")
+            raise ValueError(f"file too large (over {MAX_BYTES} B): {rel}")
         with open(path, "rb") as f:
             raw = f.read()
     except OSError as e:
-        raise ValueError(f"--file を読めない: {rel} ({e.strerror or e})") from None
+        raise ValueError(f"cannot read --file: {rel} ({e.strerror or e})") from None
     return split_lines(raw.decode("utf-8-sig", errors="replace"))
 
 
@@ -263,7 +278,7 @@ def run(repo, rel, code_file, hint) -> tuple[int, dict]:
             "file": rel,
             "matched": False,
             "chunks": [],
-            "error": "断片に比較できる行がない",
+            "error": "the fragment has no lines to compare",
         }
     res = locate(lines, code, hint)
     out = {"file": rel}
@@ -273,7 +288,7 @@ def run(repo, rel, code_file, hint) -> tuple[int, dict]:
     return (0 if res["matched"] else 1), out
 
 
-# ---- 自己テスト ----
+# ---- self-test ----
 SAMPLE = """\
 'use strict';
 
@@ -320,20 +335,25 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, "s.js"), "w", encoding="utf-8") as f:
             f.write(SAMPLE)
-        # 1. 正常系: 単一チャンク
+        # 1. normal case: single chunk
         rc, r = _case(
             tmp, "t1", "function b(q) {\n  if (!q) {\n    return null;\n  }\n"
         )
-        check("単一チャンク", rc == 0 and r["chunks"] == [{"start": 10, "end": 13}])
-        check("単一はcontiguous", r.get("contiguous") is True and r["start_line"] == 10)
-        # 2. インデント違い（タブ・連続空白・先頭の空白なし）
+        check("single chunk", rc == 0 and r["chunks"] == [{"start": 10, "end": 13}])
+        check("single is contiguous", r.get("contiguous") is True and r["start_line"] == 10)
+        # 1b. masked fragment (handoff files are masked on ingest): the token matches the actual text
+        rc, r = _case(tmp, "t1m", "function b(<masked>) {\n  if (!<マスク>) {\n")
+        check("masked fragment", rc == 0 and r["chunks"] == [{"start": 10, "end": 11}])
+        rc, r = _case(tmp, "t1n", "function b(<masked>) {\n  if (q) {\n")
+        check("masked fragment, other text still compared", rc == 1)
+        # 2. different indentation (tabs, runs of spaces, no leading whitespace)
         rc, r = _case(tmp, "t2", "if   (x)  {\nreturn   1;\n}\nreturn 0;\n", hint=3)
-        check("インデント違い", rc == 0 and r["chunks"] == [{"start": 4, "end": 7}])
-        # 3. 省略行を含む断片（...・// ...）で離れた箇所をつなぐ
+        check("different indentation", rc == 0 and r["chunks"] == [{"start": 4, "end": 7}])
+        # 3. fragment with omission lines (..., // ...) joining distant parts
         code = "const r = db.find({ name: q.name });\n// ...\nreturn r;\n"
         rc, r = _case(tmp, "t3", code)
         check(
-            "省略行",
+            "omission lines",
             rc == 0
             and r["chunks"] == [{"start": 14, "end": 14}, {"start": 17, "end": 17}]
             and r["contiguous"] is False
@@ -341,81 +361,81 @@ def self_test() -> int:
         )
         for mark in ("...", "…", "/* ... */", "# ...", "<!-- ... -->", "[...]"):
             rc, r = _case(tmp, "t3b", f"log(r);\n{mark}\n}}\n")
-            check("省略行の書式 " + mark, rc == 0 and len(r["chunks"]) == 2)
-        # 先頭・末尾の省略行は無視され、行の途中の ... は省略行にならない
+            check("omission line form " + mark, rc == 0 and len(r["chunks"]) == 2)
+        # leading/trailing omission lines are ignored; ... inside a line is not an omission line
         rc, r = _case(tmp, "t3c", "...\nlog(r);\n// ...\n")
-        check("先頭末尾の省略行", rc == 0 and r["chunks"] == [{"start": 16, "end": 16}])
+        check("leading/trailing omission lines", rc == 0 and r["chunks"] == [{"start": 16, "end": 16}])
         rc, r = _case(tmp, "t3d", "f(...args);\n")
-        check("行内の...は本文", rc == 1 and r["matched"] is False)
-        # 4. 複数箇所に一致: hintに近い方を選ぶ。hintなしは範囲が最も狭い（同じなら先頭に近い）もの
+        check("... inside a line is code", rc == 1 and r["matched"] is False)
+        # 4. several matches: choose the one nearer the hint; without a hint the narrowest range (on a tie, nearest the start)
         code = "if (x) {\nreturn 1;\n}\n"
         rc, r = _case(tmp, "t4a", code, hint=21)
         check(
-            "複数一致hint後ろ",
+            "several matches, hint after",
             rc == 0 and r["start_line"] == 21 and r["candidates"] == 2,
         )
         rc, r = _case(tmp, "t4b", code, hint=1)
-        check("複数一致hint前", rc == 0 and r["start_line"] == 4)
+        check("several matches, hint before", rc == 0 and r["start_line"] == 4)
         rc, r = _case(tmp, "t4c", code)
-        check("複数一致hintなし", rc == 0 and r["start_line"] == 4)
-        # 4d. ヒントを含む範囲を優先（先頭の距離だけで選ぶと隣の一致になる）
+        check("several matches, no hint", rc == 0 and r["start_line"] == 4)
+        # 4d. prefer the range containing the hint (choosing by distance of the start alone picks the neighbor)
         with open(os.path.join(tmp, "r.txt"), "w", encoding="utf-8") as f:
             f.write("a\nb\nc\n" * 3)
         rc, r = _case(tmp, "t4d", "a\nb\nc\n", hint=6, rel="r.txt")
         check(
-            "ヒントを含む範囲",
+            "range containing the hint",
             rc == 0 and r["start_line"] == 4 and r["candidates"] == 3,
         )
-        # 5. 不一致（要約的な書き換え・一部のチャンクだけ一致・順序違い）
+        # 5. no match (summarizing rewrite, only some chunks match, wrong order)
         rc, r = _case(tmp, "t5a", "const result = database.lookup(q.name);\n")
-        check("不一致", rc == 1 and r["matched"] is False and r["chunks"] == [])
+        check("no match", rc == 1 and r["matched"] is False and r["chunks"] == [])
         rc, r = _case(tmp, "t5b", "log(r);\n...\nnot in file();\n")
         check(
-            "一部のチャンクだけ一致",
+            "only some chunks match",
             rc == 1
             and r.get("unmatched_chunks") == [2]
             and r["partial_chunks"][0]["start"] == 16,
         )
         d = r.get("unmatched_detail", [{}])[0]
         check("t5b detail", d.get("present") == 0 and d.get("longest_run") is None)
-        rc, r = _case(tmp, "t5d", "log(r);\nreturn r;\n// Redの注記\n")
+        rc, r = _case(tmp, "t5d", "log(r);\nreturn r;\n// Red's note\n")
         d = r.get("unmatched_detail", [{}])[0]
         check(
-            "注記の混入",
+            "note mixed in",
             rc == 1
             and (d.get("lines"), d.get("present")) == (3, 2)
             and d.get("longest_run") == {"lines": 2, "start": 16, "end": 17},
         )
         rc, r = _case(tmp, "t5c", "return r;\n...\nlog(r);\n")
-        check("順序違い", rc == 1 and "順" in r["reason"])
-        # 6. 空行は断片側・実ファイル側とも無視（空行をまたぐ連続）
+        check("wrong order", rc == 1 and "order" in r["reason"])
+        # 6. blank lines are ignored on both sides (consecutive across blank lines)
         rc, r = _case(tmp, "t6", "}\nfunction b(q) {\n")
-        check("空行をまたぐ", rc == 0 and r["chunks"] == [{"start": 8, "end": 10}])
-        # 7. 入力不正
+        check("across blank lines", rc == 0 and r["chunks"] == [{"start": 8, "end": 10}])
+        # 7. invalid input
         rc, r = _case(tmp, "t7a", "log(r);\n", rel="none.js")
-        check("ファイルなし", rc == 2 and "error" in r)
+        check("no file", rc == 2 and "error" in r)
         rc, r = _case(tmp, "t7b", "// ...\n\n")
-        check("空の断片", rc == 2 and "比較できる行" in r["error"])
+        check("empty fragment", rc == 2 and "no lines to compare" in r["error"])
         outside = tempfile.mkdtemp(prefix="locate-out-")
         try:
             with open(os.path.join(outside, "o.js"), "w", encoding="utf-8") as f:
                 f.write("log(r);\n")
             up = os.path.join("..", os.path.basename(outside), "o.js")
             rc, r = _case(tmp, "t7c", "log(r);\n", rel=up)
-            check("repoの外(..)", rc == 2 and "repo の外" in r["error"])
+            check("outside the repo (..)", rc == 2 and "outside the repo" in r["error"])
             try:
                 os.symlink(os.path.join(outside, "o.js"), os.path.join(tmp, "ln.js"))
                 rc, r = _case(tmp, "t7d", "log(r);\n", rel="ln.js")
-                check("repoの外(symlink)", rc == 2 and "repo の外" in r["error"])
+                check("outside the repo (symlink)", rc == 2 and "outside the repo" in r["error"])
             except OSError:
-                pass  # シンボリックリンクを作れない環境では省略
+                pass  # skipped where symbolic links cannot be created
             rc, r = _case(tmp, "t7e", "log(r);\n", rel=os.path.join(outside, "o.js"))
-            check("repoの外(絶対パス)", rc == 2 and "repo の外" in r["error"])
+            check("outside the repo (absolute path)", rc == 2 and "outside the repo" in r["error"])
         finally:
             for name in os.listdir(outside):
                 os.remove(os.path.join(outside, name))
             os.rmdir(outside)
-        # 8. CLI（終了コードと標準出力のJSON）
+        # 8. CLI (exit code and JSON on standard output)
         cf = os.path.join(tmp, "cli.txt")
         with open(cf, "w", encoding="utf-8") as f:
             f.write("log(r);\n")
@@ -438,7 +458,7 @@ def self_test() -> int:
         except ValueError:
             j = {}
         check(
-            "CLI一致",
+            "CLI match",
             rc == 0 and j.get("start_line") == 16 and j.get("hint_start") == 5,
         )
         buf = io.StringIO()
@@ -448,75 +468,75 @@ def self_test() -> int:
             j = json.loads(buf.getvalue())
         except ValueError:
             j = {}
-        check("CLI引数不足", rc == 2 and j.get("matched") is False and "error" in j)
+        check("CLI missing arguments", rc == 2 and j.get("matched") is False and "error" in j)
 
-        # 9. 行の分け方とBOM（改行以外の区切り文字で割らない）
+        # 9. line splitting and BOM (no split at separators other than newline)
         def put(name, data):
             with open(os.path.join(tmp, name), "wb") as f:
                 f.write(data)
 
         put("bom.js", b"\xef\xbb\xbflog(r);\nnext();\n")
         rc, r = _case(tmp, "t9a", "log(r);\n", rel="bom.js")
-        check("BOM付き1行目", rc == 0 and r["start_line"] == 1)
+        check("first line with BOM", rc == 0 and r["start_line"] == 1)
         put("ff1.js", b"a\n\x0c\nb\nc\nd")
         rc, r = _case(tmp, "t9b", "c\n", rel="ff1.js")
-        check("単独の\\f行", rc == 0 and r["start_line"] == 4)
+        check("lone \\f line", rc == 0 and r["start_line"] == 4)
         put("ff2.js", b"a\nx\x0cy\nc\nd")
         rc, r = _case(tmp, "t9c", "c\n", rel="ff2.js")
-        check("行内の\\f", rc == 0 and r["start_line"] == 3)
+        check("\\f inside a line", rc == 0 and r["start_line"] == 3)
         put("ls.js", "a\nx\u2028y\nc\n".encode("utf-8"))
         rc, r = _case(tmp, "t9d", "c\n", rel="ls.js")
-        check("行内のU+2028", rc == 0 and r["start_line"] == 3)
+        check("U+2028 inside a line", rc == 0 and r["start_line"] == 3)
         put("fs.js", b"a\nx\x1cy\x85z\nc\n")
         rc, r = _case(tmp, "t9e", "c\n", rel="fs.js")
-        check("行内の\\x1c・\\x85", rc == 0 and r["start_line"] == 3)
+        check("\\x1c and \\x85 inside a line", rc == 0 and r["start_line"] == 3)
         put("crlf.js", b"a\r\nb\r\nc\r\n")
         rc, r = _case(tmp, "t9f", "b\r\nc\r\n", rel="crlf.js")
         check("CRLF", rc == 0 and r["chunks"] == [{"start": 2, "end": 3}])
-        # 10. 変異の検出: ヒントなしは範囲が最小の組（最初の候補ではない）
+        # 10. mutation detection: without a hint, the set with the smallest range (not the first candidate)
         put("sp.js", b"a\nx\nx\nx\nb\na\nb\n")
         rc, r = _case(tmp, "t10a", "a\n...\nb\n", rel="sp.js")
-        check("範囲最小の組", rc == 0 and r["start_line"] == 6 and r["candidates"] == 2)
-        # チャンクは重ならない（同じ行を2つのチャンクに使わない）
+        check("smallest-range set", rc == 0 and r["start_line"] == 6 and r["candidates"] == 2)
+        # chunks do not overlap (the same line is not used for two chunks)
         put("ov.js", b"a\nb\n")
         rc, r = _case(tmp, "t10b", "a\n...\na\n", rel="ov.js")
-        check("チャンクの重なり", rc == 1 and r["matched"] is False)
-        # サイズ上限・候補数の上限（モジュールの値を一時的に小さくする）
+        check("chunk overlap", rc == 1 and r["matched"] is False)
+        # size limit and candidate limit (module values made small temporarily)
         g = globals()
         old = (g["MAX_BYTES"], g["MAX_CANDIDATES"])
         try:
             g["MAX_BYTES"] = 50
             rc, r = _case(tmp, "t10c", "log(r);\n")
-            check("サイズ上限", rc == 2 and "大きすぎる" in r["error"])
+            check("size limit", rc == 2 and "too large" in r["error"])
             g["MAX_BYTES"] = old[0]
             g["MAX_CANDIDATES"] = 2
             rc, r = _case(tmp, "t10d", "a\nb\nc\n", rel="r.txt")
-            check("候補数の上限", rc == 1 and "多すぎる" in r["reason"])
+            check("candidate limit", rc == 1 and "too many" in r["reason"])
         finally:
             g["MAX_BYTES"], g["MAX_CANDIDATES"] = old
     if fails:
         print("self-test NG: " + ", ".join(fails))
         return 1
-    print("self-test OK (正常系 + 省略行・複数一致・不一致・インデント違い・入力不正)")
+    print("self-test OK (normal cases + omission lines, several matches, no match, indentation, invalid input)")
     return 0
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="Redの断片を実ファイルから探し、実ファイルの行番号をJSONで返す"
+        description="Find Red's fragment in the actual file and return the actual line numbers as JSON"
     )
-    ap.add_argument("--repo", help="対象のディレクトリ")
-    ap.add_argument("--file", help="repoからの相対パス")
-    ap.add_argument("--code-file", help="断片のテキストファイル")
+    ap.add_argument("--repo", help="target directory")
+    ap.add_argument("--file", help="path relative to the repo")
+    ap.add_argument("--code-file", help="text file with the fragment")
     ap.add_argument(
-        "--hint-start", type=int, help="複数一致のときに近いものを選ぶ行番号"
+        "--hint-start", type=int, help="line number used to choose the nearest of several matches"
     )
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
     if not (a.repo and a.file and a.code_file):
-        msg = "--repo・--file・--code-file が必要"
+        msg = "--repo, --file and --code-file are required"
         print(msg, file=sys.stderr)
         print(
             json.dumps(

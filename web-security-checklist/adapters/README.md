@@ -1,19 +1,20 @@
-# adapters（環境ごとの差分）
+# adapters (per-environment differences)
 
-このフォルダには、Claude Code以外の環境でこのSKILLを使うための差分だけを置く。判定基準の本体（`references/`・`assets/`・`scripts/`）は複製せず、各環境からそのまま参照する。
+This folder holds only the differences needed to use this skill in environments other than Claude Code. The body of the criteria (`references/`, `assets/`, `scripts/`) is not duplicated; each environment refers to it as is.
 
-**Claude Codeのモード1・2・3はこのフォルダを読まない。** 読込予算（`manifest.json`の`budgets`）にも含めない。
+**Modes 1, 2 and 3 in Claude Code do not read this folder.** It is not counted in the read budget (`budgets` in `manifest.json`) either.
 
-| フォルダ | 環境 | 提供する範囲 | 状態 |
+| Folder | Environment | Scope provided | Status |
 | --- | --- | --- | --- |
-| `adapters/claude-code/` | Claude Code（Linux、Windows、macOS） | 全モード | 基準環境。差分なし（README.mdのみ） |
-| `adapters/copilot/` | VS Code Copilot Chat | モード1。モード2は実機確認後 | 雛形のみ。実機未確認 |
-| `adapters/copilot/` | github.com Copilot Chat | 助言とコード生成時の確認のみ（「簡易確認」） | 雛形のみ。実機未確認 |
-| `adapters/gh-aw/` | GitHub Agentic Workflows（エンジンはCopilot） | PRレビュー。モード3は手動起動のみ | 雛形のみ。実機未確認 |
+| `adapters/claude-code/` | Claude Code (Linux, Windows, macOS) | All modes | Reference environment. No differences (README.md only) |
+| `adapters/copilot/` | VS Code Copilot Chat | Mode 1. Mode 2 after a live check | Template only. Not checked live |
+| `adapters/copilot/` | github.com Copilot Chat | Advice and checks during code generation only ("quick check") | Template only. Not checked live |
+| `adapters/gh-aw/` | GitHub Agentic Workflows (engine: Copilot) | PR review. Mode 3 by manual trigger only | Template only. Not checked live |
 
-共通の約束:
+Common rules:
 
-- サブエージェントで分離できない環境ではモード3を提供しない。
-- スクリプトを実行できない環境では、CVSSなどの数値をLLMが暗算しない（「未算定」と書く）。
-- 品質は環境ごとに測定し、Claude Codeの基準値を流用しない。
-- 雛形の形式は各環境の公式文書で確かめた（確認日と出典は`dev/p8/adapters-20261122.md`）。
+- Do not provide mode 3 in an environment that cannot isolate work in subagents.
+- In an environment that cannot run scripts, the LLM does not compute CVSS or other numbers mentally (write "not calculated").
+- Measure quality per environment; do not reuse the Claude Code baselines.
+- Write prose (answers, comments, reports) in `report_lang`: the language of the user's request unless the user says otherwise.
+- The template formats were checked against each environment's official documentation (check dates and sources: `dev/p8/adapters-20261122.md`).

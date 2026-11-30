@@ -1,6 +1,7 @@
-"""check_sources.py の自己検査（--self-test）の本体。本体から分けた（読込を減らすため。P6）。
-単独では実行しない。`python3 scripts/check_sources.py --self-test` が呼ぶ。
-本体のモジュールの名前（関数・定数）をこのモジュールの名前空間に写してから、元のコードをそのまま実行する。"""
+"""Body of the self-test (--self-test) of check_sources.py. Split out of the main file (to reduce
+what is read; P6). Not run on its own; called by `python3 scripts/check_sources.py --self-test`.
+The names (functions, constants) of the main module are copied into this module's namespace, and
+then the original code is run as it is."""
 from __future__ import annotations
 
 import argparse
@@ -20,13 +21,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-_MAIN_FILE = None  # 本体のファイルのパス（_st_entry が入れる）
-_MAIN_GLOBALS = None  # 本体の globals()。本体の定数を一時的に変える検査はここを書き換える
+_MAIN_FILE = None  # Path of the main file (set by _st_entry)
+_MAIN_GLOBALS = None  # globals() of the main module. Tests that temporarily change a constant of the main module rewrite this
 
 
-# 自己テスト用の VERSIONS.json 相当のデータ（同梱の references/sources/VERSIONS.json とは独立。
-# 更新手順で VERSIONS.json の確認日や採用版を変えても自己テストが落ちないようにする）
-_CATS = ["1 入力値検証", "2 認証"]
+# Data equivalent to VERSIONS.json for the self-test (independent of the bundled
+# references/sources/VERSIONS.json, so that the self-test does not fail when the update procedure
+# changes the confirmation dates or adopted editions in VERSIONS.json)
+_CATS = ["1 Input Validation", "2 Authentication"]
 _SHEETS = [f"Sheet{i:02d}_Cheat_Sheet" for i in range(20)] + [
     "Input_Validation_Cheat_Sheet",
     "Logging_Cheat_Sheet",
@@ -56,7 +58,7 @@ TEST_DOC = {
         "cwe_top25": {
             "title": "CWE Top 25",
             "adopted": "2025",
-            "adopted_text": "2025年版",
+            "adopted_text": "2025 edition",
             "adopted_in": "references/sources/cwe-top25.md",
             "adopted_detail": {
                 "ranking": ["CWE-79", "CWE-89"] + [f"CWE-{1000 + i}" for i in range(23)]
@@ -72,12 +74,12 @@ TEST_DOC = {
                 "page": "https://cwe.mitre.org/top25/",
             },
             "affects": [
-                {"file": "references/sources/cwe-top25.md", "categories": [], "scope": "表"},
+                {"file": "references/sources/cwe-top25.md", "categories": [], "scope": "table"},
                 {"file": "references/checklists/principles.md", "categories": _CATS},
             ],
         },
         "ipa": {
-            "title": "IPA「安全なウェブサイトの作り方」",
+            "title": "IPA \"How to Secure Your Website\"",
             "adopted": "改訂第7版",
             "adopted_text": "改訂第7版",
             "adopted_in": "references/sources/ipa-secure-website.md",
@@ -92,7 +94,7 @@ TEST_DOC = {
         },
         "owasp_cheatsheets": {
             "title": "OWASP Cheat Sheet Series",
-            "adopted": "シート一覧",
+            "adopted": "sheet list",
             "adopted_in": "references/sources/owasp-cheatsheets.md",
             "adopted_detail": {
                 "sheets": _SHEETS,
@@ -128,7 +130,7 @@ TEST_DOC = {
                 "page": "https://cheatsheetseries.owasp.org/",
             },
             "affects": [{"file": "references/sources/owasp-cheatsheets.md", "categories": []}],
-            "known_issues": ["テスト用の既知の課題"],
+            "known_issues": ["known issue for testing"],
         },
     },
 }
@@ -152,26 +154,26 @@ def self_test() -> int:
     real_path = default_versions()
     real = copy.deepcopy(
         TEST_DOC
-    )  # 以降のテストの入力。同梱の VERSIONS.json には依存しない
-    check("テスト用の TEST_DOC が検証を通る", validate_versions(real) == [])
+    )  # Input for the following tests. Does not depend on the bundled VERSIONS.json
+    check("TEST_DOC for the tests passes validation", validate_versions(real) == [])
     try:
         load_versions(real_path)
-        check("同梱の VERSIONS.json が検証を通る", True)
+        check("bundled VERSIONS.json passes validation", True)
     except VersionsError as e:
-        check("同梱の VERSIONS.json が検証を通る", False, e)
+        check("bundled VERSIONS.json passes validation", False, e)
     S = real["sources"]
 
     def js(o):
         return json.dumps(o).encode()
 
     def fake(table):
-        """URL→bytes か例外の表から get を作る（呼ばれたURLを calls に記録）"""
+        """Build get from a table of URL -> bytes or exception (records the requested URLs in calls)"""
         calls = []
 
         def get(url):
             calls.append(url)
             if url not in table:
-                raise FetchError(f"想定外のURL {url}", retry=False)
+                raise FetchError(f"unexpected URL {url}", retry=False)
             v = table[url]
             if isinstance(v, Exception):
                 raise v
@@ -210,29 +212,29 @@ def self_test() -> int:
     ]
     r, g = runone("asvs", {au: js(base_rel)})
     check(
-        "ASVS: 一致（開発版タグ latest は無視。1リクエスト）",
+        "ASVS: match (development tag latest ignored; 1 request)",
         r["status"] == "same" and r["latest"] == "v5.0.0" and len(g.calls) == 1,
         r,
     )
     r, _ = runone(
-        "asvs", {au: js([rel("v5.1.0_release", body="新機能\n\n追加 V18"), *base_rel])}
+        "asvs", {au: js([rel("v5.1.0_release", body="New features\n\nAdded V18"), *base_rel])}
     )
     check(
-        "ASVS: マイナー更新は差あり（抜粋・URL・新しい版の列挙）",
+        "ASVS: minor update is differs (excerpt, URLs, list of newer versions)",
         r["status"] == "diff"
         and r["latest"] == "v5.1.0"
         and r["details"]["newer_versions"] == ["v5.1.0"]
-        and "新機能 追加 V18" in r["details"]["notes_excerpt"]
+        and "New features Added V18" in r["details"]["notes_excerpt"]
         and r["details"]["release_url"].endswith("v5.1.0_release")
         and r["details"]["tree_url"].endswith("/tree/v5.1.0_release"),
         r,
     )
     r, _ = runone("asvs", {au: js([rel("v6.0.0"), rel("v5.1.0_release"), *base_rel])})
     check(
-        "ASVS: メジャー更新は差あり（章構成の注意・タグ形式の違いを許す）",
+        "ASVS: major update is differs (chapter-structure note; different tag format allowed)",
         r["status"] == "diff"
         and r["latest"] == "v6.0.0"
-        and any("メジャー" in c for c in r["changes"])
+        and any("major" in c for c in r["changes"])
         and r["details"]["newer_versions"] == ["v5.1.0", "v6.0.0"],
         r,
     )
@@ -240,42 +242,42 @@ def self_test() -> int:
         "asvs",
         {au: js([rel("v6.0.0", pre=True), rel("v7.0.0", draft=True), *base_rel])},
     )
-    check("ASVS: prerelease・draft は無視", r["status"] == "same", r)
+    check("ASVS: prerelease and draft are ignored", r["status"] == "same", r)
     r, _ = runone("asvs", {au: js([rel("latest")])})
     check(
-        "ASVS: 安定版のタグが無ければ確認できず",
+        "ASVS: no stable tag means could not check",
         r["status"] == "unknown" and r["reason"],
         r,
     )
     r, _ = runone("asvs", {au: b"{not json"})
     check(
-        "ASVS: JSON壊れは確認できず（Tracebackにしない）",
+        "ASVS: broken JSON means could not check (no traceback)",
         r["status"] == "unknown" and "JSON" in r["reason"],
         r,
     )
     r, _ = runone("asvs", {au: js({"message": "API rate limit exceeded"})})
     check(
-        "ASVS: 配列でない応答は確認できず（メッセージ付き）",
+        "ASVS: a non-array response means could not check (with the message)",
         r["status"] == "unknown" and "rate limit" in r["reason"],
         r,
     )
-    r, _ = runone("asvs", {au: FetchError("タイムアウト")})
+    r, _ = runone("asvs", {au: FetchError("timed out")})
     check(
-        "ASVS: タイムアウトは確認できず",
-        r["status"] == "unknown" and r["reason"] == "タイムアウト",
+        "ASVS: timeout means could not check",
+        r["status"] == "unknown" and r["reason"] == "timed out",
         r,
     )
     r, _ = runone("asvs", {au: js([rel("v4.0.3_release")])})
     check(
-        "ASVS: 採用版が最新より新しいと差あり（想定外の注記）",
-        r["status"] == "diff" and any("想定外" in c for c in r["changes"]),
+        "ASVS: adopted newer than latest is differs (unexpected note)",
+        r["status"] == "diff" and any("unexpected" in c for c in r["changes"]),
         r,
     )
     r, _ = runone(
         "asvs", {au: js(base_rel)}, lambda s: s.update(adopted="v5.0.0_release")
     )
     check(
-        "ASVS: VERSIONSのadoptedが _release 付きでも比較できる",
+        "ASVS: adopted in VERSIONS with _release can still be compared",
         r["status"] == "same",
         r,
     )
@@ -299,7 +301,7 @@ def self_test() -> int:
 
     r, g = runone("cwe_top25", {cu: arch(2023, 2024, 2025)})
     check(
-        "CWE: 一致（1リクエスト）",
+        "CWE: match (1 request)",
         r["status"] == "same" and r["latest"] == "2025" and len(g.calls) == 1,
         r,
     )
@@ -310,13 +312,13 @@ def self_test() -> int:
     )
     ch = r["changes"]
     check(
-        "CWE: 年の繰り上がりは差あり（追加・除外・順位変動を出す。2リクエスト）",
+        "CWE: a newer year is differs (additions, removals, rank changes; 2 requests)",
         r["status"] == "diff"
         and r["latest"] == "2026"
-        and "追加: CWE-1321（25位）" in ch
-        and f"除外: {old_rank[24]}（旧25位）" in ch
-        and "順位変動: CWE-79 1位→2位" in ch
-        and "順位変動: CWE-89 2位→1位" in ch
+        and "added: CWE-1321 (rank 25)" in ch
+        and f"removed: {old_rank[24]} (was rank 25)" in ch
+        and "rank change: CWE-79 rank 1 → rank 2" in ch
+        and "rank change: CWE-89 rank 2 → rank 1" in ch
         and len(g.calls) == 2,
         r,
     )
@@ -328,8 +330,8 @@ def self_test() -> int:
         },
     )
     check(
-        "CWE: 年は違うが順位表を取得できないときも差あり（未確認と明記）",
-        r["status"] == "diff" and any("未確認" in c for c in r["changes"]),
+        "CWE: different year with the ranking table not retrievable is still differs (states not verified)",
+        r["status"] == "diff" and any("not verified" in c for c in r["changes"]),
         r,
     )
     r, _ = runone(
@@ -337,16 +339,16 @@ def self_test() -> int:
         {cu: arch(2025, 2026), tpl.format(year=2026): b"<html>no table</html>"},
     )
     check(
-        "CWE: 順位表を解析できないときも差あり（未確認と明記）",
-        r["status"] == "diff" and any("未確認" in c for c in r["changes"]),
+        "CWE: ranking table that cannot be parsed is still differs (states not verified)",
+        r["status"] == "diff" and any("not verified" in c for c in r["changes"]),
         r,
     )
     r, _ = runone(
         "cwe_top25", {cu: arch(2025, 2026), tpl.format(year=2026): table(old_rank)}
     )
     check(
-        "CWE: 年は違うが順位が同じなら、その旨を出す",
-        r["status"] == "diff" and any("同じ" in c for c in r["changes"]),
+        "CWE: different year with the same ranking says so",
+        r["status"] == "diff" and any("same as" in c for c in r["changes"]),
         r,
     )
     welcome = b"<p>Welcome to the 2026 Common Weakness Enumeration (CWE) Top 25</p>"
@@ -354,20 +356,20 @@ def self_test() -> int:
         "cwe_top25", {cu: arch(2025) + welcome, tpl.format(year=2026): table(old_rank)}
     )
     check(
-        "CWE: リンクより新しい「Welcome to the YYYY」の年も拾う",
+        "CWE: also picks up a \"Welcome to the YYYY\" year newer than the links",
         r["status"] == "diff" and r["latest"] == "2026",
         r,
     )
     r, _ = runone("cwe_top25", {cu: b"<html>no links</html>"})
-    check("CWE: 年が見つからなければ確認できず", r["status"] == "unknown", r)
+    check("CWE: no year found means could not check", r["status"] == "unknown", r)
     r, _ = runone("cwe_top25", {cu: arch(2099)})
-    check("CWE: 未来すぎる年（2099）は無視して確認できず", r["status"] == "unknown", r)
+    check("CWE: a year too far in the future (2099) is ignored; could not check", r["status"] == "unknown", r)
     r, _ = runone(
-        "cwe_top25", {cu: FetchError("証明書を検証できない", retry=False, cert=True)}
+        "cwe_top25", {cu: FetchError("cannot verify the certificate", retry=False, cert=True)}
     )
     check(
-        "CWE: 証明書エラーは確認できず",
-        r["status"] == "unknown" and "証明書" in r["reason"],
+        "CWE: certificate error means could not check",
+        r["status"] == "unknown" and "certificate" in r["reason"],
         r,
     )
 
@@ -381,7 +383,7 @@ def self_test() -> int:
 
     r, g = runone("ipa", {iu: ipa("2021年3月31日改訂第7版第4刷公開")})
     check(
-        "IPA: 一致（1リクエスト）",
+        "IPA: match (1 request)",
         r["status"] == "same" and r["latest"] == "改訂第7版" and len(g.calls) == 1,
         r,
     )
@@ -389,7 +391,7 @@ def self_test() -> int:
         "ipa", {iu: ipa("2021年3月31日改訂第7版第4刷公開", "2030年4月1日改訂第8版公開")}
     )
     check(
-        "IPA: 版の繰り上がりは差あり（script内の偽の記述は無視）",
+        "IPA: a newer edition is differs (fake statement inside script ignored)",
         r["status"] == "diff"
         and r["latest"] == "改訂第8版"
         and r["details"]["latest_edition"] == 8,
@@ -397,28 +399,28 @@ def self_test() -> int:
     )
     r, _ = runone("ipa", {iu: ipa("2027年1月5日改訂第7版第5刷公開")})
     check(
-        "IPA: 同じ版の新しい刷・日付は差あり（刷の更新と説明）",
+        "IPA: a new printing/date of the same edition is differs (explained as a printing update)",
         r["status"] == "diff"
         and r["latest"] == "改訂第7版"
-        and any("刷" in c for c in r["changes"]),
+        and any("printing" in c for c in r["changes"]),
         r,
     )
     spaced = (
         "<html><body>\n日本語版（ 2021年 3月 31日\n改訂第7版第4刷公開）</body></html>"
     )
     r, _ = runone("ipa", {iu: spaced.encode()})
-    check("IPA: 空白・改行が途中に入っていても読める", r["status"] == "same", r)
-    r, _ = runone("ipa", {iu: "<html>サイトの変更</html>".encode()})
+    check("IPA: readable even with spaces and line breaks inside", r["status"] == "same", r)
+    r, _ = runone("ipa", {iu: "<html>site redesigned</html>".encode()})
     check(
-        "IPA: 版の記述が無ければ確認できず（推測しない）",
+        "IPA: no edition statement means could not check (no guessing)",
         r["status"] == "unknown" and r["latest"] is None,
         r,
     )
     r, _ = runone("ipa", {iu: ipa("2021年2月31日改訂第7版第4刷公開")})
-    check("IPA: 実在しない日付は無視して確認できず", r["status"] == "unknown", r)
+    check("IPA: a nonexistent date is ignored; could not check", r["status"] == "unknown", r)
     r, _ = runone("ipa", {iu: FetchError("HTTP 503")})
     check(
-        "IPA: HTTP 503 は確認できず",
+        "IPA: HTTP 503 means could not check",
         r["status"] == "unknown" and "503" in r["reason"],
         r,
     )
@@ -427,7 +429,7 @@ def self_test() -> int:
         {iu: ipa("2021年3月31日改訂第7版第4刷公開")},
         lambda s: s["adopted_detail"].clear(),
     )
-    check("IPA: 刷・日付の記録が無ければ版だけで比べる", r["status"] == "same", r)
+    check("IPA: without a recorded printing/date, only the edition is compared", r["status"] == "same", r)
 
     # --- Cheat Sheet ---
     ku = S["owasp_cheatsheets"]["check"]["url"]
@@ -446,7 +448,7 @@ def self_test() -> int:
         },
     )
     check(
-        "Cheat Sheet: 一致（シート以外のファイル・ディレクトリは無視。1リクエスト）",
+        "Cheat Sheet: match (non-sheet files and directories ignored; 1 request)",
         r["status"] == "same" and len(g.calls) == 1,
         r,
     )
@@ -454,10 +456,10 @@ def self_test() -> int:
         "owasp_cheatsheets", {ku: listing(sheets + ["Brand_New_Cheat_Sheet"])}
     )
     check(
-        "Cheat Sheet: 追加は差あり",
+        "Cheat Sheet: an addition is differs",
         r["status"] == "diff"
         and r["details"]["added"] == ["Brand_New_Cheat_Sheet"]
-        and any("追加: Brand New" in c for c in r["changes"]),
+        and any("added: Brand New" in c for c in r["changes"]),
         r,
     )
     kept = [
@@ -467,9 +469,9 @@ def self_test() -> int:
     ]
     r, _ = runone("owasp_cheatsheets", {ku: listing(kept)})
     check(
-        "Cheat Sheet: 削除は差あり（参照中のシートの削除を最初に警告）",
+        "Cheat Sheet: a removal is differs (removal of a referenced sheet is warned about first)",
         r["status"] == "diff"
-        and r["changes"][0].startswith("references/sources/owasp-cheatsheets.md が参照中")
+        and r["changes"][0].startswith("sheets referenced by references/sources/owasp-cheatsheets.md")
         and "Logging" in r["changes"][0]
         and "Session Management" in r["changes"][0],
         r,
@@ -484,7 +486,7 @@ def self_test() -> int:
     ]
     r, _ = runone("owasp_cheatsheets", {ku: listing(ren)})
     check(
-        "Cheat Sheet: 改名は削除＋追加で示し、改名の可能性を添える",
+        "Cheat Sheet: a rename is shown as removal + addition with a possible rename attached",
         r["status"] == "diff"
         and r["details"]["removed"] == ["Password_Storage_Cheat_Sheet"]
         and r["details"]["added"] == ["Password_Storage_And_Hashing_Cheat_Sheet"]
@@ -492,7 +494,7 @@ def self_test() -> int:
         == [
             ["Password_Storage_Cheat_Sheet", "Password_Storage_And_Hashing_Cheat_Sheet"]
         ]
-        and any("改名の可能性" in c for c in r["changes"]),
+        and any("possible renames" in c for c in r["changes"]),
         r,
     )
     ren3 = [
@@ -513,7 +515,7 @@ def self_test() -> int:
     ]
     r, _ = runone("owasp_cheatsheets", {ku: listing(ren3)})
     check(
-        "Cheat Sheet: 単語が増えた改名（語の包含）も改名の可能性にする",
+        "Cheat Sheet: a rename that adds words (word containment) is also a possible rename",
         r["status"] == "diff"
         and sorted(r["details"]["rename_candidates"])
         == [
@@ -525,19 +527,19 @@ def self_test() -> int:
     ren2 = [s if s != "Logging_Cheat_Sheet" else "Zebra_Cheat_Sheet" for s in sheets]
     r, _ = runone("owasp_cheatsheets", {ku: listing(ren2)})
     check(
-        "Cheat Sheet: 名前が遠い削除・追加は改名の可能性にしない",
+        "Cheat Sheet: removal/addition with distant names is not a possible rename",
         r["status"] == "diff" and r["details"]["rename_candidates"] == [],
         r,
     )
     r, _ = runone("owasp_cheatsheets", {ku: js({"message": "Not Found"})})
     check(
-        "Cheat Sheet: 配列でない応答は確認できず",
+        "Cheat Sheet: a non-array response means could not check",
         r["status"] == "unknown" and "Not Found" in r["reason"],
         r,
     )
     r, _ = runone("owasp_cheatsheets", {ku: js([])})
     check(
-        "Cheat Sheet: 空の一覧は確認できず（全削除と誤判定しない）",
+        "Cheat Sheet: an empty list means could not check (not misjudged as all removed)",
         r["status"] == "unknown",
         r,
     )
@@ -553,8 +555,8 @@ def self_test() -> int:
         },
     )
     check(
-        "Cheat Sheet: 上限件数の一覧は欠落の可能性で確認できず",
-        r["status"] == "unknown" and "上限" in r["reason"],
+        "Cheat Sheet: a list at the entry limit may be incomplete; could not check",
+        r["status"] == "unknown" and "API limit" in r["reason"],
         r,
     )
     r, _ = runone(
@@ -570,20 +572,21 @@ def self_test() -> int:
         },
     )
     check(
-        "Cheat Sheet: レート制限は確認できず（回復時刻つき）",
+        "Cheat Sheet: rate limit means could not check (with the reset time)",
         r["status"] == "unknown"
-        and "60回/時" in r["reason"]
-        and "UTC頃に回復" in r["reason"],
+        and "60 requests/hour" in r["reason"]
+        and "resets at about" in r["reason"]
+        and "UTC" in r["reason"],
         r,
     )
     r, _ = runone("owasp_cheatsheets", {ku: js([1, None, "x", {"name": 5}])})
     check(
-        "Cheat Sheet: 想定外の要素は無視（シートが無ければ確認できず）",
+        "Cheat Sheet: unexpected elements are ignored (no sheets means could not check)",
         r["status"] == "unknown",
         r,
     )
 
-    # --- 通信層 ---
+    # --- network layer ---
     def hdr(**kw):
         m = email.message.Message()
         for k, v in kw.items():
@@ -608,43 +611,43 @@ def self_test() -> int:
 
     e = fe(code(403, X_RateLimit_Remaining="0", X_RateLimit_Reset="1791764487"))
     check(
-        "通信: 403＋残り0はレート制限（再試行しない）",
-        e and "レート制限" in str(e) and not e.retry,
+        "network: 403 with 0 remaining is the rate limit (no retry)",
+        e and "rate limit" in str(e) and not e.retry,
         e,
     )
     e = fe(code(403, X_RateLimit_Remaining="12"))
     check(
-        "通信: 残りがある403は一般のHTTPエラー",
+        "network: 403 with requests remaining is a plain HTTP error",
         e and str(e) == "HTTP 403" and not e.retry,
         e,
     )
     e = fe(code(404))
-    check("通信: 404 は再試行しない", e and str(e) == "HTTP 404" and not e.retry, e)
+    check("network: 404 is not retried", e and str(e) == "HTTP 404" and not e.retry, e)
     e = fe(code(503))
-    check("通信: 503 は再試行する", e and e.retry, e)
+    check("network: 503 is retried", e and e.retry, e)
     e = fe(urllib.error.URLError(socket.timeout("t")))
-    check("通信: タイムアウト", e and str(e) == "タイムアウト", e)
+    check("network: timeout", e and str(e) == "timed out", e)
     e = fe(urllib.error.URLError(ssl.SSLCertVerificationError(1, "bad")))
     check(
-        "通信: 証明書エラー（cert=True・再試行しない）", e and e.cert and not e.retry, e
+        "network: certificate error (cert=True, no retry)", e and e.cert and not e.retry, e
     )
     e = fe(http.client.IncompleteRead(b""))
-    check("通信: HTTP応答の異常", e and "異常" in str(e), e)
+    check("network: malformed HTTP response", e and "malformed" in str(e), e)
     check(
-        "通信: 上限ちょうどの応答は受け入れる",
+        "network: a response of exactly the limit is accepted",
         len(get_once("https://x", 1, None, lambda r, t, c: b"x" * MAX_BYTES))
         == MAX_BYTES,
     )
     try:
         get_once("https://x", 1, None, lambda r, t, c: b"x" * (MAX_BYTES + 1))
-        check("通信: 上限超過", False)
+        check("network: limit exceeded", False)
     except FetchError as ex:
-        check("通信: 上限超過", "超える" in str(ex), ex)
+        check("network: limit exceeded", "exceeds" in str(ex), ex)
     try:
         http_get("http://x/", 1)
-        check("通信: HTTP（非TLS）のURLを拒否", False)
+        check("network: HTTP (non-TLS) URL is refused", False)
     except FetchError as ex:
-        check("通信: HTTP（非TLS）のURLを拒否", "HTTPS以外" in str(ex), ex)
+        check("network: HTTP (non-TLS) URL is refused", "non-HTTPS" in str(ex), ex)
     seen = []
 
     def op2(req, timeout, ctx):
@@ -652,7 +655,7 @@ def self_test() -> int:
         return b"ok"
 
     check(
-        "通信: User-Agent に web-security-checklist・タイムアウトを渡す",
+        "network: User-Agent contains web-security-checklist; timeout is passed",
         get_once("https://x/y", 7, None, op2) == b"ok"
         and seen == [(UA, "https://x/y", 7)]
         and "web-security-checklist" in UA,
@@ -668,7 +671,7 @@ def self_test() -> int:
 
     sl = []
     check(
-        "通信: 503は1回だけ再試行（1秒待つ）",
+        "network: 503 is retried once only (waits 1 second)",
         with_retry(flaky, sl.append)("u") == b"ok" and len(n) == 2 and sl == [1],
         (n, sl),
     )
@@ -682,19 +685,19 @@ def self_test() -> int:
         with_retry(dead, sl.append)("u")
     except FetchError:
         pass
-    check("通信: 404は再試行しない（1回）", len(n2) == 1)
+    check("network: 404 is not retried (1 attempt)", len(n2) == 1)
     t = Tls(
         exists=lambda p: p == "/private/etc/ssl/cert.pem",
         paths=lambda: ssl.DefaultVerifyPaths(None, None, "", "", "", ""),
         make_ctx=lambda c: "ctx:" + c,
     )
     check(
-        "通信: 既定のCAが無い環境では既知のバンドルへ1回だけ切り替える",
+        "network: without a default CA, switches once to a known bundle",
         t.fallback() and t.ctx == "ctx:/private/etc/ssl/cert.pem" and not t.fallback(),
         t.ctx,
     )
 
-    # --- VERSIONS.json の検証 ---
+    # --- VERSIONS.json validation ---
     def bad(mutate, expect):
         d = copy.deepcopy(real)
         mutate(d)
@@ -702,123 +705,123 @@ def self_test() -> int:
         return any(expect in x for x in p), p
 
     for name, mut, exp in (
-        ("schemaが違う", lambda d: d.update(schema=2), "schema"),
-        ("sourcesが空", lambda d: d.update(sources={}), "sources"),
+        ("schema differs", lambda d: d.update(schema=2), "schema"),
+        ("sources is empty", lambda d: d.update(sources={}), "sources"),
         (
-            "キーが不正",
+            "invalid key",
             lambda d: d["sources"].update({"Bad-Key": d["sources"]["asvs"]}),
-            "原典のキー",
+            "source key",
         ),
-        ("adoptedが無い", lambda d: d["sources"]["asvs"].pop("adopted"), "adopted"),
+        ("adopted missing", lambda d: d["sources"]["asvs"].pop("adopted"), "adopted"),
         (
-            "confirmed_onが実在しない日付",
+            "confirmed_on is a nonexistent date",
             lambda d: d["sources"]["asvs"].update(confirmed_on="2026-02-30"),
             "confirmed_on",
         ),
         (
-            "methodが未知",
+            "unknown method",
             lambda d: d["sources"]["asvs"]["check"].update(method="x"),
             "check.method",
         ),
         (
-            "urlがhttpsでない",
+            "url is not https",
             lambda d: d["sources"]["asvs"]["check"].update(url="http://x"),
             "check.url",
         ),
-        ("affectsが無い", lambda d: d["sources"]["asvs"].pop("affects"), "affects"),
+        ("affects missing", lambda d: d["sources"]["asvs"].pop("affects"), "affects"),
         (
-            "affectsのcategoriesが不正",
+            "invalid categories in affects",
             lambda d: d["sources"]["asvs"]["affects"][0].update(categories="x"),
             "affects[0]",
         ),
         (
-            "ASVSの版の形式が不正",
+            "invalid ASVS version format",
             lambda d: d["sources"]["asvs"].update(adopted="5"),
             "v5.0.0",
         ),
         (
-            "CWEの年が不正",
+            "invalid CWE year",
             lambda d: d["sources"]["cwe_top25"].update(adopted="25"),
-            "4桁の年",
+            "4-digit year",
         ),
         (
-            "CWEの順位に重複",
+            "duplicate in CWE ranking",
             lambda d: d["sources"]["cwe_top25"]["adopted_detail"].update(
                 ranking=["CWE-1", "CWE-1"]
             ),
             "ranking",
         ),
         (
-            "list_urlに{year}が無い",
+            "list_url without {year}",
             lambda d: d["sources"]["cwe_top25"]["check"].update(list_url="https://x/"),
             "list_url",
         ),
         (
-            "IPAの版の形式が不正",
+            "invalid IPA edition format",
             lambda d: d["sources"]["ipa"].update(adopted="7"),
             "改訂第N版",
         ),
         (
-            "IPAの刷が不正",
+            "invalid IPA printing",
             lambda d: d["sources"]["ipa"]["adopted_detail"].update(printing="4"),
             "printing",
         ),
         (
-            "IPAの日付が不正",
+            "invalid IPA date",
             lambda d: d["sources"]["ipa"]["adopted_detail"].update(
                 published="2021-13-01"
             ),
             "published",
         ),
         (
-            "シート一覧が重複",
+            "duplicate in sheet list",
             lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"].update(
                 sheets=["a", "a"]
             ),
             "sheets",
         ),
         (
-            "シート一覧が空",
+            "empty sheet list",
             lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"].update(
                 sheets=[]
             ),
             "sheets",
         ),
         (
-            "referencedが不正",
+            "invalid referenced",
             lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"].update(
                 referenced=[1]
             ),
             "referenced",
         ),
         (
-            "confirmed_basisが無い",
+            "confirmed_basis missing",
             lambda d: d["sources"]["asvs"].pop("confirmed_basis"),
             "confirmed_basis",
         ),
         (
-            "confirmed_basisが不正",
+            "invalid confirmed_basis",
             lambda d: d["sources"]["asvs"].update(confirmed_basis="user"),
             "confirmed_basis",
         ),
         (
-            "referencedのfileがsheetsに無い",
+            "referenced file not in sheets",
             lambda d: d["sources"]["owasp_cheatsheets"]["adopted_detail"]["referenced"][
                 0
             ].update(file="Nope_Cheat_Sheet"),
-            "sheets に無い",
+            "not in sheets",
         ),
         (
-            "known_issuesが不正",
+            "invalid known_issues",
             lambda d: d["sources"]["asvs"].update(known_issues="x"),
             "known_issues",
         ),
     ):
         ok, p = bad(mut, exp)
-        check(f"VERSIONS検証: {name}をNGにする", ok, p)
-    check("VERSIONS検証: 最上位が配列ならNG", validate_versions([]) != [])
+        check(f"VERSIONS validation: {name} is NG", ok, p)
+    check("VERSIONS validation: a top-level array is NG", validate_versions([]) != [])
 
-    # --- main（引数・終了コード・出力） ---
+    # --- main (arguments, exit codes, output) ---
     def cli(argv, table=None, versions=None, doc=None, clock=None, raw=None, inject_today=True):
         a = parse_args(argv)
         if doc is None and versions is None:
@@ -849,10 +852,10 @@ def self_test() -> int:
     }
     rc, out, err, g = cli([], ok_table)
     check(
-        "CLI: 全部一致は rc=0・各原典1リクエスト（計4）",
+        "CLI: all match gives rc=0, 1 request per source (4 in total)",
         rc == 0
-        and out.count("[一致]") == 4
-        and "差あり0件・一致4件" in out
+        and out.count("[match]") == 4
+        and "differs 0, match 4" in out
         and len(g.calls) == 4,
         (rc, out),
     )
@@ -860,38 +863,38 @@ def self_test() -> int:
         [], {**ok_table, cu: arch(2025, 2026), tpl.format(year=2026): table(old_rank)}
     )
     check(
-        "CLI: 差ありは rc=10・警告文・影響範囲・既知の課題の表示",
+        "CLI: differs gives rc=10 with the warning text, affects and known issues",
         rc == 10
-        and "[差あり] CWE Top 25" in out
-        and "影響: references/sources/cwe-top25.md" in out
-        and "更新するかはユーザーに確認" in out
-        and "既知の課題:" in out,
+        and "[differs] CWE Top 25" in out
+        and "affects: references/sources/cwe-top25.md" in out
+        and "ask the user whether to update" in out
+        and "known issue:" in out,
         (rc, out),
     )
     rc, out, err, g = cli([], {**ok_table, iu: FetchError("HTTP 503", retry=False)})
     check(
-        "CLI: 確認できずのみは rc=0・警告にしない",
+        "CLI: only could not check gives rc=0, not a warning",
         rc == 0
-        and "[確認できず] IPA" in out
-        and "警告あり" not in out
-        and "確認できず1件" in out,
+        and "[could not check] IPA" in out
+        and "warnings present" not in out
+        and "could not check 1" in out,
         (rc, out),
     )
     rc, out, err, g = cli(["--offline"])
     check(
-        "CLI: --offline は通信せず rc=0（確認せず4件）",
-        rc == 0 and out.count("[確認せず]") == 4 and not g.calls,
+        "CLI: --offline makes no requests, rc=0 (not checked 4)",
+        rc == 0 and out.count("[not checked]") == 4 and not g.calls,
         (rc, out, g.calls),
     )
     rc, out, err, g = cli(["--source", "ipa"], ok_table)
     check(
-        "CLI: --source は指定した原典だけ確認する",
-        rc == 0 and g.calls == [iu] and out.count("[一致]") == 1,
+        "CLI: --source checks only the given source",
+        rc == 0 and g.calls == [iu] and out.count("[match]") == 1,
         (rc, g.calls),
     )
     rc, out, err, g = cli(["--source", "nope"], ok_table)
     check(
-        "CLI: 未知の --source は rc=2",
+        "CLI: unknown --source gives rc=2",
         rc == 2 and "nope" in err and not g.calls,
         (rc, err),
     )
@@ -903,7 +906,7 @@ def self_test() -> int:
     except ValueError:
         doc = {}
     check(
-        "CLI: --json はJSON（summary・warn・results）で rc=10",
+        "CLI: --json gives JSON (summary, warn, results) with rc=10",
         rc == 10
         and doc.get("warn") is True
         and doc.get("summary", {}).get("diff") == 1
@@ -917,13 +920,13 @@ def self_test() -> int:
     del d2["sources"]["asvs"]["check"]
     rc, out, err, g = cli([], ok_table, doc=d2)
     check(
-        "CLI: VERSIONS.json が不正なら rc=2（通信しない）",
+        "CLI: invalid VERSIONS.json gives rc=2 (no requests)",
         rc == 2 and "check" in err and not g.calls,
         (rc, err),
     )
     rc, out, err, g = cli([], ok_table, versions="/nonexistent/VERSIONS.json")
     check(
-        "CLI: VERSIONS.json が無ければ rc=2", rc == 2 and "読めない" in err, (rc, err)
+        "CLI: missing VERSIONS.json gives rc=2", rc == 2 and "cannot read" in err, (rc, err)
     )
     tf = tempfile.NamedTemporaryFile(
         "w", suffix=".json", delete=False, encoding="utf-8"
@@ -933,7 +936,7 @@ def self_test() -> int:
     rc, out, err, g = cli([], ok_table, versions=tf.name)
     os.unlink(tf.name)
     check(
-        "CLI: VERSIONS.json がJSONでなければ rc=2", rc == 2 and "JSON" in err, (rc, err)
+        "CLI: VERSIONS.json that is not JSON gives rc=2", rc == 2 and "JSON" in err, (rc, err)
     )
     argc = []
     for argv in (
@@ -949,21 +952,21 @@ def self_test() -> int:
             argc.append(0)
         except SystemExit as ex:
             argc.append(ex.code)
-    check("CLI: 不正な引数は rc=2", argc == [2] * 5, argc)
+    check("CLI: invalid arguments give rc=2", argc == [2] * 5, argc)
     a = parse_args([])
     check(
-        "CLI: 既定は timeout=20・通信あり",
+        "CLI: defaults are timeout=20 and network access",
         a.timeout == 20.0 and not a.offline and not a.json and a.source is None,
         a,
     )
-    # --- B: 確認日の経過（通信しない） ---
+    # --- B: confirmation-date age (no network access) ---
     D = datetime.date
 
     def st(conf, now, months=STALE_MONTHS):
         return stale_info(conf, now, months)
 
     check(
-        "B: 6か月ちょうど（期限の当日）は古くない（既定は6か月）",
+        "B: exactly 6 months (the deadline day) is not stale (default is 6 months)",
         STALE_MONTHS == 6
         and real.get("stale_after_months") == 6
         and not st("2026-04-12", D(2026, 10, 12))["stale"]
@@ -971,7 +974,7 @@ def self_test() -> int:
         and st("2026-04-12", D(2026, 10, 12))["months"] == 6,
     )
     check(
-        "B: 期限の1日前は古くない・1日後は古い（超過1日）",
+        "B: 1 day before the deadline is not stale, 1 day after is stale (1 day over)",
         not st("2026-04-12", D(2026, 10, 11))["stale"]
         and st("2026-04-12", D(2026, 10, 13))["stale"]
         and st("2026-04-12", D(2026, 10, 13))["overdue_days"] == 1,
@@ -979,12 +982,12 @@ def self_test() -> int:
     x = st("2026-08-31", D(2027, 2, 28))
     y = st("2026-08-31", D(2027, 3, 1))
     check(
-        "B: 月末の丸め（8/31+6か月＝翌2/28。2/28は古くない・3/1は古い）",
+        "B: month-end rounding (8/31 + 6 months = 2/28 of the next year; 2/28 not stale, 3/1 stale)",
         x["due_on"] == "2027-02-28" and not x["stale"] and y["stale"],
         (x, y),
     )
     check(
-        "B: 月末の丸め（うるう年は2/29。1/31+1か月、8/31+6か月、12/31+2か月）",
+        "B: month-end rounding (2/29 in a leap year; 1/31 + 1 month, 8/31 + 6 months, 12/31 + 2 months)",
         add_months(D(2027, 11, 30), 3) == D(2028, 2, 29)
         and add_months(D(2028, 1, 31), 1) == D(2028, 2, 29)
         and add_months(D(2027, 1, 31), 1) == D(2027, 2, 28)
@@ -992,7 +995,7 @@ def self_test() -> int:
         and add_months(D(2026, 12, 31), 2) == D(2027, 2, 28),
     )
     check(
-        "B: うるう日(2/29)起点（+3か月＝5/29。+12か月＝翌年2/28。+48か月＝2/29）と年またぎ",
+        "B: starting on a leap day 2/29 (+3 months = 5/29, +12 months = 2/28 of the next year, +48 months = 2/29) and crossing years",
         add_months(D(2028, 2, 29), 3) == D(2028, 5, 29)
         and add_months(D(2028, 2, 29), 12) == D(2029, 2, 28)
         and add_months(D(2028, 2, 29), 48) == D(2032, 2, 29)
@@ -1000,23 +1003,23 @@ def self_test() -> int:
         and add_months(D(2026, 10, 12), 24) == D(2028, 10, 12),
     )
     check(
-        "B: 12月の繰り上がり（9/30+3か月＝12/30、10/31+2か月＝12/31、12/1+1か月＝翌1/1）",
+        "B: December carry (9/30 + 3 months = 12/30, 10/31 + 2 months = 12/31, 12/1 + 1 month = 1/1 of the next year)",
         add_months(D(2026, 9, 30), 3) == D(2026, 12, 30)
         and add_months(D(2026, 10, 31), 2) == D(2026, 12, 31)
         and add_months(D(2026, 12, 1), 1) == D(2027, 1, 1),
     )
     f = st("2026-10-20", D(2026, 10, 12))
     check(
-        "B: 確認日が未来は state=future で古いに数える（経過は負）",
+        "B: a future confirmation date is state=future and counted as stale (negative elapsed)",
         f["state"] == "future" and f["stale"] and f["elapsed_days"] == -8,
         f,
     )
     check(
-        "B: 経過日数（2026-09-02 → 2026-10-12 は40日）",
+        "B: elapsed days (2026-09-02 -> 2026-10-12 is 40 days)",
         st("2026-09-02", D(2026, 10, 12))["elapsed_days"] == 40,
     )
     check(
-        "B: N か月の上書き（1か月なら40日経過は古い、6か月なら古くない）",
+        "B: overriding N months (with 1 month, 40 days elapsed is stale; with 6 months, not stale)",
         st("2026-09-02", D(2026, 10, 12), 1)["stale"]
         and not st("2026-09-02", D(2026, 10, 12), 6)["stale"],
     )
@@ -1031,35 +1034,35 @@ def self_test() -> int:
             d["stale_after_months"] = months
         return d
 
-    # 確認日 2026-03-01 は、2026-10-12 には6か月（9/1）を過ぎている
+    # Confirmation date 2026-03-01 is past 6 months (9/1) on 2026-10-12
     rc, out, err, g = cli(["--offline", "--today", "2026-10-12"], doc=stale_doc())
     check(
-        "B: --offline でも評価する（全て古い→ rc=11・警告行・通信なし）",
+        "B: evaluated also with --offline (all stale -> rc=11, warning lines, no requests)",
         rc == 11
-        and out.count("[警告] 確認日が古い") == 4
-        and "確認日が古い4件" in out
+        and out.count("[warning] stale confirmation date") == 4
+        and "stale confirmation date 4" in out
         and not g.calls,
         (rc, out),
     )
     rc, out, err, g = cli(["--offline", "--today", "2026-09-01"], doc=stale_doc())
     check(
-        "B: --offline で期限の当日は警告なし（rc=0）",
-        rc == 0 and "[警告]" not in out and "確認日が古い0件" in out,
+        "B: with --offline, the deadline day gives no warning (rc=0)",
+        rc == 0 and "[warning]" not in out and "stale confirmation date 0" in out,
         (rc, out),
     )
     all_fail = {k: FetchError("HTTP 503", retry=False) for k in (au, cu, iu, ku)}
     rc, out, err, g = cli(["--today", "2026-10-12"], all_fail, doc=stale_doc())
     check(
-        "B: 取得が全て確認できずでも評価する（rc=11。確認できずは警告にしない）",
+        "B: evaluated even when all retrievals could not check (rc=11; could not check is not a warning)",
         rc == 11
-        and out.count("[確認できず]") == 4
-        and out.count("[警告] 確認日が古い") == 4,
+        and out.count("[could not check]") == 4
+        and out.count("[warning] stale confirmation date") == 4,
         (rc, out),
     )
     rc, out, err, g = cli(["--today", "2026-10-12"], all_fail)
     check(
-        "B: 取得が確認できずで確認日も新しければ rc=0",
-        rc == 0 and "確認日が古い0件" in out,
+        "B: could not check with current confirmation dates gives rc=0",
+        rc == 0 and "stale confirmation date 0" in out,
         (rc, out),
     )
     dd = stale_doc()
@@ -1069,21 +1072,21 @@ def self_test() -> int:
         doc=dd,
     )
     check(
-        "B: 差ありと古いが同時なら rc=10（Aが優先。両方表示）",
-        rc == 10 and "[差あり] CWE" in out and "[警告] 確認日が古い" in out,
+        "B: differs and stale together give rc=10 (A takes precedence; both shown)",
+        rc == 10 and "[differs] CWE" in out and "[warning] stale confirmation date" in out,
         (rc, out),
     )
     rc, out, err, g = cli(
         ["--offline", "--today", "2026-10-12", "--stale-months", "12"], doc=stale_doc()
     )
-    check("B: --stale-months で上書き（12か月なら古くない）", rc == 0, (rc, out))
+    check("B: overridden by --stale-months (not stale with 12 months)", rc == 0, (rc, out))
     rc, out, err, g = cli(
         ["--offline", "--today", "2026-10-12", "--stale-months", "3"],
         doc=stale_doc(conf="2026-06-01"),
     )
     check(
-        "B: --stale-months 3 なら確認日 2026-06-01 は古い（既定の6か月では古くない）",
-        rc == 11 and "3か月" in out,
+        "B: with --stale-months 3, confirmation date 2026-06-01 is stale (not stale with the default 6 months)",
+        rc == 11 and "3-month" in out,
         (rc, out),
     )
     rc, out, err, g = cli(
@@ -1091,15 +1094,15 @@ def self_test() -> int:
         doc=stale_doc(months=12),
     )
     check(
-        "B: --stale-months は VERSIONS.json の stale_after_months より優先",
-        rc == 11 and "1か月" in out,
+        "B: --stale-months takes precedence over stale_after_months in VERSIONS.json",
+        rc == 11 and "1-month" in out,
         (rc, out),
     )
     rc, out, err, g = cli(
         ["--offline", "--today", "2026-10-12"], doc=stale_doc(months=12)
     )
     check(
-        "B: VERSIONS.json の stale_after_months が既定（12か月なら古くない）",
+        "B: stale_after_months in VERSIONS.json is the default (not stale with 12 months)",
         rc == 0,
         (rc, out),
     )
@@ -1107,8 +1110,8 @@ def self_test() -> int:
         ["--offline", "--today", "2026-10-12"], doc=stale_doc(months=None)
     )
     check(
-        "B: stale_after_months が無ければ6か月（確認日 2026-03-01 は古い）",
-        rc == 11 and "6か月" in out,
+        "B: without stale_after_months, 6 months (confirmation date 2026-03-01 is stale)",
+        rc == 11 and "6-month" in out,
         (rc, out),
     )
     rc, out, err, g = cli(
@@ -1116,8 +1119,8 @@ def self_test() -> int:
         doc=stale_doc(months=None, conf="2026-06-01"),
     )
     check(
-        "B: stale_after_months が無ければ6か月（確認日 2026-06-01 は古くない）",
-        rc == 0 and "6か月の期限 2026-12-01" in out,
+        "B: without stale_after_months, 6 months (confirmation date 2026-06-01 is not stale)",
+        rc == 0 and "6-month deadline 2026-12-01" in out,
         (rc, out),
     )
     rc, out, err, g = cli(
@@ -1129,7 +1132,7 @@ def self_test() -> int:
         dj = {}
     r0 = (dj.get("results") or [{}])[0]
     check(
-        "B: --json に stale（原典ごと）・warn_stale・stale_after_months が出る",
+        "B: --json contains stale (per source), warn_stale and stale_after_months",
         rc == 11
         and dj.get("warn_stale") is True
         and dj.get("warn_diff") is False
@@ -1145,25 +1148,25 @@ def self_test() -> int:
         ["--offline", "--today", "2026-10-12"], doc=stale_doc(conf="2026-10-20")
     )
     check(
-        "B: 未来の確認日は警告つき（rc=11・入力不正にしない）",
-        rc == 11 and "確認日が未来" in out,
+        "B: a future confirmation date gives a warning (rc=11, not invalid input)",
+        rc == 11 and "confirmation date is in the future" in out,
         (rc, out),
     )
     d3 = stale_doc()
     d3["sources"]["asvs"]["confirmed_on"] = "2026-9-2"
     rc, out, err, g = cli(["--offline"], doc=d3)
     check(
-        "B: 確認日の形式不正は VERSIONS.json の不正（rc=2）",
+        "B: an invalid confirmation-date format makes VERSIONS.json invalid (rc=2)",
         rc == 2 and "confirmed_on" in err,
         (rc, err),
     )
     d3["sources"]["asvs"]["confirmed_on"] = "2026-02-30"
     rc, out, err, g = cli(["--offline"], doc=d3)
-    check("B: 実在しない確認日も rc=2", rc == 2, (rc, err))
+    check("B: a nonexistent confirmation date also gives rc=2", rc == 2, (rc, err))
     for bad_m in (0, -1, 121, "3", True, 2.5):
         rc, out, err, g = cli(["--offline"], doc=stale_doc(months=bad_m))
         check(
-            f"B: stale_after_months={bad_m!r} は rc=2",
+            f"B: stale_after_months={bad_m!r} gives rc=2",
             rc == 2 and "stale_after_months" in err,
             (rc, err),
         )
@@ -1172,16 +1175,16 @@ def self_test() -> int:
     )
     lines = out.strip().split("\n")
     check(
-        "B: --brief は警告を1件1行で出す（4行）",
+        "B: --brief prints the warnings one per line (4 lines)",
         rc == 11
         and len(lines) == 4
-        and all("確認日が古い" in x for x in lines)
-        and "[確認せず]" not in out,
+        and all("stale confirmation date" in x for x in lines)
+        and "[not checked]" not in out,
         (rc, out),
     )
     rc, out, err, g = cli(["--offline", "--brief", "--today", "2026-10-12"])
     check(
-        "B: --brief は警告が無ければ何も出さない（rc=0）",
+        "B: --brief prints nothing without warnings (rc=0)",
         rc == 0 and out == "",
         (rc, out),
     )
@@ -1190,8 +1193,8 @@ def self_test() -> int:
         {**ok_table, ku: listing(sheets + ["New_Cheat_Sheet"])},
     )
     check(
-        "B: --brief に差ありも1行で出る",
-        rc == 10 and out.count("原典に差あり") == 1,
+        "B: --brief also prints differs on one line",
+        rc == 10 and out.count("source differs") == 1,
         (rc, out),
     )
     argc = []
@@ -1210,21 +1213,21 @@ def self_test() -> int:
         except SystemExit as ex:
             argc.append(ex.code)
     check(
-        "B: 不正な --stale-months・--today・--json と --brief の併用は rc=2",
+        "B: invalid --stale-months, --today, and --json with --brief give rc=2",
         argc == [2] * 6,
         argc,
     )
     rc, out, err, g = cli(["--offline"], inject_today=False)
     check(
-        "B: --today を省くと実行日（実際の日付）で評価する",
-        out.startswith(f"原典の最新版確認（{datetime.date.today().isoformat()}"),
+        "B: without --today, evaluated on the run date (the actual date)",
+        out.startswith(f"Latest-edition check of sources ({datetime.date.today().isoformat()}"),
         (rc, out[:60]),
     )
 
-    # --- 低6: 外部テキストの無害化 ---
+    # --- low-6: sanitizing external text ---
     evil = "a\x85b\u202ec\u200bd\u2066e\ufeffg\x1b[31m\n\u2069"
     check(
-        "無害化: C1制御・方向制御・ゼロ幅・BOM・ESC・改行を空白にする",
+        "sanitize: C1 controls, direction controls, zero-width, BOM, ESC and newlines become spaces",
         clean(evil) == "a b c d e g [31m"
         and not UNSAFE_RE.search(clean(evil))
         and clean("\u200f\u200e") == "",
@@ -1238,7 +1241,7 @@ def self_test() -> int:
         run(real, fake({au: js([bad_rel, *base_rel])}), False, ["asvs"], today)
     )
     check(
-        "無害化: リリースの名前・本文の不可視文字は出力に残らない",
+        "sanitize: invisible characters in release name and body do not remain in the output",
         r["status"] == "diff"
         and not UNSAFE_RE.search(
             r["details"]["release_name"] + r["details"]["notes_excerpt"]
@@ -1250,7 +1253,7 @@ def self_test() -> int:
         {"name": "Evil\u202e_Cheat_Sheet.md", "type": "file"},
         {"name": "A B_Cheat_Sheet.md", "type": "file"},
         {"name": "x\x1b[0m_Cheat_Sheet.md", "type": "file"},
-        {"name": "日本語_Cheat_Sheet.md", "type": "file"},
+        {"name": "日本語_Cheat_Sheet.md", "type": "file"},  # non-ASCII name (must be rejected)
         {"name": "Good-Name.v2_Cheat_Sheet.md", "type": "file"},
     ]
     r, _ = runone(
@@ -1258,12 +1261,12 @@ def self_test() -> int:
         {ku: js([{"name": x + ".md", "type": "file"} for x in sheets] + odd)},
     )
     check(
-        "無害化: シート名は [A-Za-z0-9_.-]+ に合うものだけ採用する（他は無視）",
+        "sanitize: only sheet names matching [A-Za-z0-9_.-]+ are taken (others ignored)",
         r["status"] == "diff" and r["details"]["added"] == ["Good-Name.v2_Cheat_Sheet"],
         r["details"],
     )
 
-    # --- 低7: CWEの順位表の解釈 ---
+    # --- low-7: interpreting the CWE ranking table ---
     def table_r(pairs):
         rows = "".join(
             f'<tr><td style="x"><b>{rk}</b></td>\n'
@@ -1279,32 +1282,32 @@ def self_test() -> int:
     two = list(enumerate(old_rank, 1))
     r = cwe_diff(table_r(two + [(26, "CWE-5000"), (27, "CWE-5001")]))
     check(
-        "CWE順位表: 26件以上は順位1〜25だけ採用（26位以降を追加にしない）",
+        "CWE ranking table: with 26 or more rows only ranks 1-25 are taken (rank 26 and below are not additions)",
         r["status"] == "diff"
-        and not any(c.startswith("追加") for c in r["changes"])
-        and any("同じ" in c for c in r["changes"]),
+        and not any(c.startswith("added") for c in r["changes"])
+        and any("same as" in c for c in r["changes"]),
         r["changes"],
     )
     for name, pairs in (
-        ("順位が重複", two[:3] + [(3, "CWE-5000")] + two[4:]),
-        ("順位が欠落（24件）", two[:24]),
-        ("CWE番号が重複", two[:24] + [(25, old_rank[0])]),
-        ("順位が欠落して26位が混ざる", two[:24] + [(26, "CWE-5000")]),
+        ("duplicate rank", two[:3] + [(3, "CWE-5000")] + two[4:]),
+        ("missing rank (24 rows)", two[:24]),
+        ("duplicate CWE number", two[:24] + [(25, old_rank[0])]),
+        ("missing rank with rank 26 mixed in", two[:24] + [(26, "CWE-5000")]),
     ):
         r = cwe_diff(table_r(pairs))
         check(
-            f"CWE順位表: {name}は偽の追加・除外を出さず「確認できず（順位表を解釈できない）」",
+            f"CWE ranking table: {name} gives no false additions/removals, only 'could not be checked (cannot interpret the ranking table)'",
             r["status"] == "diff"
             and any(
-                "順位表は確認できず（順位表を解釈できない" in c for c in r["changes"]
+                "ranking table could not be checked (cannot interpret the ranking table" in c for c in r["changes"]
             )
             and not any(
-                c.startswith(("追加:", "除外:", "順位変動:")) for c in r["changes"]
+                c.startswith(("added:", "removed:", "rank change:")) for c in r["changes"]
             ),
             r["changes"],
         )
 
-    # --- 低7: IPAに新しい版の言及があれば「要確認」（差ありにはしない） ---
+    # --- low-7: a mention of a newer IPA edition gives "needs checking" (not differs) ---
     r, _ = runone(
         "ipa",
         {
@@ -1314,7 +1317,7 @@ def self_test() -> int:
         },
     )
     check(
-        "IPA: 日本語版より新しい「第N版」の言及は要確認を添える（状態は一致のまま）",
+        "IPA: a mention of an edition newer than the Japanese edition attaches needs checking (status stays match)",
         r["status"] == "same" and r["hints"] and "改訂第8版" in r["hints"][0],
         r,
     )
@@ -1334,43 +1337,43 @@ def self_test() -> int:
         )
     )
     check(
-        "IPA: 要確認は出力に「要確認:」として出る",
-        "要確認: ページに改訂第8版" in txt,
+        "IPA: needs checking appears in the output as \"needs checking:\"",
+        "needs checking: the page mentions 改訂第8版" in txt,
         txt,
     )
     r, _ = runone("ipa", {iu: ipa("2021年3月31日改訂第7版第4刷公開")})
-    check("IPA: 古い版の言及だけなら要確認は付かない", r["hints"] == [], r["hints"])
+    check("IPA: mentions of older editions only give no needs checking", r["hints"] == [], r["hints"])
 
-    # --- 低9: 確認日の根拠 ---
+    # --- low-9: origin of the confirmation date ---
     out_ = run(real, fake({}), True, None, today)
     txt = render(out_)
     br = brief(run(real, fake({}), True, None, datetime.date(2030, 1, 1)))
     jr = {x["key"]: x for x in out_["results"]}
     check(
-        "確認日の根拠: introduced には「（導入日。人の確認ではない）」を付け、human には付けない",
-        "最終確認日" not in txt.split("[確認せず] IPA")[0].split("OWASP ASVS")[0]
+        "confirmation-date origin: introduced gets the introduction-date note, human does not",
+        "last confirmed on" not in txt.split("[not checked] IPA")[0].split("OWASP ASVS")[0]
         and txt.count(INTRODUCED) == 2
-        and "確認日 2026-09-02。" in txt
+        and "confirmed on 2026-09-02;" in txt
         and jr["ipa"]["confirmed_basis"] == "introduced"
         and jr["ipa"]["stale"]["confirmed_basis"] == "introduced"
         and jr["asvs"]["confirmed_basis"] == "human",
         txt,
     )
     check(
-        "確認日の根拠: --brief（確認日が古い）にも導入日の注記が出る（humanには出ない）",
-        br.count(INTRODUCED) == 2 and "ASVS: 確認日が古い（確認日 2026-09-02。" in br,
+        "confirmation-date origin: --brief (stale confirmation date) also shows the introduction-date note (not for human)",
+        br.count(INTRODUCED) == 2 and "ASVS: stale confirmation date (confirmed on 2026-09-02;" in br,
         br,
     )
     rc, out, err, g = cli(["--offline", "--json", "--today", "2026-10-12"])
     dj = json.loads(out)
     check(
-        "確認日の根拠: --json に confirmed_basis が出る",
+        "confirmation-date origin: --json contains confirmed_basis",
         [x["confirmed_basis"] for x in dj["results"]]
         == ["human", "human", "introduced", "introduced"],
         out[:200],
     )
 
-    # --- 中3: 実行全体の締め切り ---
+    # --- mid-3: overall deadline for the run ---
     class Clock:
         t = 0.0
 
@@ -1395,46 +1398,46 @@ def self_test() -> int:
 
     rc, out, seen = dl_run(["--today", "2026-10-12"], 50, ok_table)
     check(
-        "締め切り(90秒): 超えたら残りの原典は「確認できず（全体の時間切れ）」・通信しない",
+        "deadline (90 s): when exceeded, the remaining sources are 'could not check (overall deadline exceeded)' with no requests",
         rc == 0
         and len(seen) == 2
-        and out.count("[一致]") == 2
-        and out.count("[確認できず]") == 2
-        and out.count("全体の時間切れ") == 2,
+        and out.count("[match]") == 2
+        and out.count("[could not check]") == 2
+        and out.count("overall deadline exceeded") == 2,
         (rc, out, seen),
     )
     rc, out, seen = dl_run(["--today", "2026-10-12"], 50, ok_table, doc=stale_doc())
     check(
-        "締め切り: 時間切れでも確認日の経過(B)は全て評価する（rc=11）",
+        "deadline: confirmation-date age (B) is evaluated for all even after the deadline (rc=11)",
         rc == 11
-        and out.count("[警告] 確認日が古い") == 4
-        and out.count("全体の時間切れ") == 2,
+        and out.count("[warning] stale confirmation date") == 4
+        and out.count("overall deadline exceeded") == 2,
         (rc, out),
     )
     rc, out, seen = dl_run(["--deadline", "30", "--today", "2026-10-12"], 25, ok_table)
     check(
-        "締め切り: 個別の timeout は残り時間に切り詰める（20秒→残り5秒）",
-        [t for _, t in seen] == [20.0, 5.0] and out.count("全体の時間切れ") == 2,
+        "deadline: the per-request timeout is cut down to the time left (20 s -> 5 s left)",
+        [t for _, t in seen] == [20.0, 5.0] and out.count("overall deadline exceeded") == 2,
         seen,
     )
     rc, out, seen = dl_run(["--deadline", "5", "--timeout", "20"], 1, ok_table)
     check(
-        "締め切り: 間に合うなら全て取得し、timeout は残り時間（5・4・3・2秒）に切り詰める",
-        [t for _, t in seen] == [5.0, 4.0, 3.0, 2.0] and "全体の時間切れ" not in out,
+        "deadline: if in time, all are retrieved, with the timeout cut down to the time left (5, 4, 3, 2 s)",
+        [t for _, t in seen] == [5.0, 4.0, 3.0, 2.0] and "overall deadline exceeded" not in out,
         seen,
     )
     rc, out, seen = dl_run(["--today", "2026-10-12"], 1, ok_table)
     check(
-        "締め切り: 既定は90秒（4件で4秒なら時間切れなし。timeoutは20秒のまま）",
+        "deadline: default is 90 s (4 sources in 4 s do not exceed it; timeout stays 20 s)",
         len(seen) == 4
         and {t for _, t in seen} == {20.0}
-        and "全体の時間切れ" not in out,
+        and "overall deadline exceeded" not in out,
         seen,
     )
     rc, out, seen = dl_run(["--deadline", "1", "--today", "2026-10-12"], 5, ok_table)
     check(
-        "締め切り: 最初の取得で超えたら残り3件は通信しない",
-        len(seen) == 1 and out.count("全体の時間切れ") == 3,
+        "deadline: exceeded by the first retrieval, the remaining 3 make no requests",
+        len(seen) == 1 and out.count("overall deadline exceeded") == 3,
         (seen, out),
     )
     argc = []
@@ -1450,37 +1453,37 @@ def self_test() -> int:
             argc.append(0)
         except SystemExit as ex:
             argc.append(ex.code)
-    check("締め切り: 不正な --deadline は rc=2", argc == [2] * 4, argc)
-    check("締め切り: 既定は90秒", parse_args([]).deadline == 90.0 and DEADLINE < 120)
+    check("deadline: invalid --deadline gives rc=2", argc == [2] * 4, argc)
+    check("deadline: default is 90 s", parse_args([]).deadline == 90.0 and DEADLINE < 120)
 
-    # 想定外の例外（コードの前提が崩れた応答）でも Traceback にしない
+    # No traceback even for an unexpected exception (a response that breaks the code's assumptions)
     r, _ = runone("asvs", {au: js([{"tag_name": 5, "draft": False}, "x", None])})
     check(
-        "想定外の要素だけの応答は確認できず（Tracebackにしない）",
+        "a response with only unexpected elements means could not check (no traceback)",
         r["status"] == "unknown",
         r,
     )
     r, _ = runone("asvs", {au: ValueError("boom")})
     check(
-        "想定外の例外は確認できず（種別を出す）",
+        "an unexpected exception means could not check (type is shown)",
         r["status"] == "unknown" and "ValueError" in r["reason"],
         r,
     )
-    # 外部のテキストの無害化
+    # Sanitizing external text
     r, _ = runone(
         "asvs", {au: js([rel("v5.1.0_release", body="a\x1b[31m\n\n" + "x" * 2000)])}
     )
     ex = r["details"]["notes_excerpt"]
     check(
-        "リリースノートの抜粋は1行・制御文字なし・長さ制限",
+        "release notes excerpt is one line, without control characters, length-limited",
         "\n" not in ex and "\x1b" not in ex and len(ex) <= EXCERPT,
         len(ex),
     )
-    # 同梱の VERSIONS.json: 検証を通ること（冒頭）と、--offline が rc 0 か 11 になることだけを確かめる
+    # Bundled VERSIONS.json: only checks that it passes validation (at the top) and that --offline gives rc 0 or 11
     rc, out, err, g = cli(["--offline"], versions=real_path)
     check(
-        "同梱の VERSIONS.json で --offline が rc 0 か 11（通信しない）",
-        rc in (0, 11) and "[確認せず]" in out and not g.calls,
+        "bundled VERSIONS.json with --offline gives rc 0 or 11 (no requests)",
+        rc in (0, 11) and "[not checked]" in out and not g.calls,
         (rc, out[:200], err[:200]),
     )
     print("SELF-TEST", "OK" if not fails else f"NG({fails})")
@@ -1488,7 +1491,7 @@ def self_test() -> int:
 
 
 def _st_entry(main_globals, *args, **kwargs):
-    """本体のモジュールの名前（globals()）を写し、self_test を実行して戻り値を返す。"""
+    """Copy the names (globals()) of the main module, run self_test and return its result."""
     global _MAIN_FILE, _MAIN_GLOBALS
     g = globals()
     for k, v in main_globals.items():

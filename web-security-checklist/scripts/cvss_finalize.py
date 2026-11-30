@@ -1,29 +1,42 @@
 #!/usr/bin/env python3
-"""5f-2の③④（cvss-scoring.md「判定記録」）: 有効なメモ行からCVSSを一括算出し、確定行を追記する。
+"""Steps (3) and (4) of 5f-2 (cvss-scoring.md "Judgement record"): compute CVSS in one batch from the valid memo rows and append the final rows.
 
 Usage:
-  python3 cvss_finalize.py --work WORK raw     # ③ 主ベクターと別案を calculate_cvss.py で算出し cvss-raw-output.jsonl へ
-  python3 cvss_finalize.py --work WORK final   # ④ sbs・band・attn・grp・v4diff を埋めた確定行を cvss-decisions.jsonl へ
-  python3 cvss_finalize.py --work WORK number [--force]  # 最終番号 final.json（make_idmap.py の --final）
+  python3 cvss_finalize.py --work WORK raw     # (3) compute the main vector and alternatives with calculate_cvss.py into cvss-raw-output.jsonl
+  python3 cvss_finalize.py --work WORK final [--lang ja|en]  # (4) append final rows with sbs, band, attn, grp, v4diff to cvss-decisions.jsonl
+  python3 cvss_finalize.py --work WORK number [--force]  # final numbering final.json (the --final of make_idmap.py)
   python3 cvss_finalize.py --self-test
 
-WORK は`cvss-decisions.jsonl`の保存先。対象は各`tmp`の有効行（最大rev）がメモ行（`st:"memo"`）のもの。
-raw: 主ベクター（v3・v4）を1回、`borderline`の各メトリクスについて別案（主ベクターの当該1メトリクスを
-`m3`の5要素目の`alt`に差し替えたv3.1）を1回ずつ算出し、`check_cvss_decisions.py --append-raw`で追記する
-（逐次。並列に呼ばない）。メモ行の別案の`score`（"6.5/Medium"）と算出値が違えば`WARN: alt mismatch`を出す
-（rc0。メモ行を`rev+1`で直してから再実行する）。既に主行がある`tmp`は飛ばす。
-final: 各`tmp`の最後の主行と別案行から次を決め、確定行を`check_cvss_decisions.py --append`で追記する。
-- `band`: v3.1の`base_severity`（環境メトリクスは扱わない）。None→Low。v3.1が算出エラーなら確定行を書かずNG。
-- `sbs`: 別案のいずれかでv3.1の帯が変われば true。
-- `v4diff`: v3.1の帯とv4.0の`severity`（None→Low）が違い、両方算出できたときだけ。`cause`は`v4map`が`std`なら
-  `spec`、それ以外は`judgment`。`why`はv4.0で既定値でない（AT:P・UI:P/A・SC/SI/SAがN以外）メトリクス名と帯。
-  `spec`の妥当性（版の基準の違いで説明できるか）は判断を含むので、`why`を読んで違えばArbiterが`rev+1`で直す。
-- `attn`: sbs か v4diff.cause=judgment なら high、`borderline`が空でなければ low、ほかは none（`attn_why`付き）。
-- `grp`: `<type>|<CWE番号の昇順>`（同一CWE・同一類型は同名。例 `表外|CWE-20,CWE-770`）。
-- `rev`は既存の最大+1、`st:"final"`・`by:"arbiter"`・`calc:"std"`・`id`/`raw`はnull（`--fill-ids`で後埋め）。
-number: `members.json`の各項目を、確定行の`band`（Critical→Low）、v3.1の基準値の降順、`members.json`の順で
-並べて`5.1`から振り、`final.json`（`{"F1":"5.2"}`）に書く。確定行か主行が無い項目があればNG。既存なら`--force`が無い限りrc2。
-出力は件数と WARN/NG の行だけ。Stdlib only, Python 3.9+（算出は calculate_cvss.py の依存が要る）.
+WORK holds `cvss-decisions.jsonl`. Targets: each `tmp` whose valid row (highest rev) is a memo row (`st:"memo"`).
+raw: compute the main vector (v3 and v4) once and, for each metric in `borderline`, the alternative once (v3.1 with
+that one metric of the main vector replaced by the `alt` in the fifth element of `m3`), and append them with
+`check_cvss_decisions.py --append-raw` (sequentially; do not call it in parallel). If an alternative's `score` in the
+memo row ("6.5/Medium") differs from the calculated value, print `WARN: alt mismatch` (rc0; fix the memo row with
+`rev+1` and run again). A `tmp` that already has a main row is skipped. A `v4` of `not-computed` (canonical value; the
+legacy `未算出` is accepted, enums.py) is not computed.
+final: from the last main row and the alternative rows of each `tmp`, decide the following and append the final rows
+with `check_cvss_decisions.py --append`.
+- `band`: `base_severity` of v3.1 (environmental metrics are not handled). None -> Low. If v3.1 failed to compute, NG and
+  no final row.
+- `sbs`: true if any alternative changes the v3.1 band.
+- `v4diff`: only when the v3.1 band and the v4.0 `severity` (None -> Low) differ and both were computed. `cause` is
+  `spec` when `v4map` is `std`, else `judgment`. `why` names the v4.0 metrics with non-default values (AT:P, UI:P/A,
+  SC/SI/SA other than N) and the bands. Whether `spec` is valid (explainable by the difference between the versions'
+  criteria) involves judgment, so the Arbiter reads `why` and corrects it with `rev+1` if it is wrong.
+- `attn`: high if sbs or v4diff.cause=judgment, low if `borderline` is not empty, else none (with `attn_why`).
+- `grp`: `<type>|<CWE numbers ascending>` (the same name for the same CWE and the same type; e.g. `off-table|CWE-20,CWE-770`;
+  `off-table` [outside the baseline table] is the default type; the type is canonicalized, so a legacy `表外`
+  gives `off-table` too).
+- `rev` is the existing maximum + 1, `st:"final"`, `by:"arbiter"`, `calc:"std"`, `id`/`raw` null (filled in later by
+  `--fill-ids`).
+The notes `v4diff.why` and `attn_why` are written in the report language (`--lang`, else report_lang in
+WORK/run-config.json, else en).
+number: sort the items of `members.json` by the final row's `band` (Critical -> Low), then findings that are not
+unused before unused ones (final row `unused`; finding-final.md 5f "Ordering (unused findings)"), the v3.1 base score
+descending and the order of `members.json`, number them from `5.1` and write `final.json` (`{"F1":"5.2"}`). NG if an item has no
+final row or main row. An existing file gives rc2 unless `--force`.
+Output is only the counts and the WARN/NG lines. Stdlib only, Python 3.9+ (computing needs the dependencies of
+calculate_cvss.py).
 """
 import argparse
 import json
@@ -34,6 +47,13 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import report_i18n as I  # noqa: E402
+from report_i18n import T  # noqa: E402
+from enums import canon  # noqa: E402
+
+UNCALC = "not-computed"  # canonical "not calculated" value of the record (legacy 未算出 via enums.canon)
+OFF_TABLE = "off-table"  # canonical default `type` (outside the baseline table; legacy 表外)
 V4_NONDEFAULT = (("AT", "N"), ("UI", "N"), ("SC", "N"), ("SI", "N"), ("SA", "N"))
 
 
@@ -98,7 +118,7 @@ def do_raw(work):
     ng, warn, n_main, n_alt = [], [], 0, 0
     for o in todo:
         tmp = o["tmp"]
-        rc, out, err = calc(o["v3"], o.get("v4") if o.get("v4") and o.get("v4") != "未算出" else None)
+        rc, out, err = calc(o["v3"], o.get("v4") if o.get("v4") and canon(o.get("v4")) != UNCALC else None)
         if rc != 0 or not out.strip().startswith("{"):
             ng.append("%s: calculate_cvss.py rc%d %s" % (tmp, rc, (err or out).strip()[:200]))
             continue
@@ -144,7 +164,7 @@ def v4_nondefault(v4):
     return out
 
 
-def final_row(o, mains, alts, rev):
+def final_row(o, mains, alts, rev, lang="ja"):
     raw = mains[-1]["raw"]
     v3, v4 = raw.get("v3") or {}, raw.get("v4") or {}
     if "error" in v3 or "base_severity" not in v3:
@@ -155,26 +175,27 @@ def final_row(o, mains, alts, rev):
     f = {k: v for k, v in o.items() if k not in ("seq", "ts", "rev_why")}
     cwes = sorted({str(c) for c in o.get("cwe") or []}, key=lambda c: int(re.sub(r"\D", "", c) or 0))
     f.update(rev=rev, st="final", by="arbiter", id=None, raw=None, calc="std", band=b3, sbs=sbs,
-             grp="%s|%s" % (o.get("type") or "表外", ",".join(cwes)))
+             grp="%s|%s" % (canon(o.get("type")) or OFF_TABLE, ",".join(cwes)))
     f.pop("v4diff", None)
     if "error" not in v4 and "severity" in v4:
         b4 = band(v4["severity"])
         if b4 != b3:
             cause = "spec" if o.get("v4map") == "std" else "judgment"
             names = v4_nondefault(o.get("v4"))
-            f["v4diff"] = {"cause": cause, "why": "%s（v3.1:%s→v4.0:%s）" % (
-                "・".join(names) if names else "VC/VI/VAの算定式の違い", b3, b4)}
+            f["v4diff"] = {"cause": cause, "why": T("cf.why", lang, names=T("cf.names_sep", lang).join(names) if names
+                                                     else T("cf.why_formula", lang), b3=b3, b4=b4)}
     if sbs or f.get("v4diff", {}).get("cause") == "judgment":
-        f["attn"], f["attn_why"] = "high", "別案でv3.1の帯が変わる" if sbs else "v4.0との帯の差の原因が判断"
+        f["attn"], f["attn_why"] = "high", T("cf.attn_sbs", lang) if sbs else T("cf.attn_v4", lang)
     elif o.get("borderline"):
-        f["attn"], f["attn_why"] = "low", "迷・例外・逸脱のメトリクスあり（%s）" % ",".join(o["borderline"])
+        f["attn"], f["attn_why"] = "low", T("cf.attn_border", lang, m=",".join(o["borderline"]))
     else:
         f["attn"] = "none"
         f.pop("attn_why", None)
     return f, None
 
 
-def do_final(work):
+def do_final(work, lang=None):
+    lang = I.report_lang(work, lang)
     path = os.path.join(work, "cvss-decisions.jsonl")
     dec = load(path)
     raws = {}
@@ -195,7 +216,7 @@ def do_final(work):
         if missing:
             ng.append("%s: no alt row for %s" % (tmp, ",".join(sorted(missing))))
             continue
-        f, err = final_row(o, mains, alts, revs[tmp] + 1)
+        f, err = final_row(o, mains, alts, revs[tmp] + 1, lang)
         if err:
             ng.append("%s: %s" % (tmp, err))
             continue
@@ -231,7 +252,8 @@ def numbering(members, dec, raws):
         if not o or o.get("st") != "final" or not mains:
             ng.append("%s (%s): no final row or main raw row" % (u, tmp))
             continue
-        keys[u] = (BAND_ORDER.get(o.get("band"), 9), -float(mains[-1]["raw"].get("v3", {}).get("base_score") or 0), i)
+        keys[u] = (BAND_ORDER.get(o.get("band"), 9), 1 if o.get("unused") else 0,  # unused last in their band
+                   -float(mains[-1]["raw"].get("v3", {}).get("base_score") or 0), i)
     order = sorted(keys, key=keys.get)
     return {u: "5.%d" % k for k, u in enumerate(order, 1)}, ng
 
@@ -267,14 +289,25 @@ def self_test():
     alts = [{"kind": "alt", "of": "AC", "raw": {"v3": {"base_score": 5.9, "base_severity": "Medium"}}}]
     f, err = final_row(o, mains, alts, 2)
     assert err is None and f["band"] == "High" and f["sbs"] is True and f["attn"] == "high", f
-    assert f["grp"] == "表外|CWE-89" and f["rev"] == 2 and f["st"] == "final" and "seq" not in f, f
+    assert f["grp"] == "off-table|CWE-89" and f["rev"] == 2 and f["st"] == "final" and "seq" not in f, f
     assert f["v4diff"] == {"cause": "spec", "why": "AT:P（v3.1:High→v4.0:Medium）"}, f
     o2 = dict(o, borderline=[], v4map="AT:Pを逸脱", type="防御不足")
     f, _ = final_row(o2, mains, [], 2)
     assert f["sbs"] is False and f["attn"] == "high" and f["v4diff"]["cause"] == "judgment" and f["grp"] == "防御不足|CWE-89", f
+    f, _ = final_row(dict(o, type="off-table"), mains, alts, 2)
+    assert f["grp"] == "off-table|CWE-89", f  # canonical and legacy type give the same group
+    assert canon("未算出") == UNCALC and canon(UNCALC) == UNCALC
     mains0 = [{"raw": {"v3": {"base_score": 0.0, "base_severity": "None"}, "v4": {"error": "x"}}}]
     f, _ = final_row(dict(o, borderline=[]), mains0, [], 2)
     assert f["band"] == "Low" and "v4diff" not in f and f["attn"] == "none", f
+    f, _ = final_row(o, mains, alts, 2, "ja")
+    assert f["attn_why"] == "別案でv3.1の帯が変わる", f
+    f, _ = final_row(o, mains, alts, 2, "en")
+    assert f["attn_why"] == "an alternative changes the v3.1 band" and f["v4diff"]["why"] == "AT:P (v3.1:High→v4.0:Medium)", f
+    f, _ = final_row(dict(o2, v4="CVSS:4.0/AV:N/AT:N/UI:N/SC:N/SI:N/SA:N"), mains, [], 2, "en")
+    assert f["v4diff"]["why"] == "difference in the VC/VI/VA formula (v3.1:High→v4.0:Medium)", f
+    f, _ = final_row(dict(o, borderline=["AC"]), mains, [dict(alts[0], raw={"v3": {"base_severity": "High"}})], 2, "en")
+    assert f["attn"] == "low" and f["attn_why"] == "metrics marked uncertain/exception/deviation (AC)", f
     f, err = final_row(o, [{"raw": {"v3": {"error": "bad"}}}], [], 2)
     assert f is None and "not calculated" in err
     assert swap("CVSS:3.1/AV:N/AC:L/PR:N", "AC", "H") == "CVSS:3.1/AV:N/AC:H/PR:N"
@@ -287,7 +320,7 @@ def self_test():
         import io
         old, sys.stdout = sys.stdout, io.StringIO()
         try:
-            rc = do_final(d)
+            rc = do_final(d, "ja")
             out = sys.stdout.getvalue()
         finally:
             sys.stdout = old
@@ -301,6 +334,12 @@ def self_test():
     assert not ng and fin == {"F2": "5.1", "F3": "5.2", "F1": "5.3"}, fin
     fin, ng = numbering(mem, dec2[:2], rw)
     assert ng and "F3" in ng[0], ng
+    # an unused finding goes after the in-use findings of its band even with a higher score (DVNA run 3 ja: 5.67/5.68)
+    dec3 = [dict(dec2[0]), dict(dec2[1]), dict(dec2[2], unused=True)]
+    fin, ng = numbering(mem, dec3, rw)
+    assert not ng and fin == {"F2": "5.1", "F1": "5.2", "F3": "5.3"}, fin
+    fin, ng = numbering(mem, [dict(dec2[0]), dict(dec2[1], unused=True), dict(dec2[2])], rw)
+    assert not ng and fin == {"F2": "5.1", "F3": "5.2", "F1": "5.3"}, fin  # the band does not change for unused findings
     print("self-test OK")
     return 0
 
@@ -310,6 +349,7 @@ def main(argv=None):
     ap.add_argument("step", nargs="?", choices=("raw", "final", "number"))
     ap.add_argument("--work")
     ap.add_argument("--force", action="store_true")
+    I.add_lang_arg(ap)
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
@@ -318,7 +358,7 @@ def main(argv=None):
         ap.error("--work and raw|final|number are required")
     if a.step == "number":
         return do_number(a.work, a.force)
-    return do_raw(a.work) if a.step == "raw" else do_final(a.work)
+    return do_raw(a.work) if a.step == "raw" else do_final(a.work, a.lang)
 
 
 if __name__ == "__main__":

@@ -8,11 +8,11 @@
   "conditions": {
     "M1-DB": {
       "source": "SKILL.md",
-      "text": "データベースを"
+      "text": "involves a database"
     },
     "M1-SCA": {
       "source": "SKILL.md",
-      "text": "依存関係チェックが必要な場合"
+      "text": "If a dependency check is needed"
     },
     "M1-LANG": {
       "source": "SKILL.md",
@@ -20,47 +20,47 @@
     },
     "M1-COMMON": {
       "source": "SKILL.md",
-      "text": "迷ったとき"
+      "text": "when in doubt"
     },
     "M2-A": {
       "source": "SKILL.md",
-      "text": "該当カテゴリが5個以上"
+      "text": "5 or more applicable categories"
     },
     "M2-B": {
       "source": "SKILL.md",
-      "text": "レポートのファイル保存を求められた"
+      "text": "saving the report to a file is requested"
     },
     "M2-C": {
       "source": "SKILL.md",
-      "text": "出典別ファイルの追加保存を求められた"
+      "text": "additional by-source files are requested"
     },
     "M2-D": {
       "source": "SKILL.md",
-      "text": "設計書の候補を手順1で1回だけ探し"
+      "text": "Search once in step 1 for design document candidates"
     },
     "G2-CAND": {
       "source": "references/modes/mode3-full-audit.md",
-      "text": "1件でもあれば"
+      "text": "if there is at least one"
     },
     "ROLE-FIELDS-PASSED": {
       "source": "references/pipeline/finding-final.md",
-      "text": "design-fields.md`を渡したとき"
+      "text": "design-fields.md` is passed"
     },
     "R1-DB": {
       "source": "references/modes/mode3-full-audit.md",
-      "text": "DB関連なら"
+      "text": "for DB-related categories"
     },
     "R1-LANG": {
       "source": "references/modes/mode3-full-audit.md",
-      "text": "検出した`lang/*.md`"
+      "text": "the detected `lang/*.md`"
     },
     "R1-DEP": {
       "source": "references/modes/mode3-full-audit.md",
-      "text": "依存関係管理カテゴリでは"
+      "text": "for the Dependency / SCA category"
     },
     "RB-NEEDED": {
       "source": "references/pipeline/finding-pipeline.md",
-      "text": "必要なら references/checklists/database/_index.md"
+      "text": "if needed, references/checklists/database/_index.md"
     }
   },
   "modes": {
@@ -177,6 +177,10 @@
               "condition_id": "M2-B"
             },
             {
+              "file": "references/modes/report-style-<report_lang>.md",
+              "condition_id": "M2-B"
+            },
+            {
               "file": "references/modes/mode3-html.md",
               "condition_id": "M2-C"
             },
@@ -185,7 +189,7 @@
               "condition_id": "M2-C"
             },
             {
-              "file": "assets/templates/report_template_by_source.md",
+              "file": "assets/templates/<report_lang>/report_template_by_source.md",
               "condition_id": "M2-C"
             },
             {
@@ -318,7 +322,8 @@
           "name": "G5",
           "required": [
             "references/modes/mode3-report.md",
-            "assets/templates/report_template.md"
+            "assets/templates/<report_lang>/report_template.md",
+            "references/modes/report-style-<report_lang>.md"
           ],
           "conditional": [],
           "gate": "G5",
@@ -349,7 +354,7 @@
           "name": "G7",
           "required": [
             "references/modes/mode3-by-source.md",
-            "assets/templates/report_template_by_source.md"
+            "assets/templates/<report_lang>/report_template_by_source.md"
           ],
           "conditional": [],
           "gate": "G7",
@@ -537,7 +542,7 @@
           "scope": "full"
         },
         {
-          "file": "assets/templates/report_template.md",
+          "file": "assets/templates/<report_lang>/report_template.md",
           "condition_id": null,
           "scope": "full"
         }
@@ -559,7 +564,7 @@
           "scope": "full"
         },
         {
-          "file": "assets/templates/report_template.md",
+          "file": "assets/templates/<report_lang>/report_template.md",
           "condition_id": null,
           "scope": "full"
         }
@@ -631,73 +636,73 @@
     "orchestrator": {
       "mode1": {
         "basis": "required",
-        "bytes": 29787
+        "bytes": 29623
       },
       "mode2": {
         "basis": "required",
-        "bytes": 86308
+        "bytes": 86079
       },
       "mode2:M4": {
         "basis": "required",
-        "bytes": 170376
+        "bytes": 173888
       },
       "mode3:G0": {
         "basis": "required",
-        "bytes": 62940
+        "bytes": 61592
       },
       "mode3:R1": {
         "basis": "required",
-        "bytes": 62940
+        "bytes": 61592
       },
       "mode3:G1": {
         "basis": "required",
-        "bytes": 86839
+        "bytes": 87135
       },
       "mode3:G2": {
         "basis": "required",
-        "bytes": 86839
+        "bytes": 87135
       },
       "mode3:G3": {
         "basis": "required",
-        "bytes": 207591
+        "bytes": 211729
       },
       "mode3:G5": {
         "basis": "required",
-        "bytes": 264293
+        "bytes": 275695
       },
       "mode3:G6": {
         "basis": "required",
-        "bytes": 277122
+        "bytes": 289076
       },
       "mode3:G7": {
         "basis": "required",
-        "bytes": 296245
+        "bytes": 311350
       }
     },
     "roles": {
       "RED": {
         "basis": "worst",
-        "bytes": 57924
+        "bytes": 57222
       },
       "BLUE": {
         "basis": "worst",
-        "bytes": 57924
+        "bytes": 57222
       },
       "AUDIT5E": {
         "basis": "worst",
-        "bytes": 15927
+        "bytes": 17382
       },
       "P7-AUDIT": {
         "basis": "worst",
-        "bytes": 8905
+        "bytes": 9936
       },
       "WRITER": {
         "basis": "worst",
-        "bytes": 90058
+        "bytes": 92390
       },
       "CVSS-JUDGE": {
         "basis": "worst",
-        "bytes": 90058
+        "bytes": 92390
       },
       "DESIGN": {
         "basis": "worst",
@@ -705,15 +710,15 @@
       },
       "BUILDER": {
         "basis": "worst",
-        "bytes": 8905
+        "bytes": 9936
       },
       "SYNTH": {
         "basis": "worst",
-        "bytes": 38221
+        "bytes": 40437
       },
       "SCA-SYNTH": {
         "basis": "worst",
-        "bytes": 15535
+        "bytes": 16452
       },
       "MECH": {
         "basis": "worst",

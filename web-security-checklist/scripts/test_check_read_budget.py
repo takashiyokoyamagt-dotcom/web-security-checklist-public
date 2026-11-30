@@ -57,11 +57,11 @@ class Fixture(unittest.TestCase):
         self.assertEqual(out["problems"], [])
         by = {x["reader"]: x["bytes"] for x in out["readers"]}
         self.assertEqual(by["mode3:R1"] - by["mode3:G0"], 0)
-        self.assertEqual(by["mode3:G0"], 62940)  # P7モード2修正の後（旧63,288）
-        self.assertEqual(by["mode2"], 86308)  # トークン削減（2026-11-24）の後、旧86,416。手順4の前まで（ゲートM4の前。P7第5回修正の後、旧86,480）
-        self.assertEqual(by["mode2:M4"], 170376)  # トークン削減（2026-11-24）の後、旧170,484。ゲートM4の後の累計（finding-final.mdを含む。P7第5回修正の後、旧170,548）
-        self.assertEqual(by["mode3:G7"], 296245)  # cwe-top25.mdの補助の表にDBのCWE 21件を追加し、トークン削減をした後（296,262→。旧294,609。その前は294,618）
-        self.assertEqual(os.path.getsize(os.path.join(ROOT, "SKILL.md")), 15274)  # P6第2弾とレビュー修正で15293から変更（その前は15718）
+        self.assertEqual(by["mode3:G0"], 61592)  # fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 61,333)
+        self.assertEqual(by["mode2"], 86079)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 84,656). Up to step 4 (before gate M4)
+        self.assertEqual(by["mode2:M4"], 173888)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 172,438). Cumulative after gate M4
+        self.assertEqual(by["mode3:G7"], 311350)  # RED tier + 5b LOCAL 2026-11-30 (lowered); fixes-3 2026-11-30 (lowered); OWASP API Top 10 / NIST SP 800-63B-4 (2026-11-27; English edition: 306,896). G5 adds report-style-<report_lang>.md
+        self.assertEqual(os.path.getsize(os.path.join(ROOT, "SKILL.md")), 15501)  # English edition (2026-11-27; before: 15,274)
 
     def test_file_in_skill_md_missing_from_manifest(self):
         m = self.manifest()
@@ -82,7 +82,7 @@ class Fixture(unittest.TestCase):
         ng = self.run_check(m)[0]
         self.has(ng, "mode2-gate")
         self.has(ng, "mode2-gate-token")
-        self.edit("SKILL.md", "と`references/cvss/cvss-scoring.md`（5fの判定基準", "と（5fの判定基準")
+        self.edit("SKILL.md", "and `references/cvss/cvss-scoring.md` (5f criteria", "and (5f criteria")
         self.has(self.run_check()[0], "mode2-gate")
         m = self.manifest()
         self.step(m, "2", "M4")["gate_token"][0]["value"] = "G3A-000000"
@@ -147,7 +147,7 @@ class Fixture(unittest.TestCase):
         self.has(self.run_check(m)[0], "structure")
 
     def test_skill_md_list_change_detected(self):
-        self.edit("SKILL.md", "- G6（手順6の前）: `references/modes/mode3-html.md`", "- G6（手順6の前）: `references/modes/mode3-html.md`, `references/checklists/database/sqli.md`")
+        self.edit("SKILL.md", "- G6 (before step 6): `references/modes/mode3-html.md`", "- G6 (before step 6): `references/modes/mode3-html.md`, `references/checklists/database/sqli.md`")
         self.has(self.run_check()[0], "gate-files-skill")
 
     def test_raised_budget_needs_reason(self):
@@ -197,6 +197,19 @@ class Fixture(unittest.TestCase):
         n, note = crb.size_of(ROOT, "references/lang/*.md")
         self.assertEqual(n, max(os.path.getsize(p) for p in [os.path.join(ROOT, "references", "lang", x) for x in os.listdir(os.path.join(ROOT, "references", "lang"))]))
         self.assertIn("largest", note)
+
+    def test_report_lang_entry_counts_larger_language(self):
+        rel = "assets/templates/<report_lang>/report_template.md"
+        n, note = crb.size_of(ROOT, rel)
+        sizes = [os.path.getsize(os.path.join(ROOT, "assets", "templates", lg, "report_template.md")) for lg in ("en", "ja")]
+        self.assertEqual(n, max(sizes))
+        self.assertIn("larger of en/ja", note)
+        os.remove(os.path.join(self.d, "references", "modes", "report-style-ja.md"))  # both languages must exist
+        self.has(self.run_check()[0], "missing-file")
+
+    def test_skill_md_g5_report_style_detected(self):
+        self.edit("SKILL.md", ", `references/modes/report-style-<report_lang>.md`\n", "\n")
+        self.has(self.run_check()[0], "gate-files-skill")
 
     def test_determinism(self):
         outs = []

@@ -1,19 +1,19 @@
-# 運用の確認依頼（OPS）
+# Operational verification requests (OPS)
 
-リポジトリでは確かめられない事項を、指摘ではなく確認依頼として報告書に載せる。対象アプリがDBを使う場合だけ出し、件数は10件までにする（該当が多いときは重大度目安の高い順）。同じ内容の重複は1件にまとめる。指摘（5節）にした事項は、ここに重ねて載せない。
+Put matters that cannot be confirmed from the repository into the report as verification requests, not findings. Include them only when the target application uses a DB, and include at most 10 (when many apply, in descending order of indicative severity). Combine duplicates of the same content into one. Do not repeat here matters that were reported as findings (section 5).
 
-| ID | 確認依頼 | 確認の方法の例 | 根拠 |
+| ID | Verification request | Example of how to verify | Basis |
 | --- | --- | --- | --- |
-| DB-OPS-01 | データベースの台帳（名前、所有者、置き場所、保存データの分類）があり、定期的に見直されているか | 台帳の文書と最終更新日 | ISM-1243 |
-| DB-OPS-02 | 本番DBの接続ユーザーに実際に付いている権限が、職務と最小権限に合っているか | `\du`・`SHOW GRANTS` の結果と権限の設計書の照合 | ISM-1255、ISM-1268 |
-| DB-OPS-03 | DBサーバの実際の待受アドレスと、適用済みのFW・セキュリティグループの規則が、設定ファイルどおりか | `ss -ltnp`、クラウドの規則の一覧 | ISM-1271、ISM-1272 |
-| DB-OPS-04 | DBサーバがWebサーバ・利用者の端末と別のホスト・ネットワークにあり、環境（本番・ステージング・開発）ごとに分離されているか | ネットワーク構成図、ホストの一覧 | ISM-1269、ISM-1270、ISM-1273 |
-| DB-OPS-05 | DB接続のTLSの版と暗号スイートが、組織の暗号の基準に合っているか | `pg_stat_ssl`、`SHOW STATUS LIKE 'Ssl_cipher'` | ISM-1277 |
-| DB-OPS-06 | データファイル・ダンプ・バックアップの実際のファイル権限と保管場所 | `ls -l` でのデータディレクトリの権限、バックアップの保管先 | ISM-1256 |
-| DB-OPS-07 | 非本番環境に本番データが無いか。ある場合は本番同等に保護し、マスキングしているか | ステージングのデータの出所の記録 | ISM-1274 |
-| DB-OPS-08 | DBの監査ログが実際に取得され、中央に集約され、保管期間が決まっているか | ログ基盤での直近のDBイベントの検索 | ISM-1537 |
-| DB-OPS-09 | 保存データの分類（機微度）が決まっており、分類に応じた保護が適用されているか | データ分類の文書 | ISM-0393 |
-| DB-OPS-10 | 稼働中のDBに既定・共有・未使用のアカウント（`postgres`・`root`・`sa`等）が残らず、既定のパスワードが変えてあるか | ユーザーの一覧と最終ログイン日時 | CWE-1392 |
-| DB-OPS-11 | DBサーバ・DBソフトの版がサポート中で、セキュリティ修正が当たっているか | `SELECT version()`、パッチ適用の記録 | CWE-1395 |
+| DB-OPS-01 | Is there a database register (name, owner, location, classification of stored data), and is it reviewed regularly? | The register document and its last update date | ISM-1243 |
+| DB-OPS-02 | Do the privileges actually held by the production DB connection users match the duties and least privilege? | Compare the output of `\du` / `SHOW GRANTS` with the privilege design document | ISM-1255, ISM-1268 |
+| DB-OPS-03 | Do the DB server's actual listening addresses and the applied firewall / security group rules match the configuration files? | `ss -ltnp`, the list of cloud rules | ISM-1271, ISM-1272 |
+| DB-OPS-04 | Is the DB server on a host and network separate from the web server and users' workstations, and separated per environment (production, staging, development)? | Network diagram, list of hosts | ISM-1269, ISM-1270, ISM-1273 |
+| DB-OPS-05 | Do the TLS version and cipher suites of DB connections meet the organization's cryptography standard? | `pg_stat_ssl`, `SHOW STATUS LIKE 'Ssl_cipher'` | ISM-1277 |
+| DB-OPS-06 | The actual file permissions and storage locations of data files, dumps and backups | Permissions of the data directory with `ls -l`, backup storage location | ISM-1256 |
+| DB-OPS-07 | Is there no production data in non-production environments? If there is, is it protected to the production level and masked? | Records of where the staging data came from | ISM-1274 |
+| DB-OPS-08 | Are DB audit logs actually collected and aggregated centrally, with a defined retention period? | Search for recent DB events in the logging platform | ISM-1537 |
+| DB-OPS-09 | Is a classification (sensitivity) of stored data defined, and is protection applied according to the classification? | Data classification document | ISM-0393 |
+| DB-OPS-10 | Are there no default, shared or unused accounts (`postgres`, `root`, `sa`, etc.) left in the running DB, and have default passwords been changed? | List of users and their last login times | CWE-1392 |
+| DB-OPS-11 | Are the versions of the DB server and DB software supported, with security fixes applied? | `SELECT version()`, patch application records | CWE-1395 |
 
-書き方: 報告書の確認依頼の表に、IDと確認依頼、その依頼を出した理由（リポジトリで見えたこと。例「compose で 5432 を公開している」）を1行ずつ書く。理由が無い依頼（一般論だけの依頼）は出さない。ただしDB-OPS-01は理由が無くても出してよい。
+How to write: In the verification request table of the report, write one row each with the ID, the verification request, and the reason the request was made (what was seen in the repository; example: "compose publishes 5432"). Do not include requests without a reason (requests based only on general statements). However, DB-OPS-01 may be included without a reason.

@@ -1,79 +1,78 @@
 <!--split:add-->
-# モード3 手順6（HTML Artifact）
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
+# Mode 3 step 6 (HTML Artifact)
+This file is a part moved out of SKILL.md. For the files that references in the text such as "mode 2 step N", "5a-5f", "mode 3 step N" and "section ..." point to, look them up in the required-reading lists of mode 2 and mode 3 and in the gate list (which file is responsible for what) in SKILL.md.
 GATE-TOKEN:G6-a54483
-本ファイルはゲートG6で`Read`するファイル。ゲートを通らず手順6を進めていた場合は停止し、読み直して既存成果物を点検する（この停止文のみモード3に適用。本文規則はモード2でも有効）
-記入補足: 2節の項目には委任実績（`delegation-log.jsonl`から役割別に転記。agent-roles.md）も含める。
+This file is the file to `Read` at gate G6. If you had gone ahead with step 6 without passing the gate, stop, read it again and inspect the existing deliverables (only this stop sentence applies to mode 3; the rules in the body are also valid in mode 2)
+Notes on filling in: the items of section 2 also include the delegation results (copied per role from `delegation-log.jsonl`; agent-roles.md).
+Report language: the HTML is in `report_lang`, like the Markdown report (`render_html.py --lang <report_lang>`; the shell is `assets/templates/<report_lang>/report_shell.html`, with `<html lang="en">` or `<html lang="ja">`). The presentation conventions of the report language are in the style file read in step 5 (`references/modes/report-style-<report_lang>.md`).
 <!--split:end-->
-6. 同じ内容でHTML Artifactも作成する。モード3は`scripts/render_html.py`（`references/core/handoff-files.md`5節。シェル`assets/templates/report_shell.html`が以下を実装済み）で作り、手で書かない。**Artifactツールで公開する前に、必ず `artifact-design` スキルを
-   読み込み、その作法（テーマ対応・favicon等）に従うこと**。`report_template.md`をそのままHTML化する
-   のではなく、重大度別サマリー・カテゴリ別ダッシュボード・指摘一覧・リスク分析が見やすい形に
-   再構成する。**重大度別サマリーの件数は、Markdownレポートと同じ数値を手書きで転記するのではなく、
-   埋め込んだ指摘データ配列（`FINDINGS`等）から`.filter(f=>f.cvssV3Severity==='Critical').length`
-   のように実行時に動的算出する**（Markdown側で数え直した後の修正が、転記漏れでHTML側にだけ反映され
-   ないという事態を防ぐため。重大度はCVSS v3.1の区分が正のため、各指摘オブジェクトの重大度
-   フィールドは`cvssV3Severity`のような名前にし、`severity`という汎用名で別の意味の値
-   （Red/Blue Teamの暫定判定等）と混同しないようにする）。
+6. Create an HTML Artifact with the same content as well. In mode 3, create it with `scripts/render_html.py` (`references/core/handoff-files.md` section 5; the shell `assets/templates/<report_lang>/report_shell.html` already implements the following); do not write it by hand. **Before publishing with the Artifact tool, always load the `artifact-design` skill
+   and follow its conventions (theme support, favicon, etc.)**. Do not convert `report_template.md` into HTML as it is;
+   rebuild it so that the summary by severity, the dashboard by category, the list of findings and the risk analysis are easy to read.
+   **Do not copy by hand the counts of the summary by severity as the same numbers as the Markdown report;
+   calculate them dynamically at run time from the embedded array of finding data (`FINDINGS` etc.), as in `.filter(f=>f.cvssV3Severity==='Critical').length`**
+   (this prevents a correction made after recounting on the Markdown side from failing to reach the HTML side because of a copying omission. Because the severity follows the CVSS v3.1 rating,
+   name the severity field of each finding object something like `cvssV3Severity`,
+   so that it is not confused, under a generic name such as `severity`, with a value of a different meaning
+   (such as the provisional Red/Blue Team judgement)).
 
-   **見た目の方針（日本の大手企業間の取引でも提出できる、厳格な監査報告書であること）**: SaaS
-   ダッシュボード的な華美な装飾（紫・藍系の強いアクセントカラー、カードの`box-shadow`による
-   浮き上がり演出、大きな角丸、絵文字）は使わない。代わりに以下を徹底する:
-   - **配色**: ブランド/見出し用のアクセントカラー（`--accent`）はネイビー1系統のみとする。
-     重大度・判定を示す状態色（Critical/High/Medium/Low/PLAUSIBLE/CONFIRMED）は可読性のため
-     慣例的な色分け（赤系・橙系・黄土系・紺系・灰系・緑系）を許容するが、**紫・藍系の強い色は
-     状態色にも一切使わない**（PLAUSIBLE等の判定色を無彩色寄りのグレーにするのはこのため）。
-     値の例は`assets/templates/report_shell.html`の`:root`（ライト/ダーク両方を定義済み。そのまま使ってよい）。
-     重大度は色だけで区別せず、バッジに文言（Critical/High/Medium/Low）も必ず併記する。
-     未使用の指摘（`cvss-decisions.jsonl`の`unused`）は、判定の隣に無彩色の文言バッジ「未使用・実質問題なし」を併記し、指摘データにも`unused`を持たせる。並びはMarkdownと同じ（同じ帯では未使用が末尾）。
-   - **装飾を排したレイアウト**: `box-shadow`によるカードの浮き上がりは使わず、`1px solid var(--line-soft)`
-     の罫線で区画するフラットなレイアウトにする。角丸は使う場合も2〜4px程度に抑える。
-   - **構成をMarkdown版（`report_template.md`）と一致させる**: 冒頭に表紙情報（対象システム／
-     報告書番号／作成日／実施体制／機密区分「社外秘」を罫線表で表示）・改訂履歴表・目次（各節への
-     ページ内リンク）を置き、以降はMarkdown版と同じ章立て番号（1. エグゼクティブサマリー、
-     2. 実施メタデータ、3. カテゴリ別実施状況、4. 指摘サマリー、5. 指摘詳細、6. リスク分析、
-     7. 要確認事項、…）で構成する。「2. 実施メタデータ」（解析日時・使用モデル・エージェント
-     起動数・修正案監査レビューの厳格度・CVSS環境メトリクスの反映有無等）と「4. 指摘サマリー」
-     （重大度・CVSS v3.1/v4.0スコア・ファイル・概要の一覧表。クリックで5節の該当指摘へスクロール）
-     は省略しない。
-   - **指摘詳細の表示**: 各指摘は5dで生成した4フィールド（わかりやすい解説／技術的詳細解説／
-     該当コードの問題点／修正内容の解説）と5eの監査レビュー結果、5fのCVSSスコアを、
-     `report_template.md`の5節と同じ小見出し（概要／わかりやすい解説／技術的詳細解説／該当コード／
-     該当コードの問題点／攻撃シナリオ／推奨される修正／修正内容の解説／修正後に残るリスクと別経路（あれば）／修正案の監査レビュー）に
-     加え、重大度バッジの隣にCVSS v3.1/v4.0スコアのバッジ（例:「CVSS3.1: 9.8」「CVSS4.0: 9.3」）を
-     漏れなく表示する。フィールド数が多く縦に長くなるため、`<details>`要素等で「わかりやすい解説」
-     まではデフォルト展開・それ以降を折りたたみにする、といった判断は`artifact-design`スキルの
-     作法に従って良いが、**折りたたむ場合も初期状態で概要とわかりやすい解説は必ず見える状態にする**
-     （非技術者の読者が開かずに要点を把握できるようにするため）。
-   - **設計意図の新ブロック**: 5節の各指摘に、修正内容の解説の後ろへ見出し「元の処理の意図と、修正による挙動の変化」を、代替案があれば続けて「設計方針に従えない場合の代替案」（表ごと）を、`report_template.md`と同じ語で表示する。「修正後に残るリスクと別経路」があれば、修正内容の解説の直後（「元の処理の意図と、修正による挙動の変化」の前）に同じ見出しで表示する。
-   - **CVSS整合性確認の表示**: 6節冒頭に`cvss_consistency_note`（CVSS整合性確認）を表示する。
-   - **リスク分析（6節）の表示**: `report_template.md`6節と同じ内容（CVSS v3.1/v4.0のメトリクスごとの
-     判定根拠、ベクター文字列、環境メトリクスを反映した場合はその内訳）を指摘ごとに表示する。
-     `report_template.md`6節同様、**5→6・6→5の双方向にページ内リンクを設ける**: 5節の各指摘カードに
-     この6節該当箇所へのリンク（例:「リスク分析を見る」）を、6節の各リスク分析ブロックにも
-     対応する5節の指摘へ戻るリンク（例:「5.{{n}}の指摘に戻る」）を、それぞれ設ける。6節側は
-     `<details>`要素等で初期状態は折りたたんでおいてよい（メトリクス単位の詳細はスコア・重大度を
-     見て興味を持った読者だけが開けばよい情報のため。5節側のCVSSスコアバッジは折りたたまず常に
-     表示する）。
-   - **EPSS・KEVの表示**: SCA由来でCVEを持つ指摘のカードと8節に、`report_template.md`と同じEPSS・KEV・取得日時・根拠URLを表示する。KEV掲載は文言つきのバッジ「KEV掲載」とし、色だけで区別しない（色は既存の状態色の変数（`--critical`系等）を流用し、紫・藍系は使わない）。根拠URLは新規タブで開くリンク（`target="_blank" rel="noopener noreferrer"`）にする。値は`epss-kev.json`から埋め込み（動的算出の対象外）、ページからはCDN許可リスト（`artifact-design`スキル）以外へ通信しない。
+   **Presentation policy (a rigorous audit report)**: The presentation conventions for the report language are in `references/modes/report-style-<report_lang>.md`. Do not use flashy SaaS-dashboard
+   decoration (strong purple or indigo accent colors, cards lifted with `box-shadow`,
+   large rounded corners, emoji). Instead, follow these thoroughly:
+   - **Colors**: The accent color for branding and headings (`--accent`) is a single navy family only.
+     For the status colors that show severity and verdict (Critical/High/Medium/Low/PLAUSIBLE/CONFIRMED), the conventional
+     color coding (red, orange, ochre, dark blue, gray and green families) is allowed for readability, but **strong purple or indigo colors
+     are never used, not even for status colors** (this is why verdict colors such as PLAUSIBLE are a near-achromatic gray).
+     Example values are in `:root` of `assets/templates/<report_lang>/report_shell.html` (both light and dark are defined; they may be used as they are).
+     Do not distinguish severity by color alone; always show the wording (Critical/High/Medium/Low) on the badge as well.
+     For unused findings (`unused` of `cvss-decisions.jsonl`), show next to the verdict an achromatic wording badge "unused; no practical impact" (ja: 「未使用・実質問題なし」), and give the finding data `unused` too. The order is the same as the Markdown (within the same band, unused findings last).
+   - **Undecorated layout**: Do not lift cards with `box-shadow`; use a flat layout divided by `1px solid var(--line-soft)`
+     rules. Keep rounded corners, if used, to about 2-4px.
+   - **Make the structure agree with the Markdown version (`report_template.md`)**: At the top, place the cover information (target system /
+     report number / date of issue / audit organization / classification, "Confidential" in en and 「社外秘」 in ja, shown in a ruled table), the revision history table and the table of contents (in-page links to each
+     section), and after that use the same section numbering as the Markdown version (1. Executive Summary,
+     2. Audit Metadata, 3. Status by Category, 4. Findings Summary, 5. Finding Details, 6. Risk Analysis,
+     7. Items Requiring Confirmation, ...). Do not omit "2. Audit Metadata" (analysis date and time, model used, agent
+     launches, strictness of the audit review of proposed fixes, whether CVSS environmental metrics are applied, etc.) or "4. Findings Summary"
+     (a list table of severity, CVSS v3.1/v4.0 scores, file and summary; clicking scrolls to the finding in section 5).
+   - **Display of finding details**: For each finding, show without omission the four fields generated in 5d (plain-language explanation / technical details /
+     problems in the affected code / explanation of the fix), the audit review result of 5e and the CVSS scores of 5f,
+     with the same subheadings as section 5 of `report_template.md` (summary / plain-language explanation / technical details / affected code /
+     problems in the affected code / attack scenario / recommended fix / explanation of the fix / residual risk and other paths after the fix (if any) / audit review of the proposed fix),
+     plus badges with the CVSS v3.1/v4.0 scores next to the severity badge (e.g. "CVSS3.1: 9.8", "CVSS4.0: 9.3").
+     Because there are many fields and the page gets long, decisions such as expanding up to the "plain-language explanation" by default with a `<details>` element etc.
+     and collapsing the rest may follow the conventions of the `artifact-design` skill, but **even when collapsing, the summary and the plain-language explanation must always be visible in the initial state**
+     (so that non-technical readers can grasp the main points without opening anything).
+   - **New design-intent blocks**: For each finding in section 5, after the explanation of the fix, show the heading "Intent of the original code and behavior change caused by the fix" and, if there are alternatives, then "Alternatives when the design policy cannot be followed" (with the table), with the same words as `report_template.md`. If there is "Residual risk and other paths after the fix", show it with the same heading right after the explanation of the fix (before "Intent of the original code and behavior change caused by the fix").
+   - **Display of the CVSS consistency check**: Show `cvss_consistency_note` (CVSS consistency check) at the start of section 6.
+   - **Display of the risk analysis (section 6)**: Show for each finding the same content as section 6 of `report_template.md` (the rationale per metric of CVSS v3.1/v4.0,
+     the vector strings, and the breakdown when environmental metrics are applied).
+     As in section 6 of `report_template.md`, **provide in-page links in both directions, 5→6 and 6→5**: on each finding card of section 5
+     a link to the corresponding place in section 6 (e.g. "See the risk analysis"), and on each risk analysis block of section 6
+     a link back to the corresponding finding of section 5 (e.g. "Back to finding 5.{{n}}"). The section 6 side
+     may be collapsed in the initial state with a `<details>` element etc. (the per-metric details are information that only readers who became interested after
+     looking at the score and severity need to open. The CVSS score badges on the section 5 side are not collapsed and are always
+     shown).
+   - **Display of EPSS and KEV**: On the cards of findings from SCA that have a CVE and in section 8, show the same EPSS, KEV, retrieval date and evidence URLs as `report_template.md`. Show KEV listing as a badge with wording, "KEV-listed" (ja: 「KEV掲載」), and do not distinguish it by color alone (reuse the variables of the existing status colors (the `--critical` family etc.) for the color; no purple or indigo). Make the evidence URLs links that open in a new tab (`target="_blank" rel="noopener noreferrer"`). The values are embedded from `epss-kev.json` (not subject to dynamic calculation), and the page does not communicate with anything other than the CDN allow list (`artifact-design` skill).
 
-   指摘一覧には、**「統合 / IPA / OWASP ASVS / OWASP Cheat Sheet / CWE Top25 / SCA」を切り替える
-   タブまたはフィルタボタン**を設け、選択した出典の`sources`タグを持つ指摘だけを表示する
-   （新規のArtifact発行は不要）。表示/非表示の切替は`element.hidden`のトグルで実装すること
-   （Artifact基盤のリセットCSSが`[hidden]{display:none!important}`を強制するため、
-   `style.display`の直接操作は避ける）。該当指摘が0件の出典タブは非表示にするか「該当なし」と表示する
-   （0件判定は、手順3で集約したCONFIRMED・PLAUSIBLE指摘のうち、当該出典の`type`を持つ
-   `sources`エントリが1件以上あるかで判定する）。
-   Artifactツールが利用できない、または拒否された場合は、手順5（`references/modes/mode3-report.md`）のMarkdownレポート（保存できていれば）
-   またはテキスト応答のみで完了とし、その旨をユーザーに一言伝える。
+   In the list of findings, provide **tabs or filter buttons that switch between "All / OWASP Top 10 / OWASP API / OWASP ASVS / OWASP Cheat Sheet / NIST SP 800-63B / CWE / ISM / SCA"**
+   (ja reports: 「統合 / IPA / OWASP Top 10 / OWASP API / OWASP ASVS / OWASP Cheat Sheet / NIST SP 800-63B / CWE / ISM / SCA」; en reports have no IPA tab), and show only the findings that have the `sources` tag of the selected source
+   (no new Artifact needs to be published). The `OWASP_TOP10`, `OWASP_API` and `NIST_800_63B` tags are assigned by the script from each finding's CWEs (`references/sources/owasp-top10-2025.md`, `owasp-api-top10-2023.md`, `nist-sp800-63b-4.md`; see mode3-by-source.md for when the last two apply). Implement showing and hiding by toggling `element.hidden`
+   (the reset CSS of the Artifact platform forces `[hidden]{display:none!important}`, so
+   avoid manipulating `style.display` directly). Hide the tab of a source with 0 findings, or show "none" (ja: 「該当なし」)
+   (whether there are 0 is decided by whether, among the CONFIRMED and PLAUSIBLE findings aggregated in step 3, there is at least one `sources` entry with the `type`
+   of that source).
+   If the Artifact tool is not available or is refused, finish with the Markdown report of step 5 (`references/modes/mode3-report.md`) (if it could be saved)
+   or with the text response only, and tell the user so in a sentence.
 
-   **ローカル保存するHTMLの文字コード**: ディスクに保存するHTML（成果物の置き場所を含む）は先頭に`<!doctype html>`と`<meta charset="utf-8">`を付ける。無いとSafari等で日本語が文字化けする。Artifact公開用には付けない（土台はArtifact側が付ける）。
+   **Character encoding of HTML saved locally**: HTML saved to disk (including the location of the deliverables) starts with `<!doctype html>` and `<meta charset="utf-8">`. Without them, Japanese text (in ja reports, and quoted Japanese in any report) is garbled in Safari etc. Do not add them for publishing as an Artifact (the Artifact side adds the base).
 
-   **公開・保存前の秘密値の検査**: HTML（ローカル保存用とArtifact公開用）とArtifactに渡すファイルを作業ディレクトリに書いた後、Artifactの公開の前に、手順5（`references/modes/mode3-report.md`「秘密値の漏れの検査」）の`scripts/check_secret_leak.py`を、`--outputs <作業ディレクトリ> --outputs <成果物の保存先>`と2回指定して実行し（保存先への複製の前のファイルは作業ディレクトリ、複製後のファイルは保存先で走査する。保存前のHTMLも作業ディレクトリに置いて走査する）、`RESULT: OK`を確かめてから公開する。手順7の後にも同じ検査を再実行する。埋め込む指摘データ（`FINDINGS`等）はマスク後の値から作る。
+   **Check of secret values before publishing and saving**: After writing the HTML (for local saving and for publishing as an Artifact) and the files passed to the Artifact to the working directory, and before publishing the Artifact, run `scripts/check_secret_leak.py` of step 5 (`references/modes/mode3-report.md` "Check for leaked secret values") with `--outputs <working directory> --outputs <save location of the deliverables>` specified twice (files before copying to the save location are scanned in the working directory, files after copying in the save location. The HTML before saving is also placed in the working directory and scanned), confirm `RESULT: OK` and then publish. Run the same check again after step 7. Build the embedded finding data (`FINDINGS` etc.) from the masked values.
 
-   **「推奨される修正」のdiff色分け表示**: `fix_suggestion`はunified diff形式（`-`/`+`行）で
-   書かれている前提のため、無色の`<pre>`でそのまま表示せず、行頭の`-`/`+`を解析して削除行・
-   追加行を色分けする。新しいCSS変数は増やさず、既存の`--confirmed-bg`/`--confirmed-text`
-   （追加行）・`--critical-bg`/`--critical`（削除行）を再利用する。実装例:
+   **Colored diff display of the "Recommended fix"**: Because `fix_suggestion` is assumed to be written in unified diff format (`-`/`+` lines),
+   do not show it as it is in an uncolored `<pre>`; parse the leading `-`/`+` of each line and color removed lines and
+   added lines. Do not add new CSS variables; reuse the existing `--confirmed-bg`/`--confirmed-text`
+   (added lines) and `--critical-bg`/`--critical` (removed lines). Implementation example:
    ```js
    function diffHTML(text){
      return text.split('\n').map(line=>{
@@ -82,21 +81,20 @@ GATE-TOKEN:G6-a54483
        return `<div class="diff-ctx">${esc(line)}</div>`;
      }).join('');
    }
-   // 呼び出し側: <pre class="fix">${diffHTML(f.fix)}</pre>（従来の${esc(f.fix)}から置き換える）
+   // Caller side: <pre class="fix">${diffHTML(f.fix)}</pre> (replacing the former ${esc(f.fix)})
    ```
    ```css
    .diff-add{background:var(--confirmed-bg); color:var(--confirmed-text);}
    .diff-del{background:var(--critical-bg); color:var(--critical); text-decoration:line-through; opacity:.85;}
    .diff-ctx{opacity:.75;}
    ```
-   （クラス名・細部の見た目は`artifact-design`スキルの作法に従って調整してよいが、既存の
-   CSS変数を再利用する方針とdiff行の色分けという機能自体は必ず実装する）
+   (Class names and visual details may be adjusted following the conventions of the `artifact-design` skill, but the policy of reusing the existing
+   CSS variables and the function of coloring diff lines itself must always be implemented)
 
-   **`</script>`エスケープ（既知の不具合への対策）**: `vulnerable_code`・`fix_suggestion`・
-   `failure_scenario`等、実コードや攻撃ペイロード例をJS文字列としてArtifactの`<script>`
-   ブロックに埋め込む際、文字列内に`</script`という並びが含まれる場合（例: XSSの攻撃例として
-   `<script>...</script>`をそのまま引用した場合）は、**必ず`<\/script`のようにスラッシュの前に
-   バックスラッシュを入れてエスケープする**こと。ブラウザのHTMLパーサーは、JS文字列の中身かどうかに
-   関わらず`</script>`という文字並びを見つけた時点でスクリプトブロックを終了させてしまうため、
-   エスケープを怠ると以降のスクリプト（残りの指摘データ・フィルタ機能等）が実行されずページ上に
-   テキストとしてそのまま表示される不具合が実際に発生した経緯がある（`docs/HISTORY.md`参照）。
+   **Escaping `</script>` (a countermeasure for a known defect)**: When embedding real code or attack payload examples, such as `vulnerable_code`, `fix_suggestion` and
+   `failure_scenario`, as JS strings in a `<script>`
+   block of the Artifact, if a string contains the sequence `</script` (e.g. when `<script>...</script>` is quoted as it is
+   as an XSS attack example), **always escape it by putting a backslash before the slash, as in `<\/script`**.
+   The browser's HTML parser ends the script block as soon as it finds the character sequence `</script>`, regardless of
+   whether it is inside a JS string, so if the escape is omitted the subsequent scripts (the remaining finding data, the filter function, etc.) do not run
+   and are shown on the page as text; this defect actually occurred (see `docs/HISTORY.md`).

@@ -1,42 +1,44 @@
-# 結果のファイル受け渡しとレポート5・6節の組み立て（モード3）
+# Handing over results in files and assembling report sections 5 and 6 (mode 3)
 
-本ファイルはゲートG1で`references/core/agent-roles.md`と一緒に`Read`する。モード3のRED・BLUE・CVSS-JUDGE・WRITERに適用する。本ファイルは、他の参照ファイルの「結果は戻り値で返す／受領後に永続化する」と、5b・5cの表の作り方に優先する。
+This file is `Read` at gate G1 together with `references/core/agent-roles.md`. It applies to RED, BLUE, CVSS-JUDGE and WRITER in mode 3. This file takes precedence over "return results as the return value / persist them after receipt" in the other reference files, and over how the tables of 5b and 5c are built.
 
-## 1. 起動前
+## 1. Before launch
 
-1. 保存先（`findings-log.jsonl`と同じ。対象リポジトリの外）に`out/`を作る。
-2. 対象の状態を控える: `python3 scripts/check_handoff.py --snapshot <対象> --save <保存先>/target-snapshot.json`
-3. 出力ファイル名: `out/red-NN.jsonl`・`out/blue-NN.jsonl`（NNはカテゴリ番号）、`out/judge-K.jsonl`・`out/writer-K.jsonl`（Kはバッチ番号）。キーは`check_handoff.py --schema <役割>`の表示を指示書に書く。
+1. Create `out/` in the save location (the same as `findings-log.jsonl`; outside the target repository).
+2. Record the state of the target: `python3 scripts/check_handoff.py --snapshot <target> --save <save location>/target-snapshot.json`
+3. Output file names: `out/red-NN.jsonl`, `out/blue-NN.jsonl` (NN is the category's section number in principles.md), `out/judge-K.jsonl`, `out/writer-K.jsonl` (K is the batch number). For the keys, write what `check_handoff.py --schema <role>` shows into the instructions.
+4. Category names: wherever a category is recorded (the RED/BLUE `category` field, the `cat` key of `cvss-decisions.jsonl`), write exactly the heading name of `references/checklists/principles.md` (e.g. `Authentication`, `Business Logic & API`): no number, subcategory ("Authentication / user enumeration"), translation or added parenthesis; separate several with `, ` and put details in the other fields. The report scripts match categories by this name (report section 3, the `OWASP_API` and `NIST_800_63B` tags). Say so in the instructions.
 
-## 2. 指示書の実行制約
+## 2. Execution constraints in the instructions
 
-`agent-roles.md`の実行制約の「読み取り専用」の項を、次の2項に替えて付ける（シェルの許可はそのまま）。
+Attach the execution constraints of `agent-roles.md` with the "read-only" item replaced by the following 2 items (shell permissions unchanged).
 
 ````text
-- 書き込みは1ファイルだけ: 結果のJSON Linesは Write ツールで `<出力ファイルの絶対パス>` に1回だけ書く（新規作成）。それ以外のファイルは作成・編集・削除しない（Edit、リダイレクト、heredoc、sed -i、git checkout/apply/commit、パッケージ導入も禁止）。書き込みを拒否されたら迂回せず、`書き出し: 拒否`とJSON Linesを戻り値で返す。
-- 戻り値は次の行だけにする（内容は書かない）: `書き出し: <ファイル名>（または 拒否）`、`件数: N`、`注入の疑い: …`、`deviations: …`。`注入の疑い:`と`deviations:`はファイルに入れない。
+- Write one file only: write the resulting JSON Lines with the Write tool to `<absolute path of the output file>` once only (new file). Do not create, edit or delete any other file (Edit, redirection, heredoc, sed -i, git checkout/apply/commit and package installation are also prohibited). If the write is refused, do not work around it; return `written: refused` and the JSON Lines as the return value.
+- The return value consists of the following lines only (do not include the content): `written: <file name> (or refused)`, `count: N`, `suspected-injection: …`, `deviations: …`. Do not put `suspected-injection:` or `deviations:` in the file.
+- Write all prose values in {report_lang}; keep code, identifiers and quoted evidence unchanged.
 ````
 
-BLUEには、入力として対応するREDの出力ファイルのパスを渡す（REDの戻り値を指示書に貼らない）。
+Give BLUE the path of the corresponding RED output file as input (do not paste RED's return value into the instructions).
 
-## 3. 受領後の検査（毎回）
+## 3. Checks after receipt (every time)
 
-`python3 scripts/check_handoff.py --check --target <対象> --snapshot <保存先>/target-snapshot.json --out <出力ファイル> --role red|blue|judge|writer`
+`python3 scripts/check_handoff.py --check --target <target> --snapshot <save location>/target-snapshot.json --out <output file> --role red|blue|judge|writer --mask-file <additional secret values (5.2)>`
 
-- `RESULT: OK`なら出力ファイルを正とし、会話に引用しない。
-- `RESULT: NG`は停止してユーザーに報告し、手で直したり書き写したりしない。REDの`beyond end of file`（BLUEの前）とWRITER・CVSS-JUDGEの`must be`（型違い）だけは、1回だけ`SendMessage`で再開し、NGの行を示して同じファイルに書き直させる（REDは1ファイルずつ読み直させる）。
-- RED・BLUEの全受領とゲートG3の通過の後に`python3 scripts/aggregate_findings.py --work <保存先> --target <対象>`を1回実行する。`findings-log.jsonl`・`5b-pair-table.md`・`members.json`・`5c-components.txt`を作るので、集約・5b・5cのスクリプトは書かない。rc1はNG。
-- 同梱スクリプトの本体は読まない（入出力は本書と`--help`）。
-- `書き出し: 拒否`なら、戻り値のJSON Linesを無加工で同じファイル名に保存し、同じ検査を行う。
-- CVSS-JUDGEの出力は、`check_cvss_decisions.py --append <出力ファイル>`でそのまま追記する（memo行。reasons行は`findings.jsonl`の作成に使う）。
+- It masks secret values in the output file (`<masked>`). If `RESULT: OK`, the output file is authoritative; do not quote it in the conversation.
+- On `RESULT: NG`, stop and report to the user; do not fix or transcribe it by hand. Only for RED's `beyond end of file` and `checklist_ids` (before BLUE) and WRITER's and CVSS-JUDGE's `must be` (wrong type), resume once with `SendMessage`, show the NG lines and have it rewrite the same file (have RED re-read one file at a time).
+- After all RED and BLUE results have been received and gate G3 has been passed, run `python3 scripts/aggregate_findings.py --work <save location> --target <target> --mask-file <same>` once. It creates `findings-log.jsonl`, `5b-pair-table.md`, `members.json` and `5c-components.txt` (write no scripts for aggregation, 5b or 5c); rc1 is NG.
+- Do not read the bodies of the bundled scripts (inputs and outputs: this document and `--help`).
+- If `written: refused`, save the JSON Lines of the return value unmodified under the same file name and run the same check.
+- Append CVSS-JUDGE's output as is with `check_cvss_decisions.py --append <output file>` (memo lines. The reasons lines are used to build `findings.jsonl`).
 
-## 4. WRITERの出力キー
+## 4. WRITER's output keys
 
-WRITERに`synth-out.jsonl`を読ませない（最終の修正案と新項目はパケットの`synth`）。WRITERの指示書では、1指摘＝JSON1行で次のキーを指定する（`finding-final.md`5dの各フィールドに対応）: `id`（作業ID）・`short_summary`・`summary`・`plain`・`tech`・`code_ranges`（`"file:start-end"`の配列。最大3範囲・各15行以内。該当コードはスクリプトが対象から読むので、コードを引用させない）・`annot`（文字列の配列。1要素＝1箇条）・`scenario`・`fix_expl`・`residual`（同じ形。無ければ`[]`）・`intent`・`behavior`・`compat`（`①`・`②`・`③`・`②③`・`①③`）・`compat_note`・`design_conflict`（`有り`／`無し`）・`design_refs`・`review`（修正案が要検討の指摘だけ。他は空）・`alts`（`[案名,内容,メリット,デメリット,デグレの可能性,推奨度]`の配列）・`alts_note`・`audit_method`・`audit_verdict`・`audit_evidence`。
+Do not have WRITER read `synth-out.jsonl` (the final proposed fixes and new items are in the packet's `synth`). In WRITER's instructions, specify one JSON line per finding with the following keys (corresponding to the fields of `finding-final.md` 5d): `id` (working ID), `short_summary`, `summary`, `plain`, `tech`, `code_ranges` (array of `"file:start-end"`; at most 3 ranges, each within 15 lines. The script reads the relevant code from the target, so do not have it quote code), `annot` (array of strings; 1 element = 1 bullet), `scenario`, `fix_expl`, `residual` (same form; `[]` if none), `intent`, `behavior`, `compat` (`①`, `②`, `③`, `②③`, `①③`), `compat_note`, `design_conflict` (`yes` / `no`), `design_refs`, `review` (only for findings whose proposed fix is `needs-decision`; empty for others), `alts` (array of `[option name, content, advantages, disadvantages, possibility of regression, recommendation]`), `alts_note`, `audit_method`, `audit_verdict`, `audit_evidence`.
 
-## 5. findings.jsonl と5・6節の組み立て
+## 5. findings.jsonl and assembling sections 5 and 6
 
-1. 最終番号の確定後、`python3 scripts/build_findings.py --work <保存先> --sources <5aのタグ。JSON>`（統合diffがあれば`--integrated`・`--base`・`--base-audit`・`--not-merged`）で`findings.jsonl`（1指摘＝1行）と`sources.json`を作る。スクリプトを書かず、書き写さない。出どころは集約の結果・`cvss-raw-output.jsonl`・CVSS-JUDGEのreasons行・WRITERの出力・`5b-pair-table.md`。`fix`はSYNTHのdiff（無ければBLUEの確定diff）、統合diffを置く指摘は統合diffで、`audit`はArbiterが統合diffの確認結果で書く（`--base-audit`）。統合diffから個別の指摘のdiffを切り出さない。
-2. `python3 scripts/render_findings_s56.py <保存先>/findings.jsonl --target <対象> --mask-file <追加の秘密値> --out <作業ディレクトリ>/s56.md`を実行する。対象の設定ファイルの秘密値（`check_secret_leak.py`と同じ規則）は自動で`<マスク>`になるが、それ以外は集まらないので、`<追加の秘密値>`（`check_secret_leak.py --extra-file`と同じファイル。1行1値。作業ディレクトリと保存先の外に置く。無ければ空のファイル）を必ず渡す。必須キーの欠けは`error:`で止まる。
-3. 出典別レポート（手順7）を先に作り、統合レポートは`python3 scripts/assemble_report.py --work <保存先> --prose <文章のJSON> --out <レポート> --by-source-dir <保存先> --sca-raw <SCA出力>`で、HTMLは`render_html.py --work … --report <レポート> --target … --mask-file … --out …`で作る。Arbiterは文章（キーは`assemble_report.py`の説明）だけをJSONに書き、表・件数・5・6節は書かない。直すときはデータか文章を直して再実行する。
-4. `mode3-report.md`の件数の検算と各checker（`check_cvss_decisions.py --report`等）は、組み立てた最終レポートに対して行う。
+1. After the final numbers are fixed, create `findings.jsonl` (1 finding = 1 line) and `sources.json` with `python3 scripts/build_findings.py --work <save location> --sources <5a tags; JSON> --target <target> --mask-file <same>` (if there is an integrated diff, `--integrated`, `--base`, `--base-audit`, `--not-merged`). Do not write scripts and do not transcribe (inputs: its `--help`). `fix` is SYNTH's diff (if none, BLUE's finalized diff); findings that carry the integrated diff use the integrated diff, and `audit` is written by the Arbiter from the result of checking the integrated diff (`--base-audit`). Do not cut individual findings' diffs out of the integrated diff.
+2. Run `python3 scripts/render_findings_s56.py <save location>/findings.jsonl --target <target> --mask-file <additional secret values> --lang <report_lang> --out <work directory>/s56.md`. Secret values in the target's settings files (same rules as `check_secret_leak.py`) automatically become `<masked>`, but other values are not collected, so always pass `<additional secret values>` (the same file as `check_secret_leak.py --extra-file`; one value per line; placed outside the work directory and the save location; an empty file if there are none). Missing required keys stop with `error:`.
+3. Create the by-source reports (step 7) first, then create the integrated report with `python3 scripts/assemble_report.py --work <save location> --prose <prose JSON> --out <report> --by-source-dir <save location> --sca-raw <SCA output> --lang <report_lang>`, and the HTML with `render_html.py --work … --report <report> --target … --mask-file … --lang <report_lang> --out …`. The Arbiter writes only the prose (keys: see the description of `assemble_report.py`) into the JSON, in {report_lang}, and does not write tables, counts or sections 5 and 6. To fix something, fix the data or the prose and run again.
+4. The count verification in `mode3-report.md` and each checker (`check_cvss_decisions.py --report` etc.) are run against the assembled final report.

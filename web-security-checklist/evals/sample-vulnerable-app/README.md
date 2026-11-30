@@ -1,12 +1,11 @@
-# サンプル脆弱アプリ（web-security-checklist SKILL テスト用）
+# Sample vulnerable app (for testing the web-security-checklist skill)
 
-このリポジトリは `web-security-checklist` SKILLの動作確認（モード2/モード3のeval）のために
-**意図的に複数のセキュリティ脆弱性を仕込んだ**サンプルアプリです。実運用には絶対に使用しないでください。
+This repository is a sample app with **several security vulnerabilities planted intentionally**, for checking that the `web-security-checklist` skill works (mode 2/mode 3 evals). Never use it in production.
 
-技術スタック: Node.js / Express / SQLite（`db.js` はSQLiteを想定した簡易ラッパー）
+Tech stack: Node.js / Express / SQLite (`db.js` is a simple wrapper that assumes SQLite)
 
-## 用途
-- モード3（総合監査）のテスト: このリポジトリ全体に対して「総合監査して」を実行し、
-  仕込んだ脆弱性をどれだけ検出できるかを評価する。
-- 採点用の答え合わせは `../sample-vulnerable-app-answer-key.md`（このディレクトリの外）にあります。
-  レビューエージェントに読ませないよう、このリポジトリの外に置いています。
+## Purpose
+- Testing mode 3 (full audit): run "full audit" on this whole repository and
+  evaluate how many of the planted vulnerabilities are detected.
+- The answer key for grading is `../sample-vulnerable-app-answer-key.md` (outside this directory).
+  It is kept outside this repository so that review agents do not read it.

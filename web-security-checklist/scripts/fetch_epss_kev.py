@@ -1,43 +1,63 @@
 #!/usr/bin/env python3
-"""SCA由来の脆弱性IDについて、EPSS（FIRST）とKEV（CISA）の値と根拠URLを取得する（標準ライブラリのみ）。
-使い方: fetch_epss_kev.py [--from-text SCA出力.txt] [--id ID ...] --out 結果.json
-        [--kev-cache PATH] [--timeout 秒] [--max-seconds 秒] [--max-ids N] [--status-line]
-      | --check-report 報告書.md [--json 結果.json] | --self-test
-入力: --from-text のテキストから CVE・GHSA・PYSEC・GO・RUSTSEC・OSV の ID を抽出し、--id（繰り返し可）と
-合わせて正規化（CVE等は大文字、GHSAの本体は小文字）してから検証し、重複を除く。ID 0件は「IDなし」として
-正常終了する（entries は空、通信もしない）。CVE・GHSA・PYSEC・RUSTSEC は大文字小文字を問わず、GO・OSV は
-大文字のみ受ける（文中の語を拾わないため）。テキストでは、前が - か、前後がASCII英数字（NFKCで全角を含む）の
-ものは除く（漢字・かな・é 等は境界として扱う）。出力の entries[].id は入力ではなく正規化後のID。
-ID→CVE: CVE以外は OSV（https://api.osv.dev/v1/vulns/<ID>）の id・aliases から CVE を得る（無ければ no_cve）。
-EPSS: https://api.first.org/data/v1/epss?cve=... を最大50件ずつ取得する（応答に無いCVEは not_found）。
-KEV: CISAのカタログを1回だけ取得し（--kev-cache に保存。省略時は一時ファイルで終了時に消す）、cveID と照合する。
-CVEが1件も無ければKEVは取得せず、sources.kev の catalog_version 等と error は null になる。
-entries[].status は OSV で CVE を得られたか（ok/no_cve/error。不正な形式のIDも error）だけを表す。
-EPSS・KEVの失敗は items[]（epss_status=error と epss_error、kev=null）と sources.kev.error に出る。
-items[].epss_error はEPSSを取得・解釈できなかった理由（epss_status=error のときだけ文字列、他は null）。
-sources.tls_ca は証明書の検証に使ったCAバンドルのパス（既定のCAで足りたときは null。Tls を参照）。
-外部の値は型・範囲を確かめてから入れる（EPSS・パーセンタイルは0〜1の有限の数値で、外れた行はそのCVEを
-error にする。日付は YYYY-MM-DD の文字列、KEVの各項目は文字列のみ。他は null）。
-送るのはID（CVE/GHSA等）だけで、対象のコードや内容は送らない。HTTPSのみ・証明書検証あり（既定のCAファイル・
-ディレクトリが存在しない環境では既知のシステムCAバンドルに1回だけ切り替え、sources.tls_ca に記録する。Tls を参照）。
-User-Agentに web-security-checklist を付ける。各リクエストは最大2回再試行する（1秒・2秒待つ。
-HTTP 4xx（429以外）と証明書の検証失敗は再試行しない）。
-打ち切り（Guard を参照）: 同じホストへの接続レベルの失敗（接続拒否・タイムアウト・名前解決失敗）が3回続いたら
-そのホストへの残りを同じ理由の error にし、開始から --max-seconds（既定120）を過ぎたら残りを「時間切れ」の
-error にする。IDは先頭の --max-ids（既定200）件だけを処理し、超過分は sources.id_limit と要約に記録する。
-EPSS・KEVは補助情報で、CVSSの重大度は変えない。出力JSON（schema 1）の形は validate() を参照。schemaは1のまま
-sources.id_limit を必須とする（T4時点のJSONは validate() を通らない）。書き出す前に
-validate() を通し、違反は要約に WARN として出す。
-標準出力に1行1IDの要約（ID | CVE | EPSS(確率/パーセンタイル/基準日) | KEV(有/無/未取得) | 状態）を出す。
---status-line は要約の後に取得状況の1行（status_line() を参照。run_sca_scan.sh が使う）を足す。
-終了コード 0=完了（通信失敗は該当IDを error にして続行し0） 2=引数エラー（ID形式・入力ファイル・--timeout・
---max-seconds・--max-ids・出力先。--out と --kev-cache の書き込み先は通信の前に確かめる）。
---check-report は通信せず、報告書（assets/templates/report_template.md の表記）の8節の状況行・EPSS・KEVの表（値・根拠URL・
-no_cve/errorの行）・取得日時の行・出典表記と、5節の「悪用状況（EPSS/KEV）」行（対象の勧告から計算した最大EPSS・
-KEV掲載件数）をJSONと照合する（check_report_text() を参照。数値は書いた桁での丸めを許容。ROUND_PLACES）。8節等に現れる
-IDがJSONに無ければWARN（コードフェンス・HTMLコメント内の行は照合にもWARNにも使わない）。--json を省くとJSONが無い場合の検査（状況の1行だけで、表・取得日時の行・数値が無いこと）。
-終了コード 0=OK（WARNのみを含む） 1=NG 2=入力エラー（報告書・JSONを読めない、JSONが validate() を通らない）。
---self-test は通信せず、固定データで正常系と失敗系を確かめる。Python 3.9以上で動く。
+"""Fetch EPSS (FIRST) and KEV (CISA) values and their source URLs for vulnerability IDs from SCA (stdlib only).
+Usage: fetch_epss_kev.py [--from-text SCA-output.txt] [--id ID ...] --out result.json
+        [--kev-cache PATH] [--timeout SEC] [--max-seconds SEC] [--max-ids N] [--status-line] [--lang ja|en]
+      | --check-report report.md [--json result.json] [--lang ja|en] | --self-test
+Input: extract CVE, GHSA, PYSEC, GO, RUSTSEC and OSV IDs from the --from-text text, combine them with --id
+(repeatable), normalize them (CVE etc. upper case, GHSA body lower case), then validate and de-duplicate. Zero IDs
+ends normally as "no IDs" (entries is empty, no network access). CVE, GHSA, PYSEC and RUSTSEC are accepted in any
+case; GO and OSV only in upper case (so that words in prose are not picked up). In text, IDs preceded by - or
+preceded/followed by an ASCII letter or digit (including full-width ones after NFKC) are skipped (kanji, kana, é
+etc. count as boundaries). entries[].id in the output is the normalized ID, not the input.
+ID -> CVE: for non-CVE IDs, get the CVE from the id and aliases of OSV (https://api.osv.dev/v1/vulns/<ID>)
+(no_cve if there is none).
+EPSS: query https://api.first.org/data/v1/epss?cve=... in batches of up to 50 (CVEs missing from the response
+are not_found).
+KEV: fetch the CISA catalog once (saved to --kev-cache; if omitted, a temporary file deleted on exit) and match
+on cveID. If there is no CVE at all, KEV is not fetched and catalog_version etc. and error in sources.kev are null.
+entries[].status only says whether OSV gave a CVE (ok/no_cve/error; a malformed ID is also error).
+EPSS and KEV failures appear in items[] (epss_status=error with epss_error, kev=null) and in sources.kev.error.
+items[].epss_error is the reason EPSS could not be fetched or parsed (a string only when epss_status=error,
+otherwise null).
+sources.tls_ca is the path of the CA bundle used to verify certificates (null when the default CA was enough;
+see Tls).
+External values are checked for type and range before they are stored (EPSS and percentile must be finite numbers
+in 0-1; a row outside that makes that CVE error. Dates are YYYY-MM-DD strings, each KEV field a string only.
+Anything else is null).
+Only IDs (CVE/GHSA etc.) are sent; no code or content of the target. HTTPS only, with certificate verification
+(where the default CA file and directory do not exist, switch once to a known system CA bundle and record it in
+sources.tls_ca; see Tls).
+The User-Agent includes web-security-checklist. Each request is retried up to 2 times (waiting 1 s and 2 s;
+HTTP 4xx other than 429 and certificate verification failures are not retried).
+Cut-off (see Guard): after 3 consecutive connection-level failures (connection refused, timeout, name resolution
+failure) to the same host, the rest for that host become error with the same reason; once --max-seconds
+(default 120) has passed since the start, the rest become a "時間切れ" (timed out) error. Only the first
+--max-ids (default 200) IDs are processed; the excess is recorded in sources.id_limit and in the summary.
+Report language (--lang ja|en; default: report_i18n.report_lang(), i.e. "report_lang" in run-config.json in the
+directory of --out, else en): failure reasons stored in the JSON (error, epss_error, sources.kev.error,
+id_limit.note) are copied into the report (未取得（reason） / not retrieved (reason)), so they and the status line
+are written in the report language. The summary and all diagnostics are English.
+EPSS and KEV are supplementary information and do not change the CVSS severity. See validate() for the shape of
+the output JSON (schema 1). The schema stays 1 and sources.id_limit is required (JSON from the T4 period does not
+pass validate()). The output passes through validate() before it is written; violations are shown in the summary
+as WARN.
+Standard output gets a summary with one line per ID (ID | CVE | EPSS(prob/percentile/date) |
+KEV(yes/no/not retrieved) | status).
+--status-line adds one retrieval-status line after the summary (see status_line(); used by run_sca_scan.sh).
+Exit codes 0=done (network failures make that ID error and continue, still 0) 2=argument error (ID format,
+input file, --timeout, --max-seconds, --max-ids, output destination; the write destinations of --out and
+--kev-cache are checked before any network access).
+--check-report does no network access and checks against the JSON: the report's (the notation of
+assets/templates/ja/report_template.md or assets/templates/en/report_template.md; the language is --lang, else
+detected from the labels) section 8 status line, the EPSS/KEV table (values, source URLs, no_cve/error
+rows), the retrieval-date line and the attribution, and the "悪用状況（EPSS/KEV）" / "Exploitation status (EPSS/KEV)" rows in section 5 (maximum EPSS
+and KEV-listed count computed from the target advisories) (see check_report_text(); numbers may be rounded to the
+digits written, ROUND_PLACES). An ID that appears in section 8 etc. but not in the JSON is a WARN (lines inside
+code fences and HTML comments are used neither for checking nor for WARN). Without --json, checks the no-JSON
+case (only the one status line; no table, no retrieval-date line, no numbers).
+Exit codes 0=OK (including WARN only) 1=NG 2=input error (cannot read the report or JSON, the JSON does not pass
+validate()).
+--self-test does no network access and checks normal and failure cases with fixed data. Runs on Python 3.9+.
 """
 
 from __future__ import annotations
@@ -71,14 +91,14 @@ KEV_URL = (
 EPSS_ATTR = "EPSS data from FIRST (https://www.first.org/epss/)"
 UA = "web-security-checklist/fetch_epss_kev (+python-urllib)"
 EPSS_BATCH = 50
-RETRIES = 2  # 初回に加えた再試行の回数
+RETRIES = 2  # number of retries after the first attempt
 CONN_FAILS = (
-    3  # 同じホストへの接続レベルの失敗がこの回数続いたら、そのホストへの残りを打ち切る
+    3  # after this many consecutive connection-level failures to a host, cut off the rest for that host
 )
-MAX_SECONDS = 120.0  # 通信全体の時間上限（--max-seconds の既定）
-MAX_IDS = 200  # 処理するIDの件数上限（--max-ids の既定。超過分は処理しない）
-MAX_BYTES = 32 * 1024 * 1024  # 応答の上限（KEVカタログは約1.8MB。2026-10-09実測）
-ACTION_MAX = 200  # requiredAction の保存字数
+MAX_SECONDS = 120.0  # time limit for all network access (default of --max-seconds)
+MAX_IDS = 200  # maximum number of IDs processed (default of --max-ids; the excess is not processed)
+MAX_BYTES = 32 * 1024 * 1024  # response size limit (the KEV catalog is about 1.8 MB, measured 2026-10-09)
+ACTION_MAX = 200  # number of characters of requiredAction kept
 ID_PATTERNS = (
     r"CVE-\d{4}-\d{4,}",
     r"GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}",
@@ -92,22 +112,89 @@ NOCASE = (
     "GHSA-",
     "PYSEC-",
     "RUSTSEC-",
-)  # 大文字小文字を問わない接頭辞（GO・OSVは大文字のみ）
-# 入力の形（正規化前）。前後の境界は extract_ids で確かめ、正規化してから ID_RE で検証する
+)  # case-insensitive prefixes (GO and OSV upper case only)
+# Input form (before normalization). extract_ids checks the boundaries; ID_RE validates after normalization
 ID_FIND = re.compile(
     "|".join(f"(?i:{x})" if x.startswith(NOCASE) else x for x in ID_PATTERNS),
     re.ASCII,
 )
 ID_RE = re.compile(
     "(?:" + "|".join(ID_PATTERNS) + ")", re.ASCII
-)  # 正規化後の形（fullmatch で使う）
+)  # form after normalization (used with fullmatch)
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.ASCII)
 DATE_RE = re.compile(r"\d{4}-\d\d-\d\d", re.ASCII)
 
 
+# Failure reasons stored in the JSON are copied into the report (未取得（reason） / not retrieved (reason)), so
+# they follow the report language: REASON_LANG is set by main() from --lang (library callers get ja, as before).
+REASON_LANG = "ja"
+REASONS = {
+    "timeout": ("タイムアウト", "timeout"),
+    "cert": (
+        "証明書を検証できない（PythonのCA証明書の設定を確認。macOSのpython.org版なら"
+        "「Install Certificates.command」を実行） ({r})",
+        "certificate verification failed (check the CA certificate setup of Python; for the python.org build on "
+        "macOS, run \"Install Certificates.command\") ({r})",
+    ),
+    "conn": ("接続失敗 ({r})", "connection failed ({r})"),
+    "http_bad": ("HTTP応答の異常 ({r})", "abnormal HTTP response ({r})"),
+    "too_big": ("応答が{n}Bを超える", "response exceeds {n} B"),
+    "non_https": ("HTTPS以外のURL ({u})", "non-HTTPS URL ({u})"),
+    "redirect": ("HTTPS以外へのリダイレクトを拒否 ({u})", "redirect to non-HTTPS refused ({u})"),
+    "time_up": ("時間切れ（--max-seconds {s}秒を超過）", "timed out (--max-seconds {s} s exceeded)"),
+    "cut": (
+        "{e}（{h} への接続失敗が{n}回続いたため以降を打ち切り）",
+        "{e} (the rest were cut off after {n} consecutive connection failures to {h})",
+    ),
+    "bad_json": ("不正なJSON応答 ({r})", "invalid JSON response ({r})"),
+    "not_num": ("数値でない ({r})", "not a number ({r})"),
+    "not_01": ("0〜1の有限の数値でない ({r})", "not a finite number in 0-1 ({r})"),
+    "osv_noid": ("不正なOSV応答 (idが無い)", "invalid OSV response (no id)"),
+    "osv_alias": ("不正なOSV応答 (aliasesが配列でない)", "invalid OSV response (aliases is not an array)"),
+    "epss_data": ("不正なEPSS応答 (dataが配列でない)", "invalid EPSS response (data is not an array)"),
+    "epss_row": ("不正なEPSSの行 ({e})", "invalid EPSS row ({e})"),
+    "kev_bad": ("不正なKEV応答 (vulnerabilitiesが配列でない)", "invalid KEV response (vulnerabilities is not an array)"),
+    "bad_id": ("IDの形式が不正", "malformed ID"),
+    "limit": ("件数上限により除外: {n}件", "excluded by the ID limit: {n}"),
+}
+INVALID_PREFIX = ("不正な", "invalid ")  # reasons that are already "invalid ... response"
+CERT_MARK = ("証明書を検証できない", "certificate verification failed")
+
+
+def R(key: str, **fmt) -> str:
+    """Failure reason in REASON_LANG"""
+    s = REASONS[key][0 if REASON_LANG == "ja" else 1]
+    return s.format(**fmt) if fmt else s
+
+
+def resolve_lang(work_dir, cli_value=None) -> str:
+    """Report language: report_i18n.report_lang(work_dir, cli_value) when report_i18n is importable; otherwise the
+    same rule here (--lang, else "report_lang" in WORK/run-config.json, else en). ValueError on an invalid value"""
+    try:
+        import report_i18n
+    except ImportError:
+        report_i18n = None
+    if report_i18n is not None:
+        return report_i18n.report_lang(work_dir, cli_value)
+    if cli_value:
+        if cli_value not in ("ja", "en"):
+            raise ValueError(f"--lang must be ja or en, not {cli_value!r}")
+        return cli_value
+    p = os.path.join(work_dir, "run-config.json") if work_dir else None
+    if p and os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            v = json.load(f).get("report_lang")
+        if v in ("ja", "en"):
+            return v
+        if v is not None:
+            raise ValueError(f"{p}: report_lang must be ja or en, not {v!r}")
+    return "en"
+
+
 class FetchError(Exception):
-    """通信・HTTPの失敗（理由を日本語で持つ）。retry は再試行してよいか、cert は証明書の検証失敗か、
-    conn は接続レベルの失敗（接続拒否・タイムアウト・名前解決失敗等。Guard が数える）か"""
+    """Network/HTTP failure. The reason is in the report language (REASON_LANG) because it is copied into the report. retry: may be
+    retried; cert: certificate verification failure; conn: connection-level failure (connection refused, timeout,
+    name resolution failure etc.; counted by Guard)"""
 
     def __init__(
         self, msg: str, retry: bool = True, cert: bool = False, conn: bool = False
@@ -121,15 +208,16 @@ class FetchError(Exception):
 class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlsplit(newurl).scheme != "https":
-            raise FetchError(f"HTTPS以外へのリダイレクトを拒否 ({newurl})", retry=False)
+            raise FetchError(R("redirect", u=newurl), retry=False)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class Tls:
-    """CA証明書の選択。既定のSSL文脈で証明書の検証に失敗し、かつ既定のCAファイル・ディレクトリ（cafile・capath）が
-    存在しないときに限り、既知のシステムCAバンドル（BUNDLES の順に最初に存在するもの）で文脈を作り直す（1回だけ
-    試す。検証は無効にしない）。実在する SSL_CERT_FILE は既定の文脈が使うので、ここでは見ない。
-    python.org版のPython（Install Certificates.command 未実行）向け。cafile は使ったバンドル（未使用なら None）
+    """CA certificate selection. Only when certificate verification fails with the default SSL context and the
+    default CA file and directory (cafile, capath) do not exist, rebuild the context with a known system CA bundle
+    (the first one in BUNDLES that exists; tried once; verification is never disabled). An existing SSL_CERT_FILE
+    is used by the default context, so it is not looked at here.
+    For python.org builds of Python (Install Certificates.command not run). cafile is the bundle used (None if unused)
     """
 
     BUNDLES = (
@@ -146,18 +234,18 @@ class Tls:
         self.make_ctx = make_ctx or (
             lambda cafile: ssl.create_default_context(cafile=cafile)
         )
-        self.ctx = None  # None は既定のSSL文脈
+        self.ctx = None  # None means the default SSL context
         self.cafile = None
         self.tried = False
 
     def fallback(self) -> bool:
-        """バンドルの文脈に切り替えたら True"""
+        """True if it switched to the bundle context"""
         if self.tried:
             return False
         self.tried = True
         p = self.paths()
         if any(x and self.exists(x) for x in (p.cafile, p.capath)):
-            return False  # 既定のCAファイル・ディレクトリがある（バンドルに替えても直らない）
+            return False  # the default CA file/directory exists (switching to a bundle would not help)
         for c in self.BUNDLES:
             if self.exists(c):
                 try:
@@ -187,34 +275,33 @@ def get_once(url: str, timeout: float, ctx, opener) -> bytes:
         raise FetchError(f"HTTP {e.code}", retry=e.code == 429 or e.code >= 500)
     except urllib.error.URLError as e:
         if isinstance(e.reason, (socket.timeout, TimeoutError)):
-            raise FetchError("タイムアウト", conn=True)
+            raise FetchError(R("timeout"), conn=True)
         if isinstance(
             e.reason, ssl.SSLCertVerificationError
-        ):  # 一時的でないので再試行しない
+        ):  # not transient, so not retried
             raise FetchError(
-                "証明書を検証できない（PythonのCA証明書の設定を確認。macOSのpython.org版なら"
-                f"「Install Certificates.command」を実行） ({e.reason})",
+                R("cert", r=e.reason),
                 retry=False,
                 cert=True,
             )
-        raise FetchError(f"接続失敗 ({e.reason})", conn=True)
-    except http.client.HTTPException as e:  # IncompleteRead・BadStatusLine 等
-        raise FetchError(f"HTTP応答の異常 ({type(e).__name__})")
+        raise FetchError(R("conn", r=e.reason), conn=True)
+    except http.client.HTTPException as e:  # IncompleteRead, BadStatusLine etc.
+        raise FetchError(R("http_bad", r=type(e).__name__))
     except (socket.timeout, TimeoutError):
-        raise FetchError("タイムアウト", conn=True)
+        raise FetchError(R("timeout"), conn=True)
     except OSError as e:
-        raise FetchError(f"接続失敗 ({e})", conn=True)
+        raise FetchError(R("conn", r=e), conn=True)
     if len(body) > MAX_BYTES:
-        raise FetchError(f"応答が{MAX_BYTES}Bを超える", retry=False)
+        raise FetchError(R("too_big", n=MAX_BYTES), retry=False)
     return body
 
 
 def http_get(
     url: str, timeout: float, tls: Tls | None = None, opener=open_url
 ) -> bytes:
-    """1回のGET（証明書の検証失敗時のCAバンドルへの切り替えを含む）。失敗は FetchError にする"""
+    """One GET (including the switch to a CA bundle on certificate verification failure). Failures become FetchError"""
     if not url.startswith("https://"):
-        raise FetchError(f"HTTPS以外のURL ({url})", retry=False)
+        raise FetchError(R("non_https", u=url), retry=False)
     try:
         return get_once(url, timeout, tls.ctx if tls else None, opener)
     except FetchError as e:
@@ -224,7 +311,7 @@ def http_get(
 
 
 def with_retry(get, sleep=time.sleep):
-    """get(url) を最大 RETRIES 回再試行する（待ち時間 1秒・2秒）"""
+    """Retry get(url) up to RETRIES times (waiting 1 s and 2 s)"""
 
     def wrapped(url: str) -> bytes:
         for n in range(RETRIES + 1):
@@ -240,10 +327,11 @@ def with_retry(get, sleep=time.sleep):
 
 
 class Guard:
-    """1回ごとの通信（get(url, timeout)）の打ち切り。同じホストへの接続レベルの失敗（FetchError.conn）が
-    CONN_FAILS 回続いたら、そのホストへの残りを同じ理由の error にする（HTTPの応答や成功で数え直す）。
-    開始から max_seconds を過ぎたら残りを「時間切れ」の error にする（各回のタイムアウトも残り時間以下にする）。
-    どちらも再試行しない。clock は差し替え可能（自己テスト用）"""
+    """Cut-off for each request (get(url, timeout)). After CONN_FAILS consecutive connection-level failures
+    (FetchError.conn) to the same host, the rest for that host become error with the same reason (an HTTP response
+    or a success resets the count). Once max_seconds has passed since the start, the rest become a "時間切れ"
+    (timed out) error (each request's timeout is also kept within the remaining time).
+    Neither is retried. clock can be replaced (for the self-test)"""
 
     def __init__(
         self,
@@ -255,7 +343,7 @@ class Guard:
         self.get, self.timeout, self.max, self.clock = get, timeout, max_seconds, clock
         self.t0 = clock()
         self.fails: dict = {}
-        self.cut: dict = {}  # ホスト→打ち切りの理由
+        self.cut: dict = {}  # host -> reason for the cut-off
 
     def __call__(self, url: str) -> bytes:
         host = urllib.parse.urlsplit(url).hostname or ""
@@ -264,7 +352,7 @@ class Guard:
         left = self.max - (self.clock() - self.t0)
         if left <= 0:
             raise FetchError(
-                f"時間切れ（--max-seconds {self.max:g}秒を超過）", retry=False
+                R("time_up", s=f"{self.max:g}"), retry=False
             )
         try:
             body = self.get(url, min(self.timeout, left))
@@ -272,7 +360,7 @@ class Guard:
             self.fails[host] = self.fails.get(host, 0) + 1 if e.conn else 0
             if self.fails[host] >= CONN_FAILS:
                 self.cut[host] = (
-                    f"{e}（{host} への接続失敗が{CONN_FAILS}回続いたため以降を打ち切り）"
+                    R("cut", e=e, h=host, n=CONN_FAILS)
                 )
                 raise FetchError(self.cut[host], retry=False, cert=e.cert)
             raise
@@ -281,7 +369,7 @@ class Guard:
 
 
 def norm_id(x: str) -> str:
-    """CVE・PYSEC・GO・RUSTSEC・OSV は大文字、GHSA は接頭辞を大文字・本体を小文字にする（ASCII以外はそのまま）"""
+    """Upper-case CVE, PYSEC, GO, RUSTSEC and OSV; for GHSA upper-case the prefix and lower-case the body (non-ASCII unchanged)"""
     x = x.strip()
     if not x.isascii():
         return x
@@ -289,14 +377,15 @@ def norm_id(x: str) -> str:
 
 
 def ascii_alnum(ch: str) -> bool:
-    """NFKC正規化でASCIIの英数字になる文字（全角英数を含む。漢字・かな・é 等は含まない）"""
+    """Characters that become ASCII letters or digits under NFKC (includes full-width ones; not kanji, kana, é etc.)"""
     n = unicodedata.normalize("NFKC", ch)
     return n.isascii() and n.isalnum()
 
 
 def extract_ids(text: str) -> list[str]:
-    """テキストからIDを出現順に抽出し、正規化して重複を除く。前が - かASCII英数字、後ろがASCII英数字
-    （どちらもNFKCで全角を含む）のものは長い語の一部として除く"""
+    """Extract IDs from text in order of appearance, normalize and de-duplicate. IDs preceded by - or an ASCII
+    letter/digit, or followed by an ASCII letter/digit (both including full-width ones under NFKC), are part of a
+    longer word and skipped"""
     out = []
     for m in ID_FIND.finditer(text):
         a, b = m.start(), m.end()
@@ -309,7 +398,7 @@ def extract_ids(text: str) -> list[str]:
 
 
 def collect_ids(text: str, given: list[str]):
-    """(正規化・重複除去したID列, 形式が不正な --id の列)"""
+    """(normalized, de-duplicated IDs, malformed --id values)"""
     ids, bad = extract_ids(text), []
     for x in given:
         n = norm_id(x)
@@ -328,7 +417,7 @@ def get_json(get, url: str):
     try:
         return json.loads(get(url).decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
-        raise ValueError(f"不正なJSON応答 ({str(e)[:80]})")
+        raise ValueError(R("bad_json", r=str(e)[:80]))
 
 
 def str_or_none(v):
@@ -340,29 +429,29 @@ def date_or_none(v):
 
 
 def unit(v) -> float:
-    """0〜1の有限の数値（ASCIIの数字文字列も可）。それ以外は ValueError"""
+    """A finite number in 0-1 (an ASCII numeric string is also accepted). Anything else raises ValueError"""
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float, str))
         or (isinstance(v, str) and not v.isascii())
     ):
-        raise ValueError(f"数値でない ({type(v).__name__})")
+        raise ValueError(R("not_num", r=type(v).__name__))
     try:
         x = float(v)
-    except OverflowError:  # 巨大な整数
-        raise ValueError(f"0〜1の有限の数値でない ({str(v)[:20]}…)")
+    except OverflowError:  # huge integer
+        raise ValueError(R("not_01", r=f"{str(v)[:20]}…"))
     if not math.isfinite(x) or not 0 <= x <= 1:
-        raise ValueError(f"0〜1の有限の数値でない ({str(v)[:20]})")
+        raise ValueError(R("not_01", r=str(v)[:20]))
     return x
 
 
 def osv_cves(get, vid: str) -> list[str]:
     d = get_json(get, OSV_API + urllib.parse.quote(vid, safe=""))
     if not isinstance(d, dict) or not isinstance(d.get("id"), str):
-        raise ValueError("不正なOSV応答 (idが無い)")
+        raise ValueError(R("osv_noid"))
     al = d.get("aliases") or []
     if not isinstance(al, list):
-        raise ValueError("不正なOSV応答 (aliasesが配列でない)")
+        raise ValueError(R("osv_alias"))
     names = [d["id"]] + [a for a in al if isinstance(a, str)]
     return sorted({a for a in names if CVE_RE.fullmatch(a)})
 
@@ -372,7 +461,7 @@ def epss_url(cves: list[str]) -> str:
 
 
 def fetch_epss(get, cves: list[str]):
-    """{CVE: (epss, percentile, date)} と {CVE: 失敗理由} を返す。50件ずつ問い合わせ、行ごとに値を確かめる"""
+    """Return {CVE: (epss, percentile, date)} and {CVE: failure reason}. Query 50 at a time and check each row"""
     got, err = {}, {}
     for i in range(0, len(cves), EPSS_BATCH):
         part = cves[i : i + EPSS_BATCH]
@@ -380,8 +469,8 @@ def fetch_epss(get, cves: list[str]):
             d = get_json(get, epss_url(part))
             rows = d.get("data") if isinstance(d, dict) else None
             if not isinstance(rows, list):
-                raise ValueError("不正なEPSS応答 (dataが配列でない)")
-        except Exception as e:  # 通信・応答の失敗はこのバッチのCVEを error にして続行
+                raise ValueError(R("epss_data"))
+        except Exception as e:  # a network/response failure makes this batch's CVEs error and continues
             err.update({c: why(e) for c in part})
             continue
         for r in rows:
@@ -396,12 +485,12 @@ def fetch_epss(get, cves: list[str]):
                 )
                 err.pop(c, None)
             except ValueError as e:
-                err.setdefault(c, f"不正なEPSSの行 ({e})")
+                err.setdefault(c, R("epss_row", e=e))
     return got, err
 
 
 def fetch_kev(get, cache: str | None):
-    """(src, {CVE: 掲載行} または None)。src は sources.kev。取得した内容を cache に保存する"""
+    """(src, {CVE: catalog row} or None). src is sources.kev. Saves the fetched content to cache"""
     src = {
         "url": KEV_URL,
         "catalog_version": None,
@@ -411,7 +500,7 @@ def fetch_kev(get, cache: str | None):
     }
     try:
         raw = get(KEV_URL)
-    except Exception as e:  # 通信の失敗は全て記録して続行
+    except Exception as e:  # every network failure is recorded and processing continues
         src["error"] = why(e)
         return src, None
     src["sha256"] = hashlib.sha256(raw).hexdigest()
@@ -426,7 +515,7 @@ def fetch_kev(get, cache: str | None):
         with open(dest, "wb") as f:
             f.write(raw)
     except OSError as e:
-        print(f"WARN: KEVカタログを保存できない ({e})", file=sys.stderr)
+        print(f"WARN: cannot save the KEV catalog ({e})", file=sys.stderr)
     finally:
         if tmp and os.path.exists(tmp):
             os.remove(tmp)
@@ -434,10 +523,10 @@ def fetch_kev(get, cache: str | None):
         d = json.loads(raw.decode("utf-8"))
         vs = d.get("vulnerabilities") if isinstance(d, dict) else None
         if not isinstance(vs, list):
-            raise ValueError("不正なKEV応答 (vulnerabilitiesが配列でない)")
+            raise ValueError(R("kev_bad"))
     except (UnicodeDecodeError, ValueError) as e:
         src["error"] = (
-            str(e) if str(e).startswith("不正な") else f"不正なJSON応答 ({str(e)[:80]})"
+            str(e) if str(e).startswith(INVALID_PREFIX) else R("bad_json", r=str(e)[:80])
         )
         return src, None
     src["catalog_version"] = str_or_none(d.get("catalogVersion"))
@@ -490,8 +579,8 @@ def build(
     tls: Tls | None = None,
     max_ids: int = MAX_IDS,
 ) -> dict:
-    """ID列（正規化済み）から出力JSON（dict）を作る。get(url)->bytes は差し替え可能（自己テスト用）。
-    先頭の max_ids 件だけを処理し、超過分は sources.id_limit に記録する（entries には入れない）"""
+    """Build the output JSON (dict) from the (normalized) IDs. get(url)->bytes can be replaced (for the self-test).
+    Only the first max_ids are processed; the excess is recorded in sources.id_limit (not put in entries)"""
     ids, excluded = ids[:max_ids], ids[max_ids:]
     entries = []
     for vid in ids:
@@ -503,13 +592,13 @@ def build(
             "items": [],
         }
         if not ID_RE.fullmatch(vid):
-            ent["status"], ent["error"] = "error", "IDの形式が不正"
+            ent["status"], ent["error"] = "error", R("bad_id")
         elif CVE_RE.fullmatch(vid):
             ent["cves"] = [vid]
         else:
             try:
                 ent["cves"] = osv_cves(get, vid)
-            except Exception as e:  # 通信・応答の失敗は該当IDを error にして続行
+            except Exception as e:  # a network/response failure makes that ID error and continues
                 ent["status"], ent["error"] = "error", f"OSV: {why(e)}"
             if ent["status"] == "ok" and not ent["cves"]:
                 ent["status"] = "no_cve"
@@ -546,7 +635,7 @@ def build(
                 "max_ids": max_ids,
                 "excluded": len(excluded),
                 "excluded_ids": excluded,
-                "note": f"件数上限により除外: {len(excluded)}件" if excluded else None,
+                "note": R("limit", n=len(excluded)) if excluded else None,
             },
         },
         "entries": entries,
@@ -554,7 +643,7 @@ def build(
 
 
 def validate(doc) -> list[str]:
-    """出力JSONの形の検査（問題の一覧。空ならOK）"""
+    """Check the shape of the output JSON (list of problems; empty means OK)"""
     p = []
     opt_s = (str, type(None))
 
@@ -570,18 +659,18 @@ def validate(doc) -> list[str]:
         return v is None or (isinstance(v, str) and DATE_RE.fullmatch(v) is not None)
 
     if not isinstance(doc, dict) or doc.get("schema") != 1:
-        return ["schemaが1でない"]
+        return ["schema is not 1"]
     if not isinstance(doc.get("retrieved_at"), str) or not re.fullmatch(
         r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", doc["retrieved_at"], re.ASCII
     ):
-        p.append("retrieved_at がUTC ISO8601でない")
+        p.append("retrieved_at is not UTC ISO8601")
 
     def obj(
         v, name
-    ):  # 辞書でなければ問題に加えて空の辞書を返す（以降の検査で落ちないように）
+    ):  # if not a dict, add a problem and return an empty dict (so later checks do not crash)
         if isinstance(v, dict):
             return v
-        p.append(f"{name} が辞書でない（無い）")
+        p.append(f"{name} is not a dict (or missing)")
         return {}
 
     s = obj(doc.get("sources"), "sources")
@@ -592,15 +681,15 @@ def validate(doc) -> list[str]:
         or "score_date" not in ep
         or not is_date(ep["score_date"])
     ):
-        p.append("sources.epss が不正")
+        p.append("sources.epss is invalid")
     k = obj(s.get("kev"), "sources.kev")
     for key in ("url", "catalog_version", "date_released", "sha256", "error"):
         if not isinstance(k.get(key, 0), opt_s):
-            p.append(f"sources.kev.{key} が文字列/nullでない（無い）")
+            p.append(f"sources.kev.{key} is not a string/null (or missing)")
     if "api" not in obj(s.get("osv"), "sources.osv"):
-        p.append("sources.osv.api が無い")
+        p.append("sources.osv.api is missing")
     if not isinstance(s.get("tls_ca", 0), opt_s):
-        p.append("sources.tls_ca が文字列/nullでない（無い）")
+        p.append("sources.tls_ca is not a string/null (or missing)")
     lim = s.get("id_limit")
     if (
         not isinstance(lim, dict)
@@ -611,35 +700,35 @@ def validate(doc) -> list[str]:
         or not isinstance(lim.get("note", 0), opt_s)
         or (lim["note"] is None) != (lim["excluded"] == 0)
     ):
-        p.append("sources.id_limit が不正（無い）")
+        p.append("sources.id_limit is invalid (or missing)")
     ents = doc.get("entries")
     if not isinstance(ents, list):
-        return p + ["entries が配列でない"]
+        return p + ["entries is not an array"]
     for e in ents:
         if not isinstance(e, dict) or not isinstance(e.get("id"), str):
-            p.append("entry の id が無い")
+            p.append("entry has no id")
             continue
         n = e["id"]
         if e.get("status") not in ("ok", "no_cve", "error"):
-            p.append(f"{n}: status が不正")
+            p.append(f"{n}: invalid status")
         if not isinstance(e.get("error"), opt_s) or (e.get("status") == "error") != (
             e.get("error") is not None
         ):
-            p.append(f"{n}: error と status が不整合")
+            p.append(f"{n}: error and status are inconsistent")
         if not isinstance(e.get("cves"), list) or not isinstance(e.get("items"), list):
-            p.append(f"{n}: cves/items が配列でない")
+            p.append(f"{n}: cves/items is not an array")
             continue
         if not all(isinstance(c, str) for c in e["cves"]):
-            p.append(f"{n}: cves の要素が文字列でない")
+            p.append(f"{n}: an element of cves is not a string")
         if [i.get("cve") for i in e["items"] if isinstance(i, dict)] != e["cves"]:
-            p.append(f"{n}: items と cves が不一致")
+            p.append(f"{n}: items and cves do not match")
         for i in e["items"]:
             if not isinstance(i, dict):
-                p.append(f"{n}: item が不正")
+                p.append(f"{n}: invalid item")
                 continue
             st = i.get("epss_status")
             if st not in ("ok", "not_found", "error"):
-                p.append(f"{n}: epss_status が不正")
+                p.append(f"{n}: invalid epss_status")
             for key in (
                 "cve",
                 "epss_status",
@@ -650,43 +739,43 @@ def validate(doc) -> list[str]:
                 "urls",
             ):
                 if key not in i:
-                    p.append(f"{n}: item の {key} が無い")
+                    p.append(f"{n}: item has no {key}")
             for key in ("epss", "percentile"):
                 v = i.get(key)
                 if (st == "ok") != is_unit(v) or (v is not None and not is_unit(v)):
-                    p.append(f"{n}: {key} が0〜1の数値でない/状態と不整合")
+                    p.append(f"{n}: {key} is not a number in 0-1 / inconsistent with the status")
             if not isinstance(i.get("epss_error", 0), opt_s) or (st == "error") != (
                 i.get("epss_error") is not None
             ):
-                p.append(f"{n}: epss_error と epss_status が不整合")
+                p.append(f"{n}: epss_error and epss_status are inconsistent")
             if not (i.get("kev") is None or isinstance(i.get("kev"), bool)):
-                p.append(f"{n}: kev が真偽値/nullでない")
+                p.append(f"{n}: kev is not a boolean/null")
             for key in ("epss_date", "kev_date_added", "kev_due_date"):
                 if not is_date(i.get(key)):
-                    p.append(f"{n}: {key} が YYYY-MM-DD/null でない")
+                    p.append(f"{n}: {key} is not YYYY-MM-DD/null")
             for key in ("kev_ransomware", "kev_required_action"):
                 if not isinstance(i.get(key), opt_s):
-                    p.append(f"{n}: {key} が文字列/nullでない")
+                    p.append(f"{n}: {key} is not a string/null")
             u = i.get("urls")
             if not isinstance(u, dict) or not isinstance(i.get("cve"), str):
-                p.append(f"{n}: urls が辞書でない、または cve が文字列でない")
+                p.append(f"{n}: urls is not a dict, or cve is not a string")
             elif not all(isinstance(x, str) for x in u.values()):
-                p.append(f"{n}: urls の値が文字列でない")
+                p.append(f"{n}: a value in urls is not a string")
             elif any(
                 not str(u.get(key, "")).startswith("https://")
                 for key in ("epss", "kev", "nvd", "advisory")
             ):
-                p.append(f"{n}: urls が不正")
+                p.append(f"{n}: invalid urls")
     return p
 
 
 def clean(s) -> str:
-    """要約に出す文字列から制御文字（Unicodeの C 分類）を除く"""
+    """Remove control characters (Unicode category C) from strings shown in the summary"""
     return "".join(ch for ch in str(s) if unicodedata.category(ch)[0] != "C")
 
 
 def summary(doc: dict, out: str, warns=()) -> str:
-    lines = ["ID | CVE | EPSS(確率/パーセンタイル/基準日) | KEV(有/無/未取得) | 状態"]
+    lines = ["ID | CVE | EPSS(prob/percentile/date) | KEV(yes/no/not retrieved) | status"]
     for e in doc["entries"]:
         ep, kv, notes = [], [], []
         for i in e["items"]:
@@ -695,15 +784,15 @@ def summary(doc: dict, out: str, warns=()) -> str:
                     f"{i['epss']:.5f}/{i['percentile']:.5f}/{i['epss_date'] or '-'}"
                 )
             else:
-                ep.append("該当なし" if i["epss_status"] == "not_found" else "取得失敗")
-            kv.append("未取得" if i["kev"] is None else ("有" if i["kev"] else "無"))
+                ep.append("not_found" if i["epss_status"] == "not_found" else "failed")
+            kv.append("not retrieved" if i["kev"] is None else ("yes" if i["kev"] else "no"))
         errs = [i["epss_error"] for i in e["items"] if i["epss_error"]]
         if errs:
-            notes.append(f"EPSS取得失敗: {errs[0]}")
+            notes.append(f"EPSS failed: {errs[0]}")
         if any(i["kev"] is None for i in e["items"]):
-            notes.append("KEV未取得")
+            notes.append("KEV not retrieved")
         st = e["status"] if e["status"] != "error" else f"error({e['error']})"
-        st += f"（{'、'.join(notes)}）" if notes else ""
+        st += f" ({'; '.join(notes)})" if notes else ""
         lines.append(
             " | ".join(
                 [
@@ -716,28 +805,53 @@ def summary(doc: dict, out: str, warns=()) -> str:
             )
         )
     if not doc["entries"]:
-        lines.append("IDなし（EPSS・KEVの対象なし）")
+        lines.append("no IDs (nothing to look up in EPSS/KEV)")
     k = doc["sources"]["kev"]
     kev = k["catalog_version"] or (
-        f"未取得({k['error']})" if k["error"] else "未取得(CVEなし)"
+        f"not retrieved ({k['error']})" if k["error"] else "not retrieved (no CVE)"
     )
-    ca = doc["sources"]["tls_ca"] or "既定"
+    ca = doc["sources"]["tls_ca"] or "default"
     lim = doc["sources"]["id_limit"]
     if lim["excluded"]:
         head = ", ".join(lim["excluded_ids"][:5]) + (
-            " 等" if lim["excluded"] > 5 else ""
+            " etc." if lim["excluded"] > 5 else ""
         )
-        lines.append(f"{lim['note']}（--max-ids {lim['max_ids']}。{head}）")
+        lines.append(f"{lim['note']} (--max-ids {lim['max_ids']}; {head})")
     lines.append(
-        f"取得日時: {doc['retrieved_at']} / KEV版: {kev} / CA証明書: {ca} / 出力: {out}"
+        f"retrieved_at: {doc['retrieved_at']} / KEV version: {kev} / CA bundle: {ca} / output: {out}"
     )
-    lines += [f"WARN: 出力JSONの検査: {w}" for w in warns]
+    lines += [f"WARN: output JSON check: {w}" for w in warns]
     return "\n".join(clean(x) for x in lines)
 
 
-def status_line(doc: dict) -> str:
-    """--status-line の1行（run_sca_scan.sh 用）: 取得済み／一部未取得／未取得（何も得られない）／対象のCVEなし／
-    スキャン出力に脆弱性IDなし。理由は最初の失敗（件数上限による除外は最後）で、証明書の検証失敗が1つでもあれば「CA証明書」"""
+STATUS_TEXT = {  # status line words per report language (the part after "EPSS/KEV: " goes into the report)
+    "ja": {
+        "no_ids": "スキャン出力に脆弱性IDなし",
+        "none": "未取得（理由: {why}）",
+        "no_cve": "対象のCVEなし",
+        "no_cve_n": "（CVEなしの勧告{n}件は対象外）",
+        "partial": "一部未取得（理由: {why}）",
+        "ok": "取得済み（CVE {c}件、KEV掲載 {k}件）",
+        "ca": "CA証明書",
+    },
+    "en": {
+        "no_ids": "no vulnerability IDs in the scan output",
+        "none": "not retrieved (reason: {why})",
+        "no_cve": "no applicable CVEs",
+        "no_cve_n": " (advisories without a CVE, out of scope: {n})",
+        "partial": "partly not retrieved (reason: {why})",
+        "ok": "retrieved ({c} CVE(s), KEV-listed {k})",
+        "ca": "CA certificate",
+    },
+}
+
+
+def status_line(doc: dict, lang: str = "ja") -> str:
+    """The --status-line line (for run_sca_scan.sh). The part after "EPSS/KEV: " is report text in lang
+    (STATUS_TEXT): retrieved / partly not retrieved / not retrieved (nothing obtained) / no applicable CVEs /
+    no vulnerability IDs in the scan output. The reason is the first failure (exclusion by the ID limit comes
+    last); if any certificate verification failed, it is "CA certificate" (ja 「CA証明書」)"""
+    t = STATUS_TEXT[lang]
     items = [i for e in doc["entries"] for i in e["items"]]
     errs = [e["error"] for e in doc["entries"] if e["status"] == "error"]
     errs += [f"EPSS: {i['epss_error']}" for i in items if i["epss_error"]]
@@ -746,67 +860,135 @@ def status_line(doc: dict) -> str:
     if doc["sources"]["id_limit"]["note"]:
         errs.append(doc["sources"]["id_limit"]["note"])
     why_ = (
-        "CA証明書"
-        if any("証明書を検証できない" in x for x in errs)
+        t["ca"]
+        if any(m in x for x in errs for m in CERT_MARK)
         else (errs[0][:120] if errs else "")
     )
     if not doc["entries"]:
-        return "EPSS/KEV: スキャン出力に脆弱性IDなし"
+        return "EPSS/KEV: " + t["no_ids"]
     if not items:
         if errs:
-            return clean(f"EPSS/KEV: 未取得（理由: {why_}）")
+            return clean("EPSS/KEV: " + t["none"].format(why=why_))
         n = sum(e["status"] == "no_cve" for e in doc["entries"])
-        return "EPSS/KEV: 対象のCVEなし" + (
-            f"（CVEなしの勧告{n}件は対象外）" if n else ""
-        )
+        return "EPSS/KEV: " + t["no_cve"] + (t["no_cve_n"].format(n=n) if n else "")
     if errs:
         got = any(i["epss_status"] != "error" or i["kev"] is not None for i in items)
-        return clean(f"EPSS/KEV: {'一部未取得' if got else '未取得'}（理由: {why_}）")
+        return clean("EPSS/KEV: " + t["partial" if got else "none"].format(why=why_))
     cves = {i["cve"] for i in items}
     kev = {i["cve"] for i in items if i["kev"]}
-    return f"EPSS/KEV: 取得済み（CVE {len(cves)}件、KEV掲載 {len(kev)}件）"
+    return "EPSS/KEV: " + t["ok"].format(c=len(cves), k=len(kev))
 
 
-# --check-report: 報告書（assets/templates/report_template.md の8節・5節の表記）とJSONの照合
-# 正規表現は線形のものだけを使い、ラベルでの分割は str.find で行う（長い入力で遅くならない）
-ROUND_PLACES = 3  # 丸めの許容は書いた桁の半単位。小数第3位より粗く書いた値（0・0.03等）は第3位の半単位（0.0005）
+# --check-report: check the report (the section 8 and section 5 notation of assets/templates/ja/report_template.md
+# and assets/templates/en/report_template.md) against the JSON. RL holds the labels and cell values of each report
+# language (en strings as in scripts/report_i18n.py); the module constants below are the ja ones
+# Only linear regular expressions are used; splitting on labels uses str.find (no slowdown on long input)
+ROUND_PLACES = 3  # rounding tolerance: half a unit of the last digit written; values written coarser than the 3rd decimal place (0, 0.03 etc.) get half a unit of the 3rd place (0.0005)
 STATUS_HEAD = "**EPSS・KEV（悪用状況）**:"
 ROW_LABEL = "悪用状況（EPSS/KEV）"
 DASHES = ("―", "—", "–", "-")
 NUM_RE = re.compile(
     r"\d+(?:\.\d+)?(?:[eE]-\d{1,3})?", re.ASCII
-)  # JSONの値の写し（9e-05 等）も受ける
+)  # also accepts copies of JSON values (9e-05 etc.)
 URL_RE = re.compile(r"https://[^\s()<>\[\]|]+")
 DATE_LABELS = ("取得日時:", "、KEVカタログ版:", "、EPSSの基準日:")
 ROW5_LABELS = ("対象:", "。最大EPSS", "、KEV掲載")
-VARIANT_HINT = "。表記の揺れ（全角コロン/半角括弧）も確かめる"
+VARIANT_HINT = "; also check notation variants (full-width colon / half-width parentheses)"
+RL = {
+    "ja": {
+        "status_head": STATUS_HEAD,
+        "row_label": ROW_LABEL,
+        "date_labels": DATE_LABELS,
+        "date_re": r"取得日時\s*[:：]",
+        "row5_labels": ROW5_LABELS,
+        "row5_form": "対象: …。最大EPSS …、KEV掲載 …。詳細は8節",
+        "date_form": "取得日時: …、KEVカタログ版: …、EPSSの基準日: …。",
+        "adv_head": "勧告ID",
+        "open": "（", "open0": "（", "close": "）", "stop": "。",
+        "reason_open": "（理由:",
+        "ungot": "未取得", "ungot_form": "未取得（理由）", "none": "なし", "none_form": "なし／未取得（理由）",
+        "na": "該当なし",
+        "kev_yes": "掲載（{d}登録）", "kev_nodate": "掲載（登録日不明）", "kev_no": "非掲載",
+        "kev_words": ("掲載", "非掲載"),
+        "no_cve": "CVEなし（対象外）", "unknown": "不明", "dash": "―",
+        "cve_forms": "CVE, CVEなし（対象外）, 不明（理由）",
+        "nums": r"最大EPSS\s*\d|KEV掲載\s*\d",
+        "count_sep": "件",
+        "max_epss": "最大EPSS", "kev_listed": "KEV掲載", "percentile": "パーセンタイル",
+        "retrieved": "取得日時", "kev_version": "KEVカタログ版", "score_date": "EPSSの基準日",
+        "urls": "根拠URL", "row_word": "悪用状況", "target": "対象",
+        "kinds_whole": ("取得済み", "対象のCVEなし"), "kinds_reason": ("一部未取得", "未取得"),
+        "no_json_ok": ("スキャン出力に脆弱性IDなし", "対象のCVEなし"),
+    },
+    "en": {
+        "status_head": "**EPSS and KEV (exploitation status)**:",
+        "row_label": "Exploitation status (EPSS/KEV)",
+        "date_labels": ("Retrieved at:", ", KEV catalog version:", ", EPSS score date:"),
+        "date_re": r"Retrieved at\s*:",
+        "row5_labels": ("Advisories:", ". Max EPSS", ", KEV-listed"),
+        "row5_form": "Advisories: …. Max EPSS …, KEV-listed …. Details in section 8",
+        "date_form": "Retrieved at: …, KEV catalog version: …, EPSS score date: ….",
+        "adv_head": "Advisory ID",
+        "open": " (", "open0": "(", "close": ")", "stop": ".",
+        "reason_open": " (reason:",
+        "ungot": "not retrieved", "ungot_form": "not retrieved (reason)", "none": "none",
+        "none_form": "none/not retrieved (reason)",
+        "na": "not found",
+        "kev_yes": "listed (added {d})", "kev_nodate": "listed (date added unknown)", "kev_no": "not listed",
+        "kev_words": ("listed", "not listed"),
+        "no_cve": "No CVE (out of scope)", "unknown": "unknown", "dash": "—",
+        "cve_forms": "CVE, No CVE (out of scope), unknown (reason)",
+        "nums": r"Max EPSS\s*\d|KEV-listed\s*\d",
+        "count_sep": None,
+        "max_epss": "Max EPSS", "kev_listed": "KEV-listed", "percentile": "Percentile",
+        "retrieved": "Retrieved at", "kev_version": "KEV catalog version", "score_date": "EPSS score date",
+        "urls": "Evidence URLs", "row_word": "Exploitation status", "target": "Advisories",
+        "kinds_whole": ("retrieved", "no applicable CVEs"), "kinds_reason": ("partly not retrieved", "not retrieved"),
+        "no_json_ok": ("no vulnerability IDs in the scan output", "no applicable CVEs"),
+    },
+}
+JA = RL["ja"]
 
 
-def paren(cell: str, head: str) -> bool:
-    """cell が「head（理由）」の形で、理由が空でない"""
+def detect_report_lang(text: str) -> str:
+    """en when the report uses the English EPSS/KEV labels (status line, section 5 row or table head), else ja"""
+    en = RL["en"]
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith(en["status_head"]) or s.startswith("| " + en["row_label"] + " |") or s.startswith(
+            "| " + en["adv_head"] + " |"
+        ):
+            return "en"
+    return "ja"
+
+
+def paren(cell: str, head: str, L: dict = JA) -> bool:
+    """cell has the form 「head（reason）」 (en: "head (reason)", or "(reason)" for an empty head) with a non-empty
+    reason"""
+    op = (L["open"] if head else L["open0"])
     return (
-        cell.startswith(head + "（")
-        and cell.endswith("）")
-        and cell[len(head) + 1 : -1].strip() != ""
+        cell.startswith(head + op)
+        and cell.endswith(L["close"])
+        and cell[len(head) + len(op) : -len(L["close"])].strip() != ""
     )
 
 
-def ungot(cell: str) -> bool:
-    return paren(cell, "未取得")
+def ungot(cell: str, L: dict = JA) -> bool:
+    return paren(cell, L["ungot"], L)
 
 
-def reason_ok(got: str, kind: str) -> bool:
-    """状況行が「kind（理由: …）」の形で、理由が空でない"""
-    head = kind + "（理由:"
+def reason_ok(got: str, kind: str, L: dict = JA) -> bool:
+    """The status line has the form 「kind（理由: …）」 (en: "kind (reason: …)") with a non-empty reason"""
+    head = kind + L["reason_open"]
     return (
         got.startswith(head)
-        and got.endswith("）")
-        and got[len(head) : -1].strip() != ""
+        and got.endswith(L["close"])
+        and got[len(head) : -len(L["close"])].strip() != ""
     )
 
 
 def cut_outside(s: str, stop: str = "。") -> int:
-    """括弧（（）と()）の外にある最初の stop の位置（無ければ -1）。理由の中の「。」で切らないため"""
+    """Position of the first stop outside parentheses (（） and ()), or -1. So that a 「。」 inside a reason does not split"""
     depth = 0
     for k, ch in enumerate(s):
         if ch in "（(":
@@ -819,7 +1001,7 @@ def cut_outside(s: str, stop: str = "。") -> int:
 
 
 def split_labels(s: str, labels):
-    """s をラベル（順に現れる）で分け、各ラベルの後ろの値を返す。s がラベル[0]で始まらない・ラベルが欠ければ None"""
+    """Split s on the labels (which appear in order) and return the value after each. None if s does not start with labels[0] or a label is missing"""
     if not s.startswith(labels[0]):
         return None
     out, pos = [], len(labels[0])
@@ -834,7 +1016,7 @@ def split_labels(s: str, labels):
 
 
 def strip_comments(text: str) -> str:
-    """HTMLコメント（<!-- -->）を除く（行数は保つ。閉じていないものは残す）"""
+    """Remove HTML comments (<!-- -->), keeping the line count; unclosed ones are left"""
     out, pos = [], 0
     while True:
         i = text.find("<!--", pos)
@@ -847,8 +1029,8 @@ def strip_comments(text: str) -> str:
 
 
 def report_sections(text: str) -> dict:
-    """{"5": [(行番号, 行)], "8": [...], ...}。HTMLコメントとコードフェンス（```は```で、~~~は~~~で閉じる）の
-    中の行は含めない（見出し・表・状況行・悪用状況の行として数えない）"""
+    """{"5": [(line number, line)], "8": [...], ...}. Lines inside HTML comments and code fences (``` closed by ```,
+    ~~~ by ~~~) are excluded (not counted as headings, tables, status lines or exploit-status rows)"""
     out: dict[str, list[tuple[int, str]]] = {}
     cur, fence = None, None
     for n, line in enumerate(strip_comments(text).splitlines(), 1):
@@ -864,7 +1046,7 @@ def report_sections(text: str) -> dict:
         m = None if line.startswith(("    ", "\t")) else re.match(r"`{3,}|~{3,}", s)
         if m and not (
             m.group(0)[0] == "`" and "`" in s[m.end() :]
-        ):  # インラインコード（```x```）は除く
+        ):  # skip inline code (```x```)
             fence = m.group(0)
             continue
         m = re.match(r"##\s+(\d+)\.", line)
@@ -877,20 +1059,20 @@ def report_sections(text: str) -> dict:
 
 
 def md_cells(line: str) -> list[str]:
-    """Markdownの表の1行をセルに分ける（`\\|` はセル内の |）"""
+    """Split one Markdown table row into cells (`\\|` is a | inside a cell)"""
     s = line.strip()
     s = s.removeprefix("|")
     s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
 
 
-def epss_table(lines):
-    """8節のEPSS・KEVの表の行 [(行番号, セル)]。表が無ければ None"""
+def epss_table(lines, L: dict = JA):
+    """Rows of the section 8 EPSS/KEV table [(line number, cells)]. None if there is no table"""
     for k, (_, line) in enumerate(lines):
         c = md_cells(line) if line.lstrip().startswith("|") else []
         if (
             len(c) >= 3
-            and c[0] == "勧告ID"
+            and c[0] == L["adv_head"]
             and c[1] == "CVE"
             and c[2].startswith("EPSS")
         ):
@@ -905,9 +1087,9 @@ def epss_table(lines):
     return None
 
 
-def exploit_rows(lines):
-    """5節の「悪用状況（EPSS/KEV）」行 [(指摘番号, 行番号, 内容, 同じ指摘の他の行の本文)]"""
-    found = [("5節", [])]
+def exploit_rows(lines, L: dict = JA):
+    """Section 5 「悪用状況（EPSS/KEV）」 rows [(finding number, line number, content, text of the other lines of the same finding)]"""
+    found = [("section 5", [])]
     for n, line in lines:
         m = re.match(r"###\s+(5\.\d+)", line)
         if m:
@@ -915,7 +1097,7 @@ def exploit_rows(lines):
         else:
             c = md_cells(line) if line.lstrip().startswith("|") else []
             found[-1][1].append(
-                (n, line, c[1] if len(c) >= 2 and c[0] == ROW_LABEL else None)
+                (n, line, c[1] if len(c) >= 2 and c[0] == L["row_label"] else None)
             )
     out = []
     for f, ls in found:
@@ -925,12 +1107,12 @@ def exploit_rows(lines):
 
 
 def num_near(cell: str, v) -> bool:
-    """cell が v を書いた桁で丸めた値か（許容は書いた桁の半単位。小数第 ROUND_PLACES 位より粗ければその位の半単位）"""
+    """Whether cell is v rounded to the digits written (tolerance: half a unit of the last digit written; if coarser than decimal place ROUND_PLACES, half a unit of that place)"""
     if NUM_RE.fullmatch(cell) is None:
         return False
     d = decimal.Decimal(cell)
     exponent = d.as_tuple().exponent
-    if not isinstance(exponent, int):  # NaN・無限大（NUM_RE により起きない）
+    if not isinstance(exponent, int):  # NaN, infinity (cannot happen because of NUM_RE)
         return False
     places = max(-exponent, ROUND_PLACES)
     return abs(d - decimal.Decimal(repr(float(v)))) <= decimal.Decimal(5).scaleb(
@@ -938,93 +1120,95 @@ def num_near(cell: str, v) -> bool:
     )
 
 
-def value_cell(cell: str, st: str, v):
-    """EPSS・パーセンタイルのセルの問題（無ければ None）"""
+def value_cell(cell: str, st: str, v, L: dict = JA):
+    """Problem with an EPSS or percentile cell (None if none)"""
     if st == "ok":
         if num_near(cell, v):
             return None
         return (
-            f"JSONに値（{v}）があるのに「{cell}」"
-            if cell.startswith("未取得")
-            else f"「{cell}」がJSONの値 {v} と一致しない"
+            f"the JSON has a value ({v}) but the cell is 「{cell}」"
+            if cell.startswith(L["ungot"])
+            else f"「{cell}」 does not match the JSON value {v}"
         )
     if st == "not_found":
         return (
             None
-            if cell == "該当なし"
-            else f"「{cell}」は「該当なし」であるべき（not_found）"
+            if cell == L["na"]
+            else f"「{cell}」 must be 「{L['na']}」 (not_found)"
         )
     return (
         None
-        if ungot(cell)
-        else f"「{cell}」は「未取得（理由）」であるべき（epss_status=error）"
+        if ungot(cell, L)
+        else f"「{cell}」 must be 「{L['ungot_form']}」 (epss_status=error)"
     )
 
 
-def kev_cell(cell: str, i: dict):
+def kev_cell(cell: str, i: dict, L: dict = JA):
     k = i["kev"]
     if k is None:
         return (
             None
-            if ungot(cell)
-            else f"「{cell}」は「未取得（理由）」であるべき（KEV未取得）"
+            if ungot(cell, L)
+            else f"「{cell}」 must be 「{L['ungot_form']}」 (KEV not retrieved)"
         )
     want = (
-        (
-            "掲載（"
-            + (f"{i['kev_date_added']}登録" if i["kev_date_added"] else "登録日不明")
-            + "）"
-        )
+        (L["kev_yes"].format(d=i["kev_date_added"]) if i["kev_date_added"] else L["kev_nodate"])
         if k
-        else "非掲載"
+        else L["kev_no"]
     )
-    return None if cell == want else f"「{cell}」がJSONと一致しない（{want}）"
+    return None if cell == want else f"「{cell}」 does not match the JSON ({want})"
 
 
-def null_value(cell: str, failed: bool):
-    """JSONでnullの取得日時の項目（「なし（理由）」か「未取得（理由）」。failed なら「未取得」に限る）"""
-    if ungot(cell) or (not failed and paren(cell, "なし")):
+def null_value(cell: str, failed: bool, L: dict = JA):
+    """A retrieval-date item that is null in the JSON (「なし（理由）」 or 「未取得（理由）」; only 「未取得」 if failed;
+    en: "none (reason)" / "not retrieved (reason)")"""
+    if ungot(cell, L) or (not failed and paren(cell, L["none"], L)):
         return None
-    return f"「{cell}」は「{'未取得' if failed else 'なし／未取得'}（理由）」であるべき（JSONではnull）"
+    return f"「{cell}」 must be 「{L['ungot_form'] if failed else L['none_form']}」 (null in the JSON)"
 
 
-def check_report_text(text: str, doc) -> tuple[list[str], list[str]]:
-    """報告書の8節・5節と doc（None はJSONが無い場合）の照合。(NGの列, WARNの列)"""
+def check_report_text(text: str, doc, lang: str | None = None) -> tuple[list[str], list[str]]:
+    """Check sections 8 and 5 of the report against doc (None when there is no JSON). (NG list, WARN list).
+    lang: the report language (ja/en); None detects it from the labels (detect_report_lang)"""
+    lang = lang or detect_report_lang(text)
+    L = RL[lang]
+    STATUS_HEAD, VH = L["status_head"], VARIANT_HINT if lang == "ja" else ""
     sec = report_sections(text)
     ng: list[str] = []
     warn: list[str] = []
     if "8" not in sec:
-        return ["8節（SCA）の見出し「## 8.」が無い"], []
+        return ["no section 8 (SCA) heading 「## 8.」"], []
     s8 = sec["8"]
     status = [
         (n, line[len(STATUS_HEAD) :].strip())
         for n, line in s8
         if line.startswith(STATUS_HEAD)
     ]
-    table = epss_table(s8)
-    dates = [(n, line) for n, line in s8 if re.match(r"取得日時\s*[:：]", line)]
-    rows5 = exploit_rows(sec.get("5", []))
+    table = epss_table(s8, L)
+    dates = [(n, line) for n, line in s8 if re.match(L["date_re"], line)]
+    rows5 = exploit_rows(sec.get("5", []), L)
     if len(status) != 1:
         ng.append(
-            f"8節に「{STATUS_HEAD}」の行が{len(status)}個（1個であるべき{VARIANT_HINT}）"
+            f"section 8 has {len(status)} 「{STATUS_HEAD}」 line(s) (must be exactly 1{VH})"
         )
-    if doc is None:  # JSONが無い: 状況の1行だけで、数値を書かない
+    if doc is None:  # no JSON: only the status line, no numbers
         got = status[0][1] if status else ""
         if status and not (
-            reason_ok(got, "未取得")
-            or got in ("スキャン出力に脆弱性IDなし", "対象のCVEなし")
-            or paren(got, "対象のCVEなし")
+            reason_ok(got, L["kinds_reason"][1], L)
+            or got in L["no_json_ok"]
+            or paren(got, L["no_json_ok"][1], L)
         ):
             ng.append(
-                f"L{status[0][0]}: JSONが無いのに状況が「{got}」（未取得（理由: …）等であるべき）"
+                f"L{status[0][0]}: there is no JSON but the status is 「{got}」 "
+                f"(must be {L['kinds_reason'][1]}{L['reason_open']} …{L['close']} or similar)"
             )
         if table is not None:
-            ng.append("JSONが無いのに8節にEPSS・KEVの表がある")
-        ng += [f"L{n}: JSONが無いのに取得日時の行がある" for n, _ in dates]
+            ng.append("there is no JSON but section 8 has an EPSS/KEV table")
+        ng += [f"L{n}: there is no JSON but there is a {L['retrieved']} line" for n, _ in dates]
         ng += [
-            f"L{n}（{f}）: JSONが無いのに悪用状況の行に数値がある"
+            f"L{n} ({f}): there is no JSON but the {L['row_word']} row has numbers"
             for f, n, c, _ in rows5
-            if re.search(r"最大EPSS\s*\d|KEV掲載\s*\d", c)
+            if re.search(L["nums"], c)
         ]
         return ng, warn
     ents = doc["entries"]
@@ -1032,221 +1216,225 @@ def check_report_text(text: str, doc) -> tuple[list[str], list[str]]:
     items = [i for e in ents for i in e["items"]]
     excluded = set(doc["sources"]["id_limit"]["excluded_ids"])
     osv_fail = not items and any(e["status"] == "error" for e in ents)
-    # 状況行: 種類（最初の「（」より前）が --status-line と同じ。取得済み・対象のCVEなしは全体が同じ。
-    # 一部未取得・未取得は理由が空でない
-    want = status_line(doc)[len("EPSS/KEV: ") :]
+    # Status line: the kind (before the first 「（」) equals --status-line; for 取得済み and 対象のCVEなし the whole line.
+    # 一部未取得 and 未取得 need a non-empty reason
+    want = status_line(doc, lang)[len("EPSS/KEV: ") :]
     if len(status) == 1:
         got = status[0][1]
-        kind = want.split("（")[0]
-        if got.split("（")[0] != kind or (
-            kind in ("取得済み", "対象のCVEなし") and got != want
+        kind = want.split(L["open"])[0]
+        if got.split(L["open"])[0] != kind or (
+            kind in L["kinds_whole"] and got != want
         ):
-            ng.append(f"L{status[0][0]}: 状況「{got}」がJSONと一致しない（{want}）")
-        elif kind in ("一部未取得", "未取得") and not reason_ok(got, kind):
+            ng.append(f"L{status[0][0]}: status 「{got}」 does not match the JSON ({want})")
+        elif kind in L["kinds_reason"] and not reason_ok(got, kind, L):
             ng.append(
-                f"L{status[0][0]}: 状況「{got}」の理由が無い（{kind}（理由: …）であるべき）"
+                f"L{status[0][0]}: status 「{got}」 has no reason (must be {kind}{L['reason_open']} …{L['close']})"
             )
-    # 取得日時・KEVカタログ版・EPSSの基準日（行は1つ。複数あれば全て確かめる）・出典表記
+    # 取得日時, KEVカタログ版, EPSSの基準日 (one line; if several, check them all) and the attribution
     if not dates:
         ng.append(
-            "8節に取得日時の行（取得日時: …、KEVカタログ版: …、EPSSの基準日: …。）が無い"
+            f"section 8 has no {L['retrieved']} line ({L['date_form']})"
         )
     elif len(dates) > 1:
         ng.append(
-            f"8節に取得日時の行が{len(dates)}個（1個であるべき。L{', L'.join(str(n) for n, _ in dates)}）"
+            f"section 8 has {len(dates)} {L['retrieved']} lines (must be exactly 1; L{', L'.join(str(n) for n, _ in dates)})"
         )
     kev_src, score = doc["sources"]["kev"], doc["sources"]["epss"]["score_date"]
     for n, line in dates:
-        parts = split_labels(line, DATE_LABELS)
-        end = cut_outside(parts[2]) if parts else -1
+        parts = split_labels(line, L["date_labels"])
+        end = cut_outside(parts[2], L["stop"]) if parts else -1
         if end < 0:
             ng.append(
-                f"L{n}: 取得日時の行の形が違う（取得日時: …、KEVカタログ版: …、EPSSの基準日: …。）{VARIANT_HINT}"
+                f"L{n}: wrong form of the {L['retrieved']} line ({L['date_form']}){VH}"
             )
             continue
         if doc["retrieved_at"] not in parts[0]:
             ng.append(
-                f"L{n}: 取得日時「{parts[0]}」がJSON（{doc['retrieved_at']}）と一致しない"
+                f"L{n}: {L['retrieved']} 「{parts[0]}」 does not match the JSON ({doc['retrieved_at']})"
             )
         for name, cell, v, failed in (
             (
-                "KEVカタログ版",
+                L["kev_version"],
                 parts[1],
                 kev_src["catalog_version"],
                 bool(kev_src["error"]) or osv_fail,
             ),
             (
-                "EPSSの基準日",
+                L["score_date"],
                 parts[2][:end].strip(),
                 score,
                 any(i["epss_status"] == "error" for i in items) or osv_fail,
             ),
         ):
             p = (
-                (None if cell == v else f"「{cell}」がJSON（{v}）と一致しない")
+                (None if cell == v else f"「{cell}」 does not match the JSON ({v})")
                 if v
-                else null_value(cell, failed)
+                else null_value(cell, failed, L)
             )
             if p:
                 ng.append(f"L{n}: {name}: {p}")
     if "EPSS data from FIRST" not in "\n".join(line for _, line in s8):
-        ng.append("8節に出典表記「EPSS data from FIRST」が無い")
-    # 8節の表: 勧告ID×CVEごとに1行（no_cve・error は勧告ごとに1行）
+        ng.append("section 8 has no attribution 「EPSS data from FIRST」")
+    # Section 8 table: one row per advisory ID x CVE (no_cve and error: one row per advisory)
     exp = {}
     for e in ents:
         if e["status"] == "ok":
             exp.update({(e["id"], i["cve"]): (e, i) for i in e["items"]})
         else:
-            exp[(e["id"], "CVEなし" if e["status"] == "no_cve" else "不明")] = (e, None)
+            exp[(e["id"], "no_cve" if e["status"] == "no_cve" else "unknown")] = (e, None)
     seen = set()
     for n, c in table or []:
         if len(c) != 6:
-            ng.append(f"L{n}: 8節の表の列が{len(c)}個（6個であるべき）")
+            ng.append(f"L{n}: the section 8 table has {len(c)} columns (must be 6)")
             continue
         vids, cv = extract_ids(c[0]), c[1]
         cves = [x for x in extract_ids(cv) if CVE_RE.fullmatch(x)]
         if not vids:
-            ng.append(f"L{n}: 勧告ID列「{c[0]}」にIDが無い")
+            ng.append(f"L{n}: no ID in the {L['adv_head']} column 「{c[0]}」")
             continue
         vid = vids[0]
-        if cv == "CVEなし（対象外）":
-            key = "CVEなし"
-        elif paren(cv, "不明"):
-            key = "不明"
+        if cv == L["no_cve"]:
+            key = "no_cve"
+        elif paren(cv, L["unknown"], L):
+            key = "unknown"
         elif len(cves) == 1:
             key = cves[0]
         else:
             ng.append(
-                f"L{n}: {vid} のCVE列「{cv}」を読めない（CVE・CVEなし（対象外）・不明（理由））{VARIANT_HINT}"
+                f"L{n}: cannot read the CVE column 「{cv}」 of {vid} ({L['cve_forms']}){VH}"
             )
             continue
         if (vid, key) in seen:
-            ng.append(f"L{n}: {vid} / {cv} の行が重複")
+            ng.append(f"L{n}: duplicate row {vid} / {cv}")
             continue
         seen.add((vid, key))
         if (vid, key) not in exp:
-            if vid in excluded:  # 件数上限で除外したID: 値を書かない
+            if vid in excluded:  # ID excluded by the ID limit: no values are written
                 if any(NUM_RE.fullmatch(x) for x in c[2:4]) or c[4].startswith(
-                    ("掲載", "非掲載")
+                    L["kev_words"]
                 ):
-                    ng.append(f"L{n}: {vid} は件数上限で除外（値が無い）のに値がある")
+                    ng.append(f"L{n}: {vid} was excluded by the ID limit (no values) but has values")
                 continue
             e = by_id.get(vid)
             j = (
-                "JSONに無いID"
+                "ID not in the JSON"
                 if e is None
-                else f"JSON: status={e['status']}、CVE={','.join(e['cves']) or 'なし'}"
+                else f"JSON: status={e['status']}, CVE={','.join(e['cves']) or 'none'}"
             )
-            ng.append(f"L{n}: {vid} / {cv} の行がJSONと合わない（{j}）")
+            ng.append(f"L{n}: row {vid} / {cv} does not match the JSON ({j})")
             continue
         e, i = exp[(vid, key)]
-        if i is None:  # no_cve は「―」、error は「未取得（理由）」
+        if i is None:  # no_cve: 「―」; error: 「未取得（理由）」
             nocve = e["status"] == "no_cve"
-            for col, name in ((2, "EPSS"), (3, "パーセンタイル"), (4, "KEV")):
-                if not (c[col] in DASHES if nocve else ungot(c[col])):
-                    want_c = "―" if nocve else "未取得（理由）"
+            for col, name in ((2, "EPSS"), (3, L["percentile"]), (4, "KEV")):
+                if not (c[col] in DASHES if nocve else ungot(c[col], L)):
+                    want_c = L["dash"] if nocve else L["ungot_form"]
                     ng.append(
-                        f"L{n}: {vid} の{name}「{c[col]}」は「{want_c}」"
-                        f"であるべき（status={e['status']}）"
+                        f"L{n}: {name} 「{c[col]}」 of {vid} must be 「{want_c}」"
+                        f" (status={e['status']})"
                     )
             want_urls = {advisory_url(vid)}
         else:
             for col, name, key2 in (
                 (2, "EPSS", "epss"),
-                (3, "パーセンタイル", "percentile"),
+                (3, L["percentile"], "percentile"),
             ):
-                p = value_cell(c[col], i["epss_status"], i[key2])
+                p = value_cell(c[col], i["epss_status"], i[key2], L)
                 if p:
-                    ng.append(f"L{n}: {vid} / {key} の{name}: {p}")
-            p = kev_cell(c[4], i)
+                    ng.append(f"L{n}: {vid} / {key} {name}: {p}")
+            p = kev_cell(c[4], i, L)
             if p:
-                ng.append(f"L{n}: {vid} / {key} のKEV: {p}")
+                ng.append(f"L{n}: {vid} / {key} KEV: {p}")
             want_urls = set(i["urls"].values())
         got_urls = set(URL_RE.findall(c[5]))
         if got_urls != want_urls:
             miss = sorted(want_urls - got_urls, key=str)
             extra = sorted(got_urls - want_urls, key=str)
             ng.append(
-                f"L{n}: {vid} / {cv} の根拠URLがJSONと一致しない（欠落: {miss or 'なし'}、余分: "
-                f"{extra or 'なし'}）"
+                f"L{n}: the {L['urls']} of {vid} / {cv} do not match the JSON (missing: {miss or 'none'}, extra: "
+                f"{extra or 'none'})"
             )
     missing = [k for k in exp if k not in seen]
     if missing and table is None:
-        ng.append(f"8節にEPSS・KEVの表が無い（JSONの{len(missing)}行分）")
+        ng.append(f"section 8 has no EPSS/KEV table ({len(missing)} row(s) in the JSON)")
     else:
-        ng += [f"JSONの {v}（{k}）が8節の表に無い" for v, k in missing]
-    # 5節の悪用状況の行: 対象の勧告のJSONから最大EPSSとKEV掲載件数を計算して照合
+        ng += [f"{v} ({ {'no_cve': L['no_cve'], 'unknown': L['unknown']}.get(k, k)}) from the JSON is not in the section 8 table"
+               for v, k in missing]
+    # Section 5 悪用状況 rows: compute the maximum EPSS and the KEV-listed count from the JSON of the target advisories and compare
     json_ids = set(by_id) | {i["cve"] for i in items}
     for f, n, c, other in rows5:
-        where = f"L{n}（{f}）"
-        parts = split_labels(c, ROW5_LABELS)
+        where = f"L{n} ({f})"
+        parts = split_labels(c, L["row5_labels"])
         if not parts:
             ng.append(
-                f"{where}: 悪用状況の行の形が違う（対象: …。最大EPSS …、KEV掲載 …。詳細は8節）{VARIANT_HINT}"
+                f"{where}: wrong form of the {L['row_word']} row ({L['row5_form']}){VH}"
             )
             continue
         tg, es, unknown = extract_ids(parts[0]), [], False
-        for t in tg:  # 勧告ID（JSONのentries[].id）か、いずれかの勧告のCVE
+        for t in tg:  # an advisory ID (entries[].id in the JSON) or a CVE of one of the advisories
             hit = [by_id[t]] if t in by_id else [e for e in ents if t in e["cves"]]
             if hit:
                 es += [e for e in hit if e not in es]
             elif t in excluded:
                 unknown = True
             else:
-                ng.append(f"{where}: 対象の {t} がJSONに無い")
+                ng.append(f"{where}: target {t} is not in the JSON")
         if not tg:
-            ng.append(f"{where}: 対象の勧告IDが無い")
+            ng.append(f"{where}: no target advisory ID")
             continue
         covered = set(tg) | {e["id"] for e in es} | {x for e in es for x in e["cves"]}
         lack = [x for x in extract_ids(other) if x in json_ids and x not in covered]
         if lack:
             warn.append(
-                f"{where}: 同じ指摘に現れるJSONのID（{', '.join(lack)}）が対象に無い（勧告IDの列挙漏れ）"
+                f"{where}: JSON IDs appearing in the same finding ({', '.join(lack)}) are not in {L['target']} (advisory IDs left out)"
             )
         its = [i for e in es for i in e["items"]]
         unknown = unknown or any(e["status"] == "error" for e in es)
         if es and not its and not unknown:
-            ng.append(f"{where}: CVEの無い指摘（{'、'.join(tg)}）に悪用状況の行がある")
+            ng.append(f"{where}: a finding without CVE ({', '.join(tg)}) has a {L['row_word']} row")
             continue
         ep, kv = parts[1], parts[2]
         if (
-            cut_outside(kv) >= 0
-        ):  # KEVは「KEV掲載 N件（…）」の部分だけ（括弧の外の最初の「。」まで）
-            kv = kv[: cut_outside(kv)].strip()
+            cut_outside(kv, L["stop"]) >= 0
+        ):  # KEV: only the 「KEV掲載 N件（…）」 part (up to the first 「。」/"." outside parentheses)
+            kv = kv[: cut_outside(kv, L["stop"])].strip()
         ok = [i for i in its if i["epss_status"] == "ok"]
         if ok:
             mx = max(i["epss"] for i in ok)
             tops = {i["cve"] for i in ok if i["epss"] == mx}
-            num = ep.split("（")[0].strip()
+            num = ep.split(L["open0"])[0].strip()
             listed = {x for x in extract_ids(ep[len(num) :]) if CVE_RE.fullmatch(x)}
             if not num_near(num, mx):
                 ng.append(
-                    f"{where}: 最大EPSS「{ep}」がJSONから計算した値 {mx}（{','.join(sorted(tops))}）"
-                    f"と一致しない"
+                    f"{where}: {L['max_epss']} 「{ep}」 does not match the value computed from the JSON {mx} ({','.join(sorted(tops))})"
                 )
             elif (
-                not paren(ep[len(num) :].strip(), "")
+                not paren(ep[len(num) :].strip(), "", L)
                 or not listed
                 or not listed <= tops
             ):
                 ng.append(
-                    f"{where}: 最大EPSSのCVE「{ep[len(num) :].strip()}」"
-                    f"が最大のCVE（{','.join(sorted(tops))}）でない"
+                    f"{where}: the CVE of {L['max_epss']} 「{ep[len(num) :].strip()}」"
+                    f" is not the CVE with the maximum ({','.join(sorted(tops))})"
                 )
         elif its and not unknown and all(i["epss_status"] == "not_found" for i in its):
-            if ep != "該当なし":
+            if ep != L["na"]:
                 ng.append(
-                    f"{where}: 最大EPSS「{ep}」は「該当なし」であるべき（全CVEがnot_found）"
+                    f"{where}: {L['max_epss']} 「{ep}」 must be 「{L['na']}」 (all CVEs are not_found)"
                 )
-        elif not ungot(ep):
+        elif not ungot(ep, L):
             ng.append(
-                f"{where}: 最大EPSS「{ep}」は「未取得（理由）」であるべき（値が無い）"
+                f"{where}: {L['max_epss']} 「{ep}」 must be 「{L['ungot_form']}」 (no value)"
             )
         known = [i for i in its if i["kev"] is not None]
         if known:
             kset = {i["cve"] for i in known if i["kev"]}
-            cnt = kv.split("件")[0] if "件" in kv else None
-            rest = kv[len(cnt) + 1 :].strip() if cnt is not None else None
+            if L["count_sep"]:
+                cnt = kv.split("件")[0] if "件" in kv else None
+                rest = kv[len(cnt) + 1 :].strip() if cnt is not None else None
+            else:  # en: "KEV-listed N (CVE-…)" (no counter word)
+                cnt = kv.split(" ")[0] if kv else None
+                rest = kv[len(cnt) :].strip() if cnt is not None else None
             listed = {x for x in extract_ids(rest or "") if CVE_RE.fullmatch(x)}
             if (
                 cnt is not None
@@ -1255,29 +1443,30 @@ def check_report_text(text: str, doc) -> tuple[list[str], list[str]]:
                 and cnt.strip().isdigit()
             ):
                 ng.append(
-                    f"{where}: KEV掲載「{kv}」の形が違う（数字と「件」の間に空白を入れず「{cnt.strip()}件」と書く）"
+                    f"{where}: wrong form of KEV掲載 「{kv}」 (write 「{cnt.strip()}件」 with no space between the number and 「件」)"
                 )
             elif cnt is None or not (cnt.isascii() and cnt.isdigit()):
                 ng.append(
-                    f"{where}: KEV掲載「{kv}」の形が違う（JSONから計算すると「{len(kset)}件」）"
-                    f"{VARIANT_HINT}"
+                    f"{where}: wrong form of {L['kev_listed']} 「{kv}」 (computed from the JSON: "
+                    f"「{len(kset)}{L['count_sep'] or ''}」){VH}"
                 )
             elif int(cnt) != len(kset):
                 ng.append(
-                    f"{where}: KEV掲載「{kv}」がJSONから計算した件数 {len(kset)}件 と一致しない"
+                    f"{where}: {L['kev_listed']} 「{kv}」 does not match the count computed from the JSON, "
+                    f"{len(kset)}{L['count_sep'] or ''}"
                 )
             elif (
-                (rest and not paren(rest, "")) or listed != kset or (not kset and rest)
+                (rest and not paren(rest, "", L)) or listed != kset or (not kset and rest)
             ):
                 ng.append(
-                    f"{where}: KEV掲載の括弧内「{rest}」"
-                    f"が掲載CVE（{','.join(sorted(kset)) or 'なし'}。全件を挙げ、0件なら括弧を省く）と合わない"
+                    f"{where}: the text in parentheses of {L['kev_listed']} 「{rest}」"
+                    f" does not match the listed CVEs ({','.join(sorted(kset)) or 'none'}; list all of them, omit the parentheses for 0)"
                 )
-        elif not ungot(kv):
+        elif not ungot(kv, L):
             ng.append(
-                f"{where}: KEV掲載「{kv}」は「未取得（理由）」であるべき（KEVの値が無い）"
+                f"{where}: {L['kev_listed']} 「{kv}」 must be 「{L['ungot_form']}」 (no KEV value)"
             )
-    # 8節（他の箇所を含む）と悪用状況の行に現れるIDのうち、JSONに無いもの
+    # IDs appearing in section 8 (including other places) and in 悪用状況 rows that are not in the JSON
     known_ids = json_ids | excluded
     text8 = (
         "\n".join(line for _, line in s8) + "\n" + "\n".join(c for _, _, c, _ in rows5)
@@ -1285,45 +1474,46 @@ def check_report_text(text: str, doc) -> tuple[list[str], list[str]]:
     extra = [x for x in extract_ids(text8) if x not in known_ids]
     if extra:
         warn.append(
-            f"報告書のSCA由来のIDがJSONに無い（{len(extra)}件: "
-            f"{', '.join(extra[:10])}{' 等' if len(extra) > 10 else ''}）"
+            f"SCA IDs in the report are not in the JSON ({len(extra)}: "
+            f"{', '.join(extra[:10])}{' etc.' if len(extra) > 10 else ''})"
         )
     return ng, warn
 
 
-def check_report(report: str, json_path: str | None) -> int:
-    """--check-report の本体。終了コード 0=OK（WARNのみを含む） 1=NG 2=入力エラー"""
+def check_report(report: str, json_path: str | None, lang: str | None = None) -> int:
+    """Body of --check-report. Exit codes 0=OK (including WARN only) 1=NG 2=input error.
+    lang: --lang (the report language); None detects it from the report's labels"""
     try:
         with open(report, encoding="utf-8") as f:
             text = f.read()
     except (OSError, UnicodeDecodeError) as e:
-        print(f"報告書を読めない: {e}", file=sys.stderr)
+        print(f"cannot read the report: {e}", file=sys.stderr)
         return 2
     doc = None
     if (
         json_path is not None
-    ):  # 読込と形の検査だけを囲む（照合本体の想定外の例外は隠さない）
+    ):  # wraps only loading and the shape check (unexpected exceptions in the check itself are not hidden)
         try:
             with open(json_path, encoding="utf-8") as f:
                 doc = json.load(f)
             bad = validate(doc)
         except (OSError, ValueError) as e:
-            print(f"JSONを読めない: {e}", file=sys.stderr)
+            print(f"cannot read the JSON: {e}", file=sys.stderr)
             return 2
         except (RecursionError, AttributeError, KeyError, TypeError) as e:
-            print(f"JSONの形が不正（{type(e).__name__}）", file=sys.stderr)
+            print(f"invalid JSON shape ({type(e).__name__})", file=sys.stderr)
             return 2
         if bad:
-            print(f"JSONの形が不正（validate）: {'; '.join(bad[:5])}", file=sys.stderr)
+            print(f"invalid JSON shape (validate): {'; '.join(bad[:5])}", file=sys.stderr)
             return 2
-    ng, warn = check_report_text(text, doc)
+    ng, warn = check_report_text(text, doc, lang)
     for x in ng:
         print("NG:", clean(x))
     for x in warn:
         print("WARN:", clean(x))
     print(
-        f"RESULT: {f'NG（{len(ng)}件）' if ng else 'OK'}"
-        f"{'' if doc is not None else '（JSONなしとして検査）'}"
+        f"RESULT: {f'NG ({len(ng)})' if ng else 'OK'}"
+        f"{'' if doc is not None else ' (checked as no JSON)'}"
     )
     return 1 if ng else 0
 
@@ -1338,22 +1528,37 @@ def writable(path: str) -> bool:
 
 
 def main(a, get=None) -> int:
-    """get を渡すと通信を差し替える（自己テスト用）"""
+    """Passing get replaces network access (for the self-test). The report language (--lang, else report_lang in
+    run-config.json next to --out, else en) decides the failure reasons in the JSON and the status line"""
+    global REASON_LANG
+    try:
+        lang = resolve_lang(os.path.dirname(os.path.abspath(a.out)) if a.out else None, getattr(a, "lang", None))
+    except (OSError, ValueError) as e:
+        print(f"cannot decide the report language: {e}", file=sys.stderr)
+        return 2
+    saved, REASON_LANG = REASON_LANG, lang
+    try:
+        return _main(a, get, lang)
+    finally:
+        REASON_LANG = saved
+
+
+def _main(a, get, lang: str) -> int:
     text = ""
     if a.from_text:
         try:
             with open(a.from_text, encoding="utf-8", errors="replace") as f:
                 text = f.read()
         except OSError as e:
-            print(f"入力ファイルを読めない: {e}", file=sys.stderr)
+            print(f"cannot read the input file: {e}", file=sys.stderr)
             return 2
     ids, bad = collect_ids(text, a.id)
     if bad:
-        print(f"IDの形式が不正: {clean(', '.join(bad))}", file=sys.stderr)
+        print(f"malformed ID: {clean(', '.join(bad))}", file=sys.stderr)
         return 2
     for path, name in ((a.out, "--out"), (a.kev_cache, "--kev-cache")):
         if path and not writable(path):
-            print(f"{name} の書き込み先に書けない: {path}", file=sys.stderr)
+            print(f"cannot write to the {name} destination: {path}", file=sys.stderr)
             return 2
     tls = Tls()
     if get is None:
@@ -1366,11 +1571,11 @@ def main(a, get=None) -> int:
             json.dump(doc, f, ensure_ascii=False, indent=2, allow_nan=False)
             f.write("\n")
     except (OSError, ValueError) as e:
-        print(f"出力ファイルに書けない: {e}", file=sys.stderr)
+        print(f"cannot write the output file: {e}", file=sys.stderr)
         return 2
     print(summary(doc, a.out, warns))
     if getattr(a, "status_line", False):
-        print(status_line(doc))
+        print(status_line(doc, lang))
     return 0
 
 
@@ -1379,42 +1584,48 @@ def parse_args(argv=None):
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument(
-        "--from-text", metavar="FILE", help="SCAの生出力テキスト（IDを抽出する）"
+        "--from-text", metavar="FILE", help="raw SCA output text (IDs are extracted from it)"
     )
     ap.add_argument(
-        "--id", action="append", default=[], metavar="ID", help="脆弱性ID（繰り返し可）"
+        "--id", action="append", default=[], metavar="ID", help="vulnerability ID (repeatable)"
     )
-    ap.add_argument("--out", metavar="FILE", help="出力JSON")
+    ap.add_argument("--out", metavar="FILE", help="output JSON")
     ap.add_argument(
         "--kev-cache",
         metavar="PATH",
-        help="KEVカタログの保存先（省略時は一時ファイル）",
+        help="where to save the KEV catalog (default: a temporary file)",
     )
     ap.add_argument(
-        "--timeout", type=float, help="1リクエストのタイムアウト秒（既定20）"
+        "--timeout", type=float, help="timeout per request in seconds (default 20)"
     )
-    ap.add_argument("--max-seconds", type=float, help="通信全体の時間上限秒（既定120）")
-    ap.add_argument("--max-ids", type=int, help="処理するIDの件数上限（既定200）")
+    ap.add_argument("--max-seconds", type=float, help="time limit for all network access in seconds (default 120)")
+    ap.add_argument("--max-ids", type=int, help="maximum number of IDs processed (default 200)")
     ap.add_argument(
         "--status-line",
         action="store_true",
-        help="要約の後に取得状況の1行を出す（run_sca_scan.sh 用）",
+        help="print one retrieval-status line after the summary (for run_sca_scan.sh)",
     )
     ap.add_argument(
         "--check-report",
         metavar="REPORT",
-        help="報告書（Markdown）の8節・5節のEPSS・KEVをJSONと照合する",
+        help="check EPSS/KEV in sections 8 and 5 of the report (Markdown) against the JSON",
     )
     ap.add_argument(
         "--json",
         metavar="FILE",
-        help="--check-report で照合する出力JSON（省くとJSONが無い場合の検査）",
+        help="output JSON to check against with --check-report (omit to check the no-JSON case)",
+    )
+    ap.add_argument(
+        "--lang",
+        choices=("ja", "en"),
+        help="report language of the status line, the failure reasons in the JSON and --check-report "
+        "(default: report_lang in run-config.json next to --out, else en; --check-report detects it from the report)",
     )
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if not a.self_test and (a.check_report is not None or a.json is not None):
         if a.check_report is None:
-            ap.error("--json は --check-report と使う")
+            ap.error("--json is used with --check-report")
         fetch_opts = (
             a.out,
             a.from_text,
@@ -1426,32 +1637,31 @@ def parse_args(argv=None):
         )
         if a.status_line or any(x is not None for x in fetch_opts):
             ap.error(
-                "--check-report は取得用の引数（--out・--from-text・--id・--kev-cache・--timeout・--"
-                "max-seconds・"
-                "--max-ids・--status-line）と使わない"
+                "--check-report is not used with the fetch arguments (--out, --from-text, --id, --kev-cache, "
+                "--timeout, --max-seconds, --max-ids, --status-line)"
             )
         return a
-    # 既定値はここで入れる（--check-report と取得用の引数の併用を見分けるため、argparse の既定は None）
+    # Defaults are set here (argparse defaults are None so that combining --check-report with fetch arguments can be detected)
     a.timeout = 20.0 if a.timeout is None else a.timeout
     a.max_seconds = MAX_SECONDS if a.max_seconds is None else a.max_seconds
     a.max_ids = MAX_IDS if a.max_ids is None else a.max_ids
     if a.self_test:
         return a
     if not a.out or (a.from_text is None and not a.id):
-        ap.error("--out と、--from-text または --id が必要")
+        ap.error("--out and either --from-text or --id are required")
     if not (math.isfinite(a.timeout) and a.timeout > 0):
-        ap.error("--timeout は正の有限の数")
+        ap.error("--timeout must be a positive finite number")
     if not (math.isfinite(a.max_seconds) and a.max_seconds > 0):
-        ap.error("--max-seconds は正の有限の数")
+        ap.error("--max-seconds must be a positive finite number")
     if a.max_ids < 1:
-        ap.error("--max-ids は1以上")
+        ap.error("--max-ids must be 1 or more")
     if a.kev_cache == "":
-        ap.error("--kev-cache が空")
+        ap.error("--kev-cache is empty")
     return a
 
 
 def self_test() -> int:
-    """自己検査の本体は scripts/selftests/st_fetch_epss_kev.py（本体の読込を減らすため分けた）。"""
+    """The self-test body is scripts/selftests/st_fetch_epss_kev.py (split out to reduce reading of this file)."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftests"))
     import st_fetch_epss_kev
 
@@ -1463,5 +1673,5 @@ if __name__ == "__main__":
     if a.self_test:
         sys.exit(self_test())
     sys.exit(
-        check_report(a.check_report, a.json) if a.check_report is not None else main(a)
+        check_report(a.check_report, a.json, a.lang) if a.check_report is not None else main(a)
     )

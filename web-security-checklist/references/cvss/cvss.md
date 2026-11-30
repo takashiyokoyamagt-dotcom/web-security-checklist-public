@@ -1,34 +1,34 @@
 <!--split:add-->
-# CVSSスコアの算定（概要・環境メトリクス）
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
-- 判定基準以降は references/cvss/cvss-scoring.md
+# CVSS scoring (overview and environmental metrics)
+This file holds text moved out of SKILL.md. For references in the text such as "mode 2 step N", "5a–5f", "mode 3 step N" or "the ... section", look up the target file in SKILL.md's required-reading list and gate list (which file owns what) for mode 2 and mode 3.
+- From the judgement criteria onward: references/cvss/cvss-scoring.md
 <!--split:end-->
-## CVSSスコアの算定（モード2/3共通）
+## CVSS scoring (common to modes 2 and 3)
 
-採用が決まった指摘（CONFIRMED/PLAUSIBLE）ごとに、CVSS（Common Vulnerability Scoring System）
-v3.1・v4.0の両方でスコアを算定する（手順5f）。**重大度(Critical/High/Medium/Low)はCVSS v3.1の
-定量的重大度区分を正とする**（Arbiterの主観ではなく、この客観的な基準に一本化する）。
-CVSS v4.0のスコアも必ず併記するが、重大度の判定・指摘の並び順・サマリー表の集計はv3.1を基準にする
-（v3.1とv4.0で重大度区分が食い違う場合もそのまま両方提示し、隠さない）。
+For every adopted finding (CONFIRMED/PLAUSIBLE), compute a score in both CVSS (Common Vulnerability Scoring System)
+v3.1 and v4.0 (step 5f). **Severity (Critical/High/Medium/Low) is taken from the CVSS v3.1
+qualitative severity rating scale** (one objective standard, not the Arbiter's subjective view).
+Always show the CVSS v4.0 score alongside it, but base severity, the order of findings and the counts in the summary table on v3.1
+(when v3.1 and v4.0 fall into different severity ratings, show both as they are; do not hide the difference).
 
-### 環境メトリクスの確認
+### Confirming environmental metrics
 
-モード2手順2・モード3手順0で、修正案監査レビューの厳格度確認と同じAskUserQuestionに、以下の
-設問も含める（特に指定がなければ既定の「反映しない」で進めてよい）:
+In mode 2 step 2 and mode 3 step 0, include the following question in the same AskUserQuestion that confirms
+the strictness of the proposed-fix audit review (if the user gives no particular answer, proceed with the default "Do not apply"):
 
-- **反映しない（基本メトリクス(Base)のみ、既定）**: 対象システムの重要度に関する情報を使わない。
-- **重要度が特に高い**: 対象システムが本番環境で、機密性・完全性・可用性のいずれも重視される
-  （例: 個人情報・決済情報を扱う本番サービス）。CVSS環境メトリクスの機密性/完全性/可用性要求
-  （CR/IR/AR）をいずれも`H`として扱う。
-- **一般的な業務システム相当**: 特別な重要度の偏りがない一般的な業務システム。CR/IR/ARをいずれも
-  `M`として扱う。
-- **その他（自由記述）**: 上記に当てはまらない場合、ユーザーの自由記述（例:「可用性より機密性を
-  重視」「社内限定ツールで可用性要求は低い」）から、Arbiterが機密性・完全性・可用性それぞれの
-  要求度をH/M/Lで判定する。判定した理由を一言記録し、リスク分析章（`references/cvss/cvss-scoring.md`「リスク分析章への反映」節）にそのまま使う。
+- **Do not apply (Base metrics only; default)**: do not use any information about how critical the target system is.
+- **Especially critical**: the target system is in production and confidentiality, integrity and availability all matter
+  (e.g. a production service handling personal data or payment data). Treat the CVSS environmental metrics
+  Confidentiality/Integrity/Availability Requirement (CR/IR/AR) all as `H`.
+- **Typical business system**: an ordinary business system with no particular skew in criticality. Treat CR/IR/AR all as
+  `M`.
+- **Other (free text)**: if none of the above fits, the Arbiter judges each of the confidentiality, integrity and availability
+  requirements as H/M/L from the user's free text (e.g. "confidentiality matters more than availability", "internal-only tool,
+  low availability requirement"). Record the reason for the judgement in a few words and use it as-is in the risk analysis chapter (`references/cvss/cvss-scoring.md`, section "Reflecting in the risk analysis chapter").
 
-環境メトリクスを反映する場合、CR/IR/ARの値はCVSS v3.1・v4.0の両方のベクターに同じ値で追加する
-（v3.1は`CR`/`IR`/`AR` + 必要なら`MAV`等のModified Base、v4.0も`CR`/`IR`/`AR`として同じ表記を使う）。
-Modified Base メトリクス（v3.1の`MAV`等）は、ユーザーから得た情報が「攻撃条件そのもの」を変える
-明確な根拠がある場合のみ追加し、通常はBaseと同じ値を引き継いで構わない（環境メトリクスの主目的は
-CR/IR/ARの重み付けで、Modified Baseの精緻化は必須ではない）。
+When environmental metrics are applied, add the same CR/IR/AR values to both the CVSS v3.1 and the v4.0 vector
+(v3.1: `CR`/`IR`/`AR`, plus Modified Base such as `MAV` if needed; v4.0 also uses the same notation `CR`/`IR`/`AR`).
+Add Modified Base metrics (such as v3.1 `MAV`) only when there is clear evidence that the information obtained from the user changes
+"the attack conditions themselves"; normally it is fine to carry over the same values as Base (the main purpose of environmental metrics is
+weighting by CR/IR/AR; refining Modified Base is not required).
 

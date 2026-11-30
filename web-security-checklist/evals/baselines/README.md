@@ -1,21 +1,21 @@
-# 基準値（evals/baselines/）
+# Baselines (evals/baselines/)
 
-SKILLのスクリプトや規則を変えたときに、結果が意図せず変わっていないかを比べるための基準値を置く。
-どれも実測の記録であり、規則ではない。監査を行うエージェントには読ませない（`../README.md`の「監査エージェントに読ませないもの」）。
+This directory holds reference values for checking, after you change the skill's scripts or rules, that results have not changed unintentionally.
+All of them are measurement records, not rules. Do not let agents that perform audits read them (see "What audit agents must not read" in `../README.md`).
 
-| ファイル                                 | 内容                                                                                                                                          |
+| File                                     | Contents                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checker-results.expected.txt`           | 各スクリプトの`--self-test`と、過去のモード3の成果物（mini-smoke-3・run4）に対する`check_cvss_decisions.py`・`check_5b_clique.py`・`check_refs.py`の結果の要約 |
-| `sca-sample-vulnerable-app.expected.txt` | `sample-vulnerable-app`の`npm audit`の要約行と、パッケージ名・深刻度の一覧                                                                    |
+| `checker-results.expected.txt`           | Summary of each script's `--self-test` and of the results of `check_cvss_decisions.py`, `check_5b_clique.py` and `check_refs.py` on the artifacts of past mode-3 runs (mini-smoke-3, run4) |
+| `sca-sample-vulnerable-app.expected.txt` | The `npm audit` summary line for `sample-vulnerable-app` and the list of package names and severities                                         |
 
-## checker-results.expected.txt の見方
+## How to read checker-results.expected.txt
 
-- `## <検査名>`の行で区切り、その下に各検査の要約の行（`RESULT:`・`NG`・`WARN`の行、自己テストの最終行、`check_5b_clique.py`の終了コード`rc=`）を置く。先頭6行の、`#`と空白で始まる行は説明である（照合から除く）。
-- 成果物は、リポジトリの`web-security-checklist-workspace/{mini-smoke-3,run4}/outputs/`にある（`docs/HISTORY.md`の35節・40節）。スキルのディレクトリには入れていない（報告書が大きく、lintの対象が増えるため）。スキルのディレクトリだけを別の場所へ移したときは、この2つの`outputs/`も持っていかないと照合できない。
-- 記録したWARN（確定行のrev、文単位の流用、A-5、文体）は、成果物を作った時点の規則で残ったもので、`RESULT: OK`のまま出る。照合では、行が増えた・消えた・`RESULT`が変わった、のどれも差として扱い、意図した変更によるものかを確かめる。
-- 自己テストの行（破壊ケースの件数など）は、スクリプトに検査を足すと変わる。意図した差なら、このファイルを更新する。
+- Sections are separated by `## <check name>` lines; under each are the summary lines of that check (`RESULT:`, `NG` and `WARN` lines, the last line of a self-test, and the exit code `rc=` of `check_5b_clique.py`). The first 6 lines, which start with `#` and a space, are a description (excluded from the comparison).
+- The artifacts are in the repository's `web-security-checklist-workspace/{mini-smoke-3,run4}/outputs/` (sections 35 and 40 of `docs/HISTORY.md`). They are not in the skill directory (the reports are large and would add to the lint targets). If you move only the skill directory elsewhere, you must take these two `outputs/` directories along, or nothing can be matched.
+- The recorded WARNs (rev of confirmed rows, sentence-level reuse, A-5, writing style) are left over from the rules at the time the artifacts were produced, and are output while `RESULT: OK` stays. In the comparison, a line added, a line removed or a changed `RESULT` all count as differences; check whether each comes from an intended change.
+- The self-test lines (number of breakage cases, etc.) change when a check is added to a script. If the difference is intended, update this file.
 
-次をbashで、リポジトリの直下から実行した出力が、先頭6行の、`#`と空白で始まる説明行と、それに続く空行1行を除いた本文と一致する。
+The output of the following, run in bash from the repository root, matches the body of the file excluding the first 6 description lines that start with `#` and a space and the 1 blank line that follows them.
 
 ```bash
 cd web-security-checklist
@@ -35,19 +35,21 @@ for r in mini-smoke-3 run4; do
     --mapping "$O/temp-id-final-number-mapping.tsv" 2>&1 | grep -E "^RESULT|^NG|WARN" | head -8
   echo "## $r check_5b_clique --report"
   python3 scripts/check_5b_clique.py "$O/5b-pair-table.md" "$O/temp-id-final-number-mapping.tsv" \
-    --report "$O/security-audit-report.md" 2>&1 | grep -vE "^WARN: .*対応表に一時IDが無い" | tail -6
+    --report "$O/security-audit-report.md" 2>&1 | grep -vE "^WARN: .*temp ID not in the mapping" | tail -6
   echo "rc=${PIPESTATUS[0]}"
   T=evals/mini-vulnerable-app
   [ "$r" = run4 ] && T=evals/sample-vulnerable-app
   echo "## $r check_refs"
-  python3 scripts/check_refs.py --report "$O/security-audit-report.md" --repo "$T" 2>&1 | grep -E "^RESULT|^NG|^参照"
+  python3 scripts/check_refs.py --report "$O/security-audit-report.md" --repo "$T" 2>&1 | grep -E "^RESULT|^NG|^[0-9]+ reference"
 done
 ```
 
-mini-smoke-3の記録には`idmap.json`が無いので`--idmap`を付けない。`check_refs.py`の対象は、mini-smoke-3が`evals/mini-vulnerable-app`、run4が`evals/sample-vulnerable-app`（どちらも依存を導入していない元のディレクトリ）である。run4の報告書は依存の内部（`verify.js`等）を参照するため、「未解決」のWARNがパスごとに出る（件数は「参照」の行の「未解決」に出るので、WARNの行は照合から除いている）。`check_5b_clique.py`の「対応表に一時IDが無い」のWARNは、run4で執筆できなかった作業項目（未執筆項目U1。最終番号を持たない）の一時IDを含むペアごとに出る行（42行）で、件数が多いため除いている。
+The mini-smoke-3 record has no `idmap.json`, so `--idmap` is not passed. The target of `check_refs.py` is `evals/mini-vulnerable-app` for mini-smoke-3 and `evals/sample-vulnerable-app` for run4 (both the original directories, with no dependencies installed). The run4 report refers to dependency internals (`verify.js`, etc.), so an "unresolved" WARN is printed for each such path (the count appears as "unresolved" in the references summary line, so the WARN lines are excluded from the comparison). The `check_5b_clique.py` WARN "temp ID not in the mapping" is printed once for each pair that contains the temporary ID of a work item that could not be written in run4 (unwritten item U1, which has no final number) (42 lines); it is excluded because there are so many.
 
-## sca-sample-vulnerable-app.expected.txt の見方
+The baseline was re-measured on 2026-11-27 for the English edition (the scripts' console messages are English; the two `grep` patterns above match the English messages). Quoted report text (Japanese reports of these runs) stays in Japanese inside the messages. The NG "section 1 lacks ... 0.0 (None) ..." of both runs comes from the 0.0 (None) note check added after the artifacts were produced; the scripts on main (4602097) give the same NG, so it is recorded as the expected result.
 
-- `bash evals/setup-evals.sh <コピー先>`で`npm ci`したコピーで`npm audit`（`--json`の`vulnerabilities`）を実行した結果である。冒頭に実測の日付とnpm・Node.jsの版を書いた。
-- lockfileで版を固定しているので、件数が変わるのは、SCAの手順の退行か、npmの脆弱性データベースの更新（勧告の追加・取り下げ・深刻度の変更）のどちらかである。後者のときは、日付を改めてこのファイルを更新する。
-- `scripts/run_sca_scan.sh`が実行する`npm audit --audit-level=high`は、同じ要約行を出す（`--audit-level`は終了コードだけを変える）。
+## How to read sca-sample-vulnerable-app.expected.txt
+
+- It is the result of running `npm audit` (the `vulnerabilities` of `--json`) in a copy on which `npm ci` was run with `bash evals/setup-evals.sh <copy destination>`. The measurement date and the npm and Node.js versions are at the top.
+- The lockfile pins the versions, so a change in the counts means either a regression in the SCA procedure or an update of npm's vulnerability database (advisories added or withdrawn, severities changed). In the latter case, update this file with a new date.
+- The `npm audit --audit-level=high` that `scripts/run_sca_scan.sh` runs prints the same summary line (`--audit-level` changes only the exit code).

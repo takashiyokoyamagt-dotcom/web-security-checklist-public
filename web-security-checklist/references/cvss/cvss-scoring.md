@@ -1,185 +1,187 @@
 <!--split:add-->
-# CVSSスコアの算定（判定基準〜リスク分析章。cvss.md「CVSSスコアの算定」節の続き）
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く（SKILL.mdを読まない委任先は`references/pipeline/finding-final.md`冒頭の対応表）。
+# CVSS scoring (judgement criteria through the risk analysis chapter; continues the "CVSS scoring" section of cvss.md)
+This file holds text moved out of SKILL.md. For references in the text such as "mode 2 step N", "5a–5f", "mode 3 step N" or "the ... section", look up the target file in SKILL.md's required-reading list and gate list (which file owns what) for mode 2 and mode 3 (delegates that do not read SKILL.md use the mapping table at the top of `references/pipeline/finding-final.md`).
 GATE-TOKEN:G3B-d3e31e
-本ファイルはゲートG3で`Read`するファイル。ゲートを通らず手順3〜5を進めていた場合は停止し、読み直して既存成果物を点検する（この停止文のみモード3に適用。本文規則はモード2でも有効）
+This file is the file to `Read` at gate G3 (mode 3). If you have been working through steps 3–5 without passing the gate, stop, read it again and inspect the artifacts already produced (only this stop sentence applies to mode 3; the rules in the body also apply in mode 2)
 <!--split:end-->
-## CVSSベクターの判定基準
+## Judgement criteria for CVSS vectors
 
-Red/Blue Teamが既に確定した`technical_detail`・`failure_scenario`・`vulnerable_code`・`category`の
-内容から、以下の基準でベクターの各メトリクスを判定する。判定した値と、その根拠（技術的事実の
-どの部分から導いたか）を1メトリクスにつき1行程度で記録する（`assets/templates/report_template.md`6節の
-プレースホルダ名に合わせ、メトリクス単位で`cvss_v3_{メトリクス名}_reason`（例:
-`cvss_v3_AV_reason`、v3.1の8メトリクス分）・`cvss_v4_{メトリクス名}_reason`（例:
-`cvss_v4_AV_reason`、v4.0の11メトリクス分）として保持し、後述のリスク分析章でそのまま使う。
-1つの集約フィールドにまとめない）。**根拠文は指摘ごとに、LLMがコード上の事実（行・入力・結果）から考察して書く。スクリプトでの一括生成や、複数指摘への同一文の流用はしない。****推測で埋めず、`failure_scenario`に書かれた具体的な攻撃経路・
-前提条件に基づいて判定すること**。
-**判定根拠の重複禁止**: 同一指摘内で別メトリクスに同じ文・言い換え程度の文を書かない。指摘間でも使い回さない
-（事実が似ていても、その指摘のルート・行・入力・結果で書く。C/I/A・VC/VI/VA・SC/SI/SAは、そのメトリクス固有の帰結（何が起きる/起きないか）で書く）。`check_cvss_decisions.py --report`は、規則タグの接頭辞と「（根拠: …）」を除いて比べ、同一指摘内の
-40字以上の同一/類似（類似度0.9以上。C/I/A等の対同士はWARN）と、6節全体の根拠の異なり数が60%未満（40行以上）をNG、20字以上の短文の重複・
-同じ根拠（セル全体）を4指摘以上で使うこと・同じ文（1文）が3指摘以上にあること（文単位の流用）・異なり数85%未満をWARNにする。`m3`の事実欄の別メトリクス間重複と、`--final`で基準ベクターが異なる指摘の`v4diff.why`の同文もWARN（事実を入れて書き直す）。
+From the content of `technical_detail`, `failure_scenario`, `vulnerable_code` and `category` already settled by the Red/Blue Teams,
+judge each metric of the vector by the criteria below. Record the chosen value and its rationale (which part of the technical
+facts it was derived from) in about one line per metric (to match the placeholder names in section 6 of `assets/templates/<report_lang>/report_template.md`,
+keep them per metric as `cvss_v3_{metric}_reason` (e.g.
+`cvss_v3_AV_reason`; the 8 v3.1 metrics) and `cvss_v4_{metric}_reason` (e.g.
+`cvss_v4_AV_reason`; the 11 v4.0 metrics), and use them as-is in the risk analysis chapter described below.
+Do not combine them into one aggregate field). **Write each rationale per finding, with the LLM reasoning from facts in the code (line, input, result). Do not generate them in bulk with a script or reuse the same sentence across several findings.** **Do not fill values by guesswork; judge from the concrete attack path and
+preconditions written in `failure_scenario`.** Write the rationales in `report_lang`.
+**No duplicate rationales**: within one finding, do not write the same sentence, or a mere paraphrase, for different metrics. Do not reuse them across findings either
+(even when the facts are similar, write from that finding's route, line, input and result. Write C/I/A, VC/VI/VA and SC/SI/SA in terms of the consequence specific to that metric (what does or does not happen)). `check_cvss_decisions.py --report` compares them after removing the rule-tag prefix and "（根拠: …）" (the "(basis: …)" note), and reports as NG: identical/similar text of
+40 characters or more within one finding (similarity 0.9 or higher; WARN for pairs such as C/I/A) and fewer than 60% distinct rationales across all of section 6 (when there are 40 lines or more). It reports as WARN: duplicates of short text of 20 characters or more,
+the same rationale (whole cell) used in 4 or more findings, the same sentence (one sentence) appearing in 3 or more findings (sentence-level reuse), and fewer than 85% distinct rationales. Duplicates between different metrics in the fact field of `m3`, and identical `v4diff.why` text in findings whose baseline vectors differ under `--final`, are also WARN (rewrite them with the facts).
 
-**CVSS v3.1（Base）**:
+**CVSS v3.1 (Base)**:
 
-| メトリクス | 値 | 判定の目安 |
+| Metric | Values | Judgement guide |
 | --- | --- | --- |
-| AV（攻撃元区分） | N/A/L/P | ネットワーク越しに到達可能ならN。同一セグメント内のみならA。ローカル環境が必要ならL。物理アクセスが必要ならP |
-| AC（攻撃条件の複雑さ） | L/H | 攻撃者が意図的に用意できる条件のみで再現可能ならL。攻撃者の制御が及ばない特殊な条件（競合状態、特定の設定等）が必要ならH |
-| PR（必要な権限） | N/L/H | 未認証で到達可能ならN。一般ユーザー権限が必要ならL。管理者等の高い権限が必要ならH |
-| UI（ユーザー関与） | N/R | 攻撃者の操作だけで完結するならN。被害者に何らかの操作（リンクを踏む等）をさせる必要があればR |
-| S（スコープ） | U/C | 脆弱なコンポーネント自身の権限の範囲内で影響が収まるならU。それを超えて別のコンポーネント・別ユーザーのリソースに影響するならC |
-| C/I/A（機密性/完全性/可用性への影響） | N/L/H | `failure_scenario`で実際に読み取り・改ざん・停止のどれが生じるかに基づき、影響なし(N)／部分的(L)／重大(H)を判定 |
+| AV (Attack Vector) | N/A/L/P | N if reachable over the network. A if only within the same network segment. L if a local environment is required. P if physical access is required |
+| AC (Attack Complexity) | L/H | L if reproducible with only conditions the attacker can deliberately prepare. H if special conditions beyond the attacker's control (race condition, specific configuration, etc.) are required |
+| PR (Privileges Required) | N/L/H | N if reachable without authentication. L if ordinary user privileges are required. H if high privileges such as administrator are required |
+| UI (User Interaction) | N/R | N if the attack completes with the attacker's actions alone. R if the victim must take some action (clicking a link, etc.) |
+| S (Scope) | U/C | U if the impact stays within the authority of the vulnerable component itself. C if it goes beyond that and affects another component's or another user's resources |
+| C/I/A (impact on Confidentiality/Integrity/Availability) | N/L/H | Based on which of reading, tampering or stopping actually occurs in `failure_scenario`, judge no impact (N) / partial (L) / serious (H) |
 
-**CVSS v4.0（Base）**: v3.1と多くが対応するが、以下の点が異なる。
+**CVSS v4.0 (Base)**: much corresponds to v3.1, but the following points differ.
 
-| メトリクス | 値 | 判定の目安 |
+| Metric | Values | Judgement guide |
 | --- | --- | --- |
-| AV/PR/UI | (v3.1と同様の区分) | 同上の基準を適用（UIは v4.0 では N/P/A の3区分。Pは受動的関与、Aは能動的な複数操作が必要な場合） |
-| AC（攻撃条件の複雑さ） | L/H | v4.0ではAC自体は攻撃者側が制御できない技術的な障壁（防御機構の回避難度等）のみを指し、環境条件はATに分離される |
-| AT（攻撃条件・前提） | N/P | 追加の前提条件（特定のタイミング、被害者側の特定の設定・状態等）が不要ならN。必要ならP |
-| VC/VI/VA（脆弱コンポーネント自身への影響） | H/L/N | 脆弱性のあるコンポーネント自体への機密性/完全性/可用性の影響 |
-| SC/SI/SA（波及先への影響） | H/L/N | 脆弱なコンポーネントを踏み台に、それ以外のコンポーネント・データへ影響が及ぶ場合の機密性/完全性/可用性への影響（v3.1のScope:Changedに相当する概念をより詳細に表現したもの） |
+| AV/PR/UI | (same classes as v3.1) | Apply the same criteria as above (in v4.0, UI has the 3 classes N/P/A. P is passive interaction; A is when multiple active actions are required) |
+| AC (Attack Complexity) | L/H | In v4.0, AC itself refers only to technical barriers the attacker cannot control (difficulty of evading defense mechanisms, etc.); environmental conditions are separated into AT |
+| AT (Attack Requirements) | N/P | N if no additional preconditions (specific timing, specific configuration/state on the victim side, etc.) are needed. P if they are |
+| VC/VI/VA (impact on the vulnerable component itself) | H/L/N | Impact on the confidentiality/integrity/availability of the vulnerable component itself |
+| SC/SI/SA (impact on subsequent systems) | H/L/N | Impact on confidentiality/integrity/availability when the vulnerable component is used as a stepping stone to affect other components or data (a more detailed expression of the concept corresponding to v3.1 Scope:Changed) |
 
-## 影響・権限メトリクスの判定原則
+## Principles for judging impact and privilege metrics
 
-上記「判定の目安」を補う。既存の記述と衝突する場合は、本原則を「判定の目安」の具体化として優先する。
+These supplement the "Judgement guide" above. Where they conflict with the existing text, this section takes precedence as the concrete form of the "Judgement guide".
 
-- **判定の軸**: 「アプリ自身の権限で、コードに実在する欠陥経路から攻撃者が実際に行えること」で判定する。
-  他の脆弱性との連鎖、将来の実装変更、コードに現れない運用条件は根拠にしない。例外は次の3つのみ: PR（下記）、AC/AT（防御不足。下記）、I規則の認可属性
-  （消費側の判定が未使用でも、列定義・JWTのclaim等に存在することで採る）。
-- **C**: 攻撃者に渡るデータが、認証情報・個人情報（メールアドレスを含む）・テーブル全件に及べばH。
-  バージョン・パス・存在有無・非機微な1件程度ならL。連番ID等で全件を列挙できる場合は全件とみなす。
-- **I**: 任意のレコードを変更・削除できる、または認可属性（role/is_admin/owner_id等）を書き換えられれば
-  H。自分のレコードや非認可属性のみならL。認可属性か否かは、列名・JWTのclaim・コメント・エンドポイント
-  名などコード上の意味で決める。その属性を消費する認可判定がコードに無いことは、Iを下げる理由にしない
-  （未使用は別の欠陥であり、属性の意味は現に存在する）。
-- **A**: 1回の攻撃でサービスまたは全件データが使えなくなる（全件DELETE、プロセス停止、ディスク枯渇）ならH。
-  遅延のみならL。ただしSELECT系SQLiの既定はA:Nとし、DoSを実証できた場合のみLとする。
-  実行文がSELECTのみで複文不可のドライバなら、SQLiでもI/AはNとする。
-- **PR**: 認証機構がなければN。認証はあるが役割・所有者チェックがなければL。管理者限定ならH。
-  例外: 別のバグで現状到達不能な認証経路（認証機構の欠落等）も、意図された機構が機能する前提でPRを
-  採点する。ただし現状の到達不能性は指摘本文に必ず明記する（ACやATでは表現しない）。
-- **AC/AT**: ソースや秘密値がリポジトリ内に平文である場合、その入手をH/Pの根拠にしない。他の脆弱性の
-  併存が前提の防御不足に限りAC:H。v4.0では原則AT:Pに移す。ACをHにするのは防御機構の回避を要する場合のみ。
-  攻撃者が自力で作れない条件（下の「前提条件の確認」の(d)）も、v3.1ではこの原則どおりAC:Lのままとして
-  ACの判定根拠にその旨を書き、v4.0ではAT:Pとする（同節）。
-- **S**: 既存S行の「別ユーザー」は、権限領域を超える場合に限る。同一の認可領域内の他ユーザー（IDOR、
-  SQLi）はU。ブラウザ（XSS）や内部ネットワーク（SSRF）のように領域を超えればC。
-- **UI**: 被害者が1回の操作（リンクを開く・ページを閲覧）で足りればR（v4.0はP）。ファイルの配布・貼付など
-  複数の能動的操作が要る場合のみv4.0でA（v3.1はR）。
-- **迷ったときの規則**: 「コードで確認できた最大の影響」を採る（grep・実測・Blue Teamの裏取り）。
-  確認できない上位の影響は採らず、可能性として当該`_reason`に書く。
-- **未使用の欠陥**: 参照0件のコード・設定も、表と原則どおりに採点する（Nに倒して採点を省かない）。そのうえで指摘本文と7節に「現状は未使用のため実質問題なし」と明記する。**未使用と呼べるのは、その欠陥が成立する入力経路・呼び出し元が現状コードに存在しない（コード上の到達不能）場合だけ**。必要な防御機構が存在しないこと（認証機構・入力検証・認可チェック・レート制限・ログの不在）は未使用ではなく、通常の欠陥として採点し「実質問題なし」と書かない。
-  - 未使用の例: 定義だけで参照0件の定数・関数（秘密値は、ダミー/サンプル値で実鍵でないと確認できる場合に限る）、登録・マウントされておらず外部から到達する経路が無いハンドラやルータ、読み込まれない設定ファイル。
-  - 未使用でない例: 登録済みのHTTPルート（外部から直接到達できる）、認証機構の不在（公開ルートが無防備）、入力検証の欠如（入力は現に届く）、認可チェックの欠落、読み込まれて実行される設定の不備、実在の認証情報や本番・他システムと共有される鍵のハードコード（参照0件でもリポジトリ閲覧者への漏えい自体が問題）。
-  - 判定質問（全て「はい」のときだけ未使用）: ①その欠陥のコードへ至る到達経路（HTTPルートの登録・マウント、内部の呼び出し元、設定の読込）をgrepで探して0件か。②悪用される入力を、現状コードの別の経路から届けられないか。③問題は「あるものが使われていない」ことで、「あるべきものが無い」ことではないか。④秘密値なら、ダミー/サンプル値で実鍵・本番や他システムと共有される鍵でないと確認できるか。
-  - 該当時は確定行に`unused:true`と`unused_why`（grep式→参照0件）を書き、報告書の5節では見出し「実害の有無」の直下に定型句を書く（checkerはこの見出し名で探す）。並びは`finding-final.md`5f、5cのベースは`finding-arbiter.md`、表示は`report_template.md`に従う。
-- **v3.1→v4.0**: C/I/A→VC/VI/VA。S:Cの影響はSC/SI/SAへ移し、脆弱コンポーネント自身にも及ぶ影響のみ
-  VC/VI/VAに残す（XSSはVC/VI:N＋SC/SI、SSRFで内部サービスの応答を読むならSC）。UI:R→UI:P。
+- **Axis of judgement**: judge by "what the attacker can actually do, with the app's own privileges, through a defect path that really exists in the code".
+  Do not use chaining with other vulnerabilities, future implementation changes, or operating conditions that do not appear in the code as grounds. The only exceptions are these 3: PR (below), AC/AT (missing defenses; below), and authorization attributes under rule I
+  (counted because they exist in column definitions, JWT claims, etc., even if no consuming check uses them).
+- **C**: H if the data that reaches the attacker extends to credentials, personal data (including email addresses) or all rows of a table.
+  L for versions, paths, existence, or about one non-sensitive record. If all records can be enumerated via sequential IDs or similar, treat it as all records.
+- **I**: H if any record can be modified or deleted, or authorization attributes (role/is_admin/owner_id, etc.) can be rewritten.
+  L if only one's own records or non-authorization attributes. Decide whether an attribute is an authorization attribute by its meaning in the code: column name, JWT claim, comments, endpoint
+  name. The absence in the code of any authorization check that consumes the attribute is not a reason to lower I
+  (being unused is a separate defect; the attribute's meaning does exist).
+- **A**: H if one attack makes the service or all data unusable (DELETE of all rows, process stop, disk exhaustion).
+  L for delay only. However, the default for SELECT-type SQLi is A:N; use L only when DoS is demonstrated.
+  If the executed statement is SELECT only and the driver does not allow multiple statements, I/A are N even for SQLi.
+- **PR**: N if there is no authentication mechanism. L if there is authentication but no role/owner check. H if administrators only.
+  Exception: for an authentication path that is currently unreachable because of another bug (a missing authentication mechanism, etc.), still score PR
+  assuming the intended mechanism works. However, always state the current unreachability in the finding body (do not express it through AC or AT).
+- **AC/AT**: when source code or secret values are in plaintext in the repository, do not use obtaining them as grounds for H/P. Use AC:H only for a missing defense
+  that presupposes another coexisting vulnerability. In v4.0, move it to AT:P as a rule. Set AC to H only when evading a defense mechanism is required.
+  A condition the attacker cannot create on their own ((d) in "Checking preconditions" below) also stays AC:L in v3.1 per this principle;
+  write that in the AC rationale, and use AT:P in v4.0 (same section).
+- **S**: "another user" in the existing S row applies only when an authority boundary is crossed. Other users within the same authorization realm (IDOR,
+  SQLi) are U. C when the boundary is crossed, as with the browser (XSS) or the internal network (SSRF).
+- **UI**: R (P in v4.0) if one action by the victim (opening a link, viewing a page) is enough. A in v4.0 (R in v3.1) only when
+  multiple active actions are needed, such as distributing or pasting a file.
+- **Rule when in doubt**: take "the greatest impact confirmed in the code" (grep, measurement, Blue Team corroboration).
+  Do not take higher impacts that cannot be confirmed; write them as possibilities in the relevant `_reason`.
+- **Unused defects**: score code and configuration with 0 references by the table and principles as well (do not skip scoring by rounding down to N). Then state "unused at present, therefore of no practical impact" in the finding body and section 7. **Something may be called unused only when no input path or caller through which the defect could occur exists in the current code (unreachable in the code).** The absence of a required defense mechanism (missing authentication mechanism, input validation, authorization check, rate limiting, logging) is not "unused"; score it as an ordinary defect and do not write "no practical impact".
+  - Examples of unused: constants or functions that are only defined, with 0 references (for secret values, only when they can be confirmed to be dummy/sample values and not real keys); handlers or routers that are not registered or mounted and have no externally reachable path; configuration files that are never loaded.
+  - Examples of not unused: registered HTTP routes (directly reachable from outside), absence of an authentication mechanism (public routes left unprotected), missing input validation (input does arrive), missing authorization checks, flaws in configuration that is loaded and executed, hard-coded real credentials or keys shared with production or other systems (even with 0 references, the leak to anyone who can view the repository is itself the problem).
+  - Decision questions (unused only when every answer is "yes"): ① Did a grep for paths that reach the defective code (HTTP route registration/mounting, internal callers, configuration loading) find 0? ② Can the exploiting input not be delivered through another path in the current code? ③ Is the problem that "something that exists is not used", rather than "something that should exist is missing"? ④ For a secret value, can it be confirmed to be a dummy/sample value and not a real key or a key shared with production or other systems?
+  - When it applies, write `unused:true` and `unused_why` (grep expression → 0 references) on the final row, and in section 5 of the report write the fixed phrase directly under the heading "Actual impact" (in a `report_lang`=ja report, the heading 「実害の有無」 and the phrase 「現状は未使用のため実質問題なし」; the checker looks for this heading name). Ordering follows `finding-final.md` 5f, the base for 5c follows `finding-arbiter.md`, and display follows `report_template.md`.
+- **v3.1→v4.0**: C/I/A→VC/VI/VA. Move S:C impact to SC/SI/SA, and leave in VC/VI/VA only impact that also reaches
+  the vulnerable component itself (XSS is VC/VI:N + SC/SI; reading an internal service's response via SSRF is SC). UI:R→UI:P.
 
-## 類型別の基準ベクター（既定値）
+## Baseline vectors by type (defaults)
 
-v3.1の値（AV:N、UI:Nを前提とし、異なる場合のみ明記）。表の値は既定であり、逸脱する場合は該当メトリクスの
-`_reason`の先頭に「基準からの逸脱: 」とコード上の根拠を書く。根拠なしの逸脱と、表のみを理由とする採点は不可。
+v3.1 values (assuming AV:N and UI:N; stated only where different). The table values are defaults; when deviating, begin the relevant metric's
+`_reason` with "Deviation from baseline: " (in a `report_lang`=ja report 「基準からの逸脱: 」) followed by the evidence in the code. Deviation without grounds, and scoring justified only by the table, are not allowed.
 
-| 類型 | AC/PR/S | C/I/A | 根拠・注記 |
+| Type | AC/PR/S | C/I/A | Rationale / notes |
 | --- | --- | --- | --- |
-| SQLi（SELECT・複文不可） | L/N/U | H/N/N (7.5) | UNION・エラーで全表を読める。書込み不可。Aは実証時のみL |
-| SQLi（書込み文、または複文可） | L/N/U | H/H/H (9.8) | 全件改ざん・削除が可能。blind読取りも成立 |
-| 格納型・反射型XSS | L/N/C, UI:R | L/L/N (6.1) | v4はVC/VI:N・SC/SI:L、UI:P。格納型でもUI:R |
-| IDOR（他人の参照・更新） | L/L/U | 項目の機微性でH/L | 連番ID等で全件列挙可なら全件。メール・パスワード・トークンを含めばH。更新はI |
-| 認可欠如（認証済・役割チェックなし） | L/L/U | 操作の影響で判定 | make-adminはI:H（is_adminは認可属性）(6.5) |
-| 認証欠如 | L/N/U | 機能の影響で判定 | 全件返却C:H (7.5)、全件DELETE I:H/A:H (9.1) |
-| Mass Assignment | L/入口に従う/U | 認可属性ならI:H、他はI:L | C・AはN。属性の意味はI規則で判定 |
-| ハードコード秘密（JWT鍵等） | L/N/U | 迂回される認証の背後の全機能のC/I/Aの和 | 認証背後の全エンドポイントを列挙し`_reason`に記載。ソースの一部しか無く列挙できない場合のみ、上限としてH/H/N。PR例外の拡張として、認証機構の欠落等で背後の機能が現状到達不能でも、意図された認証機構が機能する前提で背後のC/I/Aを数える（到達不能性・未使用の旨は指摘本文に明記）。 |
-| 平文・弱いパスワード保存 | H/N/U | H/N/N (5.9) | DB入手が前提。入手経路が同レポート内の別指摘（全件取得API・SQLi等）ならAV:N/PR:N。ホストやバックアップ経由のみならAV:L/PR:H |
-| 無制限アップロード | L/N/C, UI:R | 静的配信のみ: L/L/N (6.1) | サーバ実行可なら S:U, UI:N, H/H/H (9.8)。サイズ無制限は別指摘でA:H |
-| SSRF | L/N/C | 応答が返る: H/N/N (8.6) | blindはL/L/N。v4は応答の機密をSC側へ置く |
-| パストラバーサル | L/N/U | 読取: H/N/N、書込: N/H/N | 範囲がディレクトリ内に限られればLに下げる |
-| エラー・情報露出（スタック、パス、版） | L/N/U | L/N/N (5.3) | 認証情報・全件データが混じれば別類型で判定 |
-| 防御不足（Cookie属性、CSP等のヘッダ、JWT有効期限） | H/N/U | L/L/N | 他の脆弱性の併存が前提。UIは併存する攻撃が操作を要すればR（Cookie属性・ヘッダ）、不要ならN（JWT有効期限）。v4はAT:P |
-| 脆弱な依存パッケージ | 勧告のベクターを起点 | 勧告どおり | 使い方が悪用条件を満たさなければAC:H（v4はAT:P）とし、影響は最大L。ただし条件を満たさない根拠は`dependency-sca.md`「到達可能性」を満たすこと（再現しなかっただけでは下げない） |
+| SQLi (SELECT, no multiple statements) | L/N/U | H/N/N (7.5) | Whole tables can be read via UNION or errors. No writes. A is L only when demonstrated |
+| SQLi (write statement, or multiple statements allowed) | L/N/U | H/H/H (9.8) | All records can be tampered with or deleted. Blind reads also work |
+| Stored/reflected XSS | L/N/C, UI:R | L/L/N (6.1) | v4 is VC/VI:N, SC/SI:L, UI:P. UI:R even for stored XSS |
+| IDOR (viewing/updating others' data) | L/L/U | H/L by sensitivity of the fields | If all records can be enumerated via sequential IDs or similar, treat as all records. H if email, password or tokens are included. Updates are I |
+| Missing authorization (authenticated, no role check) | L/L/U | Judge by the impact of the operation | make-admin is I:H (is_admin is an authorization attribute) (6.5) |
+| Missing authentication | L/N/U | Judge by the impact of the function | Returning all records C:H (7.5); DELETE of all records I:H/A:H (9.1) |
+| Mass Assignment | L/per entry point/U | I:H if an authorization attribute, otherwise I:L | C and A are N. Judge the attribute's meaning by rule I |
+| Hard-coded secret (JWT key, etc.) | L/N/U | Union of C/I/A of all functions behind the authentication that is bypassed | List all endpoints behind the authentication and record them in `_reason`. Only when just part of the source is available and they cannot be listed, use H/H/N as the upper bound. As an extension of the PR exception, even if the functions behind it are currently unreachable because the authentication mechanism is missing, etc., count the C/I/A behind it assuming the intended authentication mechanism works (state the unreachability / unused status in the finding body). |
+| Plaintext or weak password storage | H/N/U | H/N/N (5.9) | Presupposes obtaining the DB. If the means of obtaining it is another finding in the same report (an API returning all records, SQLi, etc.), AV:N/PR:N. If only via the host or backups, AV:L/PR:H |
+| Unrestricted upload | L/N/C, UI:R | Static serving only: L/L/N (6.1) | If executable on the server, S:U, UI:N, H/H/H (9.8). Unlimited size is a separate finding with A:H |
+| SSRF | L/N/C | Response returned: H/N/N (8.6) | Blind is L/L/N. In v4, put the confidentiality of the response on the SC side |
+| Path traversal | L/N/U | Read: H/N/N; write: N/H/N | Lower to L if the scope is limited to within a directory |
+| Error / information exposure (stack, path, version) | L/N/U | L/N/N (5.3) | If credentials or all-record data are mixed in, judge under another type |
+| Missing defense (Cookie attributes, headers such as CSP, JWT expiry) | H/N/U | L/L/N | Presupposes another coexisting vulnerability. UI is R if the coexisting attack needs an action (Cookie attributes, headers), N if not (JWT expiry). v4 is AT:P |
+| Vulnerable dependency package | Start from the advisory's vector | As in the advisory | If the usage does not meet the exploitation conditions, use AC:H (AT:P in v4) with impact at most L. However, the grounds for not meeting the conditions must satisfy "Reachability" in `dependency-sca.md` (do not lower just because it did not reproduce) |
 
-CORS全許可・ユーザー列挙・試行回数制限なしは表の対象外とし、上記原則から個別に判定する（既定値は置かない）。
+Permissive CORS, user enumeration and missing attempt limits are outside the table; judge them individually from the principles above (no defaults are set).
 <!--split:add-->
-## 前提条件の確認（必須。判定の直後、作業メモ行を書く前）
-指摘ごとに、評価を制約する次の前提の有無を確かめ、判定記録の`prem`に書く（値は`yes`＝その前提が有る／`no`＝無い／`unk`＝不明／`na`＝その指摘の種類に当てはまらない。`yes`・`no`の根拠は`file:line`か`grep:式→件数`。`yes`・`unk`は説明も書く。`na`の根拠は`-`でよい）。(a)開発依存・ビルド時のみで本番に載らない（devDependencies等。AV・AC/ATと「到達可能性」。依存・ビルド・開発ツールに関わらない指摘は`na`）。(b)防御となる既存の仕組みがある（lockfile・integrity・`npm ci`・CIの版固定等。AC/AT。依存の導入・配布の経路に関わらない指摘は`na`）。(c)漏れる値・悪用に使う値が、この指摘とは別の経路（リポジトリへの直書き等）で既に公開済みで、この指摘で新たに漏れるものではない（秘密値の直書きの指摘自体は`no`。C、v4はVC。値の漏えい・既知の値の悪用を含まない指摘は`na`）。(d)攻撃者が自力で作れない条件（障害・エラー・特定の状態）が要る（v4はAT。v3.1は上の原則「AC/AT」どおりAC:Lのままとし、理由を書く。成立に特別な条件の要らない指摘は`na`）。(e)攻撃の起点がホスト／ローカルへの侵入を前提とする（ネットワークから届かない。AV）。(f)現状は実害が無く、将来の付け忘れ・設定変更を仮定した評価である（上の「判定の軸」。将来の実装変更は根拠にしない）。(e)(f)は全ての指摘に当てはまるので`na`にしない。
-書式: `"prem":{"a":["yes","package.json:41","devDependenciesのみ"],"b":["yes","package-lock.json:4386","integrityあり"],"c":["na","-",""],"d":["no","a.js:9","入力で起こせる"],"e":["no","server.js:3","公開ポート"],"f":["no","a.js:9","現に到達"]}`（6項目すべて。メモ行・確定行とも）。`yes`・`unk`が1つでもあれば、その前提をどのメトリクスの選択にどう反映したか（反映しないならその理由）を、該当メトリクスの`_reason`（6節の該当行の判定根拠）に「前提(a): …」の形で書く。(d)が`yes`なら、v3.1のACの判定根拠に「前提(d): …のためAC:Lのままとする（理由）」を、v4.0はAT:Pにする（しないなら理由をATの判定根拠に）。この確認は既存の原則・基準表を変えず、重大度を機械的に下げるものでもない（引き下げは原則・基準表・`dependency-sca.md`「到達可能性」の条件に従う）。前提を確かめた記録を残し、前提と矛盾する値の選択を見つけるためのものである。該当行に「前提(x)」の反映を書いた判断はWARNにならないので、2節で「残したWARN」として説明し直す必要は無い。確認の結果Arbiterが値を変えたら「Arbiterが値を上書きしたときの再確認」を行う。(c)は「AC/AT」の原則（秘密値の入手をH/Pの根拠にしない）と別の観点（影響）で、(f)の`yes`は「未使用の欠陥」とは別である（到達経路はあるが現状の害が無い。未使用かは判定質問で決める）。委任時は、サブエージェントが返す作業メモ行にも`prem`を書かせる。
-検算: `check_cvss_decisions.py`は`prem`の形式の誤り（(e)(f)の`na`を含む）をNGにし（`--append`も拒否する）、`yes`の前提と矛盾しうる値のうち、6節の該当メトリクスの判定根拠に「前提(x)」が無いものをWARNにする。v3.1とv4.0を別々に見る: (a)AV:NかつAC:L（v4はAV:NかつAT:N。AV・AC／AV・ATの行）、(c)C:H（v4はVC:H）、(d)AC:L（v4はAT:N）、(e)AV:N。`--report`なしでは値だけでWARNにする。`yes`・`unk`の「前提(x)」が6節の当該指摘のどこにも無い、`prem`が一部の指摘にだけある、もWARN。新規の実行では`--require-prem`を付け、`prem`の無い有効行をNGにする（`prem`の無い旧形式の記録の再検査では付けない）。
+## Checking preconditions (required; right after judgement, before writing the work-memo row)
+For each finding, check whether the following preconditions that constrain the evaluation are present, and write them in `prem` of the decision record (values: `yes` = the precondition is present / `no` = it is absent / `unk` = unknown / `na` = does not apply to this kind of finding. The basis for `yes` and `no` is `file:line` or `grep:expression→count`. For `yes` and `unk`, also write an explanation. For `na` the basis may be `-`). (a) Development-only / build-time-only dependency that does not ship to production (devDependencies, etc.; AV, AC/AT and "Reachability". `na` for findings unrelated to dependencies, builds or development tools). (b) An existing mechanism that acts as a defense is present (lockfile, integrity, `npm ci`, version pinning in CI, etc.; AC/AT. `na` for findings unrelated to how dependencies are introduced or distributed). (c) The value that leaks, or the value used for exploitation, is already public through a path other than this finding (written directly in the repository, etc.) and is not newly leaked by this finding (a finding that is itself about a hard-coded secret is `no`; C, VC in v4. `na` for findings that involve neither leaking a value nor abusing a known value). (d) A condition the attacker cannot create on their own (a failure, an error, a specific state) is required (AT in v4. In v3.1, keep AC:L per the "AC/AT" principle above and write the reason. `na` for findings that need no special condition to occur). (e) The starting point of the attack presupposes intrusion into the host / local machine (not reachable from the network; AV). (f) There is no actual harm at present and the evaluation assumes a future omission or configuration change ("Axis of judgement" above; future implementation changes are not grounds). (e) and (f) apply to every finding, so never set them to `na`.
+Format: `"prem":{"a":["yes","package.json:41","devDependencies only"],"b":["yes","package-lock.json:4386","integrity present"],"c":["na","-",""],"d":["no","a.js:9","can be triggered by input"],"e":["no","server.js:3","public port"],"f":["no","a.js:9","actually reached"]}` (all 6 items, on both memo rows and final rows). If even one is `yes` or `unk`, write how that precondition was reflected in the choice of which metric (or, if not reflected, why) in that metric's `_reason` (the rationale in the relevant row of section 6) in the form "Precondition (a): …" (in a `report_lang`=ja report 「前提(a): …」). If (d) is `yes`, write "Precondition (d): AC:L is kept because … (reason)" in the v3.1 AC rationale, and use AT:P in v4.0 (if not, give the reason in the AT rationale). This check does not change the existing principles or baseline table and does not mechanically lower severity (lowering follows the principles, the baseline table and the conditions of "Reachability" in `dependency-sca.md`). Its purpose is to leave a record that the preconditions were checked and to catch value choices that contradict them. A judgement whose reflection of "Precondition (x)" is written in the relevant row does not become a WARN, so it need not be re-explained in section 2 as a "WARN left in place". If the Arbiter changes a value as a result of the check, perform "Re-check when the Arbiter overrides a value". (c) is a different viewpoint (impact) from the "AC/AT" principle (do not use obtaining a secret value as grounds for H/P), and `yes` for (f) is different from "Unused defects" (a reachable path exists but there is no harm at present; whether it is unused is decided by the decision questions). When delegating, have the subagent also write `prem` in the work-memo rows it returns.
+Verification: `check_cvss_decisions.py` reports format errors in `prem` (including `na` for (e)(f)) as NG (`--append` also rejects them), and reports as WARN any value that may contradict a `yes` precondition when the rationale of the relevant metric in section 6 has no "Precondition (x)". v3.1 and v4.0 are checked separately: (a) AV:N and AC:L (v4: AV:N and AT:N; the AV and AC / AV and AT rows), (c) C:H (v4: VC:H), (d) AC:L (v4: AT:N), (e) AV:N. Without `--report`, WARN is based on the values alone. It is also WARN when the "Precondition (x)" for a `yes` or `unk` appears nowhere in that finding in section 6, or when `prem` is present for only some findings. For new runs, add `--require-prem` so that valid rows without `prem` are NG (do not add it when re-checking old-format records that have no `prem`).
 <!--split:end-->
 
-## ベクターの整合性確認（必須。`scripts/calculate_cvss.py`の実行前に行う）
+## Vector consistency check (required; do this before running `scripts/calculate_cvss.py`)
 
-全指摘のベクターを判定し終えたら、次を行う。
+Once the vectors of all findings have been judged, do the following.
 
-1. `category`のCWE番号ごと、および同一の影響（同じ属性・同じデータ）を持つ指摘ごとにグループ化し、
-   ベクターが同一であることを確認する。異なる場合は、差を生むコード上の事実（文の種類、認証の有無、
-   データの機微性等）を該当メトリクスの`_reason`に追記する。追記できない差は値を揃える。
-2. 同一エンドポイントに複数の指摘がある場合（認証欠如とSQLi等）は、5b/5cで確定済みの統合結果を前提に、
-   統合の対象か確認する（モード2手順5b）。統合しないなら、それぞれの影響が自身の欠陥だけで説明できることを確かめる。
-3. v3.1とv4.0の対応規則（C→VC、AC:H→AT:P、S:C→SC/SI/SA）が全指摘で同じように適用されているか確認する。
-4. モード3のバッチ処理では、この確認はArbiterが全バッチのベクター確定後に一度だけ実施する。
-5. 結果を`cvss_consistency_note`（1〜3行、全指摘で1つ）に記録し、報告書6節冒頭に転記する。
-   例:「CWE-89の2件は文種別の違い（SELECT／DELETE）によりC/I/Aのみ相違。他は同一」。
+1. Group the findings by the CWE number in `category`, and by identical impact (same attribute, same data),
+   and confirm that their vectors are identical. Where they differ, add to the relevant metric's `_reason` the fact in the code that causes the difference
+   (statement type, presence of authentication, data sensitivity, etc.). Align the values for any difference that cannot be explained this way.
+2. When one endpoint has several findings (missing authentication and SQLi, etc.), taking the merge results already settled in 5b/5c as given,
+   check whether they are merge candidates (mode 2 step 5b). If they are not merged, confirm that each impact can be explained by that finding's own defect alone.
+3. Confirm that the v3.1-to-v4.0 correspondence rules (C→VC, AC:H→AT:P, S:C→SC/SI/SA) are applied the same way to all findings.
+4. In mode 3 batch processing, the Arbiter performs this check only once, after the vectors of all batches are settled.
+5. Record the result in `cvss_consistency_note` (1–3 lines, one for all findings) and copy it to the top of section 6 of the report.
+   Example: "The 2 CWE-89 findings differ only in C/I/A because of the statement type (SELECT/DELETE). The others are identical."
 
-## Arbiterが値を上書きしたときの再確認（必須）
+## Re-check when the Arbiter overrides a value (required)
 
-実機検証・Blue Teamの訂正・自己点検などで、Arbiterがサブエージェントや前revのメトリクス値（ベクター）を変えた指摘は、確定行を書く前に次の5点を再確認し、確定行の`rechk`に`["reason","body","sections","rank","flags"]`の5語を全て書く（確認の結果、変更が要らない点も確認済みとして書く）。
-上書きは、raw追記と確定行の前（整合性確認の段階）に確定する。raw追記の後で値を変えたときは、その指摘の主ベクターと別案を新ベクターで再実行し、`--append-raw`で再追記する（同じ`id`の主行は最後の行が有効で、checkerはWARNを出す）。そのうえで`rev+1`のメモ行（`rev_why`必須）→確定行の順に書き、確定行の`raw`は再追記した主行の行番号にする（`--fill-ids`が後埋め）。
+For any finding where the Arbiter changed a metric value (vector) from a subagent's or a previous rev's, through live verification, a Blue Team correction, self-review, etc., re-check the following 5 points before writing the final row, and write all 5 words `["reason","body","sections","rank","flags"]` in `rechk` on the final row (points that turned out to need no change are also written as checked).
+Settle overrides before the raw append and the final row (at the consistency-check stage). If a value is changed after the raw append, re-run that finding's main vector and alternatives with the new vector and append again with `--append-raw` (for main rows with the same `id`, the last row is valid, and the checker issues a WARN). Then write a `rev+1` memo row (`rev_why` required) followed by the final row, and set `raw` of the final row to the line number of the re-appended main row (`--fill-ids` fills it in later).
 
-1. reason: その指摘の他メトリクスの`_reason`と`m3`の事実が、旧い値・旧い前提（例:「PoC未実行」）を引いていないか。v3.1を変えたらv4.0の対応メトリクスと`v4map`も。
-2. body: 概要・技術的詳細解説・攻撃シナリオ・わかりやすい解説・該当コードの問題点・修正内容の解説が、旧い影響・条件を述べていないか。
-3. sections: 他節の当該指摘の記述（1節の件数表・エグゼクティブサマリー、4節の表、7節、8節SCA表、9節、10節の次のアクション、2節、HTML・出典別）。スコア・重大度・「最上位」等の表現。
-4. rank: 5節の順位と番号。帯が変われば並べ直し、一時ID対応表・`id`・`grp`・他指摘からの相互参照を直す。
-5. flags: `v4diff`・`sbs`・`attn`・`borderline`。帯が変われば別案を主ベクターから作り直して再算出する。
+1. reason: do the other metrics' `_reason` and the facts in `m3` for that finding still cite the old value or old preconditions (e.g. "PoC not run")? If v3.1 was changed, also check the corresponding v4.0 metric and `v4map`.
+2. body: do the summary, technical detail, attack scenario, plain-language explanation, problem in the affected code and explanation of the fix still describe the old impact or conditions?
+3. sections: the text about that finding in other sections (the count table and executive summary in section 1, the table in section 4, section 7, the SCA table in section 8, section 9, next actions in section 10, section 2, HTML and by-source report). Scores, severity, and wording such as "highest".
+4. rank: rank and number in section 5. If the band changes, reorder, and fix the temporary-ID mapping table, `id`, `grp`, and cross-references from other findings.
+5. flags: `v4diff`, `sbs`, `attn`, `borderline`. If the band changes, rebuild the alternatives from the main vector and recompute.
 
-検算: `--report`付きの`check_cvss_decisions.py`が、報告書の4・5・6節のスコア・重大度・メトリクス値を確定行・raw出力と照合し（不一致はNG）、値を変えた指摘に`rechk`が無ければWARN（`--strict`ではNG）、項目が欠ければNG。文章（reason・body）の整合は検査できないので、Arbiterが読んで確認する。
+Verification: `check_cvss_decisions.py` with `--report` checks the scores, severities and metric values in sections 4, 5 and 6 of the report against the final rows and the raw output (mismatch is NG); if a finding whose value was changed has no `rechk`, it is WARN (NG under `--strict`); missing items are NG. Consistency of prose (reason, body) cannot be checked automatically, so the Arbiter reads and confirms it.
 
-## スコアの算出
+## Computing the score
 
-判定したベクターを`CVSS:3.1/AV:.../A:H`・`CVSS:4.0/AV:.../SA:H`の形式（環境メトリクスを反映する
-場合はCR/IR/AR等も同じ文字列に追記）に組み立て、`scripts/calculate_cvss.py`
-（`pip3 install -r scripts/requirements-cvss.txt`で依存パッケージを導入済みであること）を
-Bashで呼び出してスコアを取得する:
+Assemble the judged vectors in the form `CVSS:3.1/AV:.../A:H` and `CVSS:4.0/AV:.../SA:H` (when environmental metrics are applied,
+append CR/IR/AR etc. to the same string), and call `scripts/calculate_cvss.py`
+(its dependencies must already be installed with `pip3 install -r scripts/requirements-cvss.txt`)
+from Bash to get the scores:
 ```bash
 python3 scripts/calculate_cvss.py --v3-vector "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" --v4-vector "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
 ```
-出力のJSONから`v3.base_score`/`v3.base_severity`（環境メトリクスを反映した場合は
-`v3.environmental_score`/`v3.environmental_severity`も）と`v4.score`/`v4.severity`を取得し、
-指摘の`cvss_v3_vector`/`cvss_v3_score`/`cvss_v3_severity`/`cvss_v4_vector`/`cvss_v4_score`/
-`cvss_v4_severity`フィールドに記録する。環境メトリクスを反映した場合は環境スコア・環境重大度を
-「正」として使う（`cvss_v3_severity`にはこちらを入れる）。重大度(Critical/High/Medium/Low)は
-この`cvss_v3_severity`をそのまま採用する（CVSSの"None"区分に該当する場合はLowとして扱う。読み替えるのは見出し・4節の重大度列・1節の件数表だけで、v3.1・v4.0のスコア欄は計算どおり「0.0（None）」と書き、件数表の下に「CVSS v3.1のスコアが0.0（None）のn件はLowに数えている。」を足す〔0件なら省く〕。`--report`が検算する）。
+From the output JSON take `v3.base_score`/`v3.base_severity` (and, when environmental metrics were applied,
+`v3.environmental_score`/`v3.environmental_severity`) and `v4.score`/`v4.severity`, and record them in
+the finding's `cvss_v3_vector`/`cvss_v3_score`/`cvss_v3_severity`/`cvss_v4_vector`/`cvss_v4_score`/
+`cvss_v4_severity` fields. When environmental metrics were applied, use the environmental score and environmental severity
+as authoritative (put the latter in `cvss_v3_severity`). Severity (Critical/High/Medium/Low) is
+this `cvss_v3_severity` as-is (a CVSS "None" rating is treated as Low. The substitution applies only to the headings, the severity column of section 4 and the count table of section 1; the v3.1 and v4.0 score fields show "0.0 (None)" as computed, and below the count table add "The n finding(s) with a CVSS v3.1 score of 0.0 (None) are counted as Low." (in a `report_lang`=ja report 「CVSS v3.1のスコアが0.0（None）のn件はLowに数えている。」) [omit it if there are 0]. `--report` verifies this).
 
-**スクリプトがエラーを返した場合（`error`フィールドが含まれる場合）**: スコアを推測で埋めない。
-エラーが出た版（v3のみ／v4のみ／両方）に応じて次のように扱う。v3とv4は別々に判定する（算出できた方はそのまま使う）:
-- **v4のみエラー**: `cvss_v4_*`には「CVSS v4.0未算出（理由: <errorの内容>）」と記録する。
-  `cvss_v3_*`は算出できているので、重大度は`cvss_v3_severity`をそのまま採用する（フォールバックなし）。
-- **v3のみエラー、または両方エラー**: `cvss_v3_*`（該当すれば`cvss_v4_*`も）に
-  「CVSS未算出（理由: <errorの内容>）」と記録する。重大度は`cvss_v3_severity`が算出できないため、
-  モード2手順4（`references/pipeline/finding-arbiter.md`）で暫定保持していたRed/Blue Teamの`severity`を「Red/Blue Team判定（CVSS v3.1未算出のため
-  暫定）」と明記した上でそのまま使う。
-存在しないスコアを捏造しないことを優先する（「誠実な報告」の原則）。
+**If the script returns an error (the output contains an `error` field)**: do not fill the score by guesswork.
+Handle it according to which version errored (v3 only / v4 only / both). Judge v3 and v4 separately (use whichever was computed as-is):
+- **v4 only errored**: record "CVSS v4.0 not computed (reason: <error content>)" in `cvss_v4_*`.
+  `cvss_v3_*` was computed, so take severity from `cvss_v3_severity` as-is (no fallback).
+- **v3 only errored, or both errored**: record "CVSS not computed (reason: <error content>)" in `cvss_v3_*` (and in `cvss_v4_*` if applicable).
+  Because `cvss_v3_severity` cannot be computed, use as-is the Red/Blue Team `severity` provisionally held in
+  mode 2 step 4 (`references/pipeline/finding-arbiter.md`), clearly labelled "Red/Blue Team judgement (provisional because CVSS v3.1 was not
+  computed)".
+Give priority to not fabricating scores that do not exist (the "honest reporting" principle).
+(Write these labels in `report_lang`.)
 
-**スクリプト実行の徹底（v3.1/v4.0の一方だけを実行して他方を推測・近似値で埋めない。「誠実な報告」の原則）**:
-`scripts/calculate_cvss.py`は指摘ごとにv3.1・v4.0とも実際に実行し、出力のJSONを確認してから
-転記する。件数が多ければ1回のループでまとめて実行し、結果をJSON Linesへ追記してよい（各行は確認する）。
-モード3は判定記録の③④を`python3 scripts/cvss_finalize.py --work <保存先> raw`・`final`で行う
-（別案の算出値がメモ行と違うWARNはメモ行を`rev+1`で直して再実行。確定行の`v4diff.why`が実際の差の
-原因と違えば`rev+1`で直す）。メトリクスの判定はサブエージェントに分担してよいが、スクリプトの実行と
-転記は**Arbiterが一括して行う**か、サブエージェントに実行させるなら正確なコマンドと生のJSON出力を
-残させ、Arbiterが転記前にベクターとの対応を検算する。
+**Always run the script (do not run only one of v3.1/v4.0 and fill the other by guesswork or an approximate value; the "honest reporting" principle)**:
+Actually run `scripts/calculate_cvss.py` for both v3.1 and v4.0 for every finding, and check the output JSON before
+transcribing it. If there are many findings, you may run them together in one loop and append the results to JSON Lines (check each line).
+In mode 3, do steps ③④ of the decision record with `python3 scripts/cvss_finalize.py --work <output dir> raw` and `final`
+(for a WARN that an alternative's computed value differs from the memo row, fix the memo row with `rev+1` and re-run. If the final row's `v4diff.why` differs from the actual
+cause of the difference, fix it with `rev+1`). Metric judgement may be shared among subagents, but running the script and
+transcribing are **done by the Arbiter in one pass**, or, if a subagent runs it, have it keep the exact command and the raw JSON output,
+and have the Arbiter verify the correspondence with the vector before transcribing.
 
-## リスク分析章への反映
+## Reflecting in the risk analysis chapter
 
-指摘本文にはスコア・重大度・ベクター文字列だけを書き、メトリクスごとの判定根拠（`cvss_v3_{メトリクス名}_reason`/
-`cvss_v4_{メトリクス名}_reason`群）は同一レポート内の別章「リスク分析」にまとめる（`assets/templates/report_template.md`の該当章。
-本文との重複を避け、知りたい読者だけが参照する構成）。
+In the finding body write only the score, severity and vector string; collect the per-metric rationales (the `cvss_v3_{metric}_reason`/
+`cvss_v4_{metric}_reason` set) in a separate chapter "Risk analysis" in the same report (the corresponding chapter of `assets/templates/<report_lang>/report_template.md`;
+a structure that avoids duplication with the body and that only readers who want to know need to consult).
 <!--split:add-->
-## 判定記録（`cvss-decisions.jsonl`。人間レビュー用。本文には載せず2節から参照）
-一次情報源はメトリクスの判定文＝`_reason`（報告書6節）。本記録は値・証拠の所在・棄却案・注意度だけを持ち、理由文は複製しない（`dev`はメトリクス名のみ。理由は`_reason`先頭の「基準からの逸脱: 」）。自由文欄に一時IDを書かない。
-全行（メモ行・確定行、`cvss-raw-output.jsonl`の行）に`seq`（1始まりで欠番のない連番）と`ts`（UTC、ISO 8601）を付ける。時刻を手書きせず、追記は`python3 scripts/check_cvss_decisions.py --append <ファイル>`（stdinにJSON Lines）か`--append-raw <ファイル> --id <tmp> [--kind alt --of <メトリクス>]`（stdinに`calculate_cvss.py`の出力）で行うと自動で付く。並列に呼ばない（排他ロックでseqの重複とtsの逆行は防ぐが、行の順序は不定になる。システム時計の巻き戻しまでは防げない）。checkerはPython 3.9以上で動く。
-書込みは2段。まず判定直後に作業メモ行（`st:"memo"`。`id,grp,band,sbs,attn,calc,raw`はnull可）を`findings-log.jsonl`と同じ保存先へ追記。整合性確認で値を変えたら`rev+1`の作業メモ行（`rev_why`必須）。次に、整合性確認→バッチループ（主ベクター・別案とも）の後に確定行（`st:"final"`、`rev`は同じ`tmp`の既存行（メモ・確定とも）の最大+1以上。メモ最大rev以下では有効行がメモ行のままになる。`--append`は拒否する）を追記。有効行は同一`tmp`の最大rev。
-キー: `tmp`（統合時`I3+U1`。5bの一時ID〔`make_idmap.py`が出す対応表TSVの第1列と同じID〕を昇順に`+`で連結した形で、群の作業用IDではない。`--idmap`のキーと同じ文字列。`--mapping`は構成IDの集合で照合する）,`cat`,`cwe`[],`type`（基準表の行名。無ければ「表外」）,`v3`,`v4`（全文。算出エラーは「未算出」）,`m3`,`v4map`（`std`か逸脱1行）,`dev`,`borderline`,`by`（arbiter/sub/post）,`rev`,`st`。確定行はさらに`id`（最終番号`5.N`。`--fill-ids`で後埋め）,`unused`・`unused_why`（未使用の指摘のみ。前述）,`rechk`（値を上書きした指摘のみ。例: `"rechk":["reason","body","sections","rank","flags"]`。前節）,`grp`（同一CWE・同一影響は同名）,`band`（採用重大度。v3.1がNone(0.0)なら`Low`。見出し・4節の重大度列・HTMLの`cvssV3Severity`も同じ。スコア欄は「0.0（None）」のまま〔前述〕）,`sbs`,`attn`,`calc`（`std`か実行全文）,`raw`（後埋め）。`v4diff`は、v3.1の基準値の帯（環境メトリクス反映時も基準値。None→Low）とv4.0の`severity`（None→Low）が異なるときだけ必須: `{"cause":"spec","why":"差が出たv4メトリクス名（AT/SC/SI/SA/UI等）と1行の理由"}`。`spec`＝版の基準の違いで説明できる（`v4map`が`std`のときのみ）、`judgment`＝同じ事実の読み違いの疑い。帯が一致する指摘、v3.1かv4.0が未算出の指摘には書かない。v4固有の非標準判断のみ`m4`。メモ行・確定行とも`prem`（前提条件の確認。書式は「前提条件の確認」節。新規の実行では必須で、無い旧形式の記録も読める）。
-`m3`は8メトリクス全部を`"AV":["N","routes/search.js:8","公開GET","default"]`（値／証拠`file:line`（`a.js:9,10`可）か`grep:式→件数`／その行が示す事実40字以内／規則タグ）で書く。規則タグは`default`,`表:<行名>`,`原則:<名>`,`迷:`,`例外:`,`逸脱:`のいずれかで始める。`迷`＝「迷ったときの規則」を使った、または本文で2通りに読めると述べた。`例外`＝PR例外・AC/AT規則。`逸脱`＝基準表の既定と異なる。`逸脱`は`dev`へ、`迷`・`例外`・`逸脱`は全て`borderline`へ入れ、`borderline`の各メトリクスは棄却した別案を5要素目`{"alt":"L","score":"6.5/Medium","why":"20字"}`で必ず持つ（別案ベクター＝主ベクターの当該1メトリクスだけ差し替え。スクリプトで算出し推測で書かない。全単一メトリクス代替は14通り中約11通りで帯が変わるため使わない）。`sbs`＝別案のいずれかでv3.1の帯が変われば true。`attn`＝sbsならhigh、`v4diff`がjudgmentならhigh、`borderline`非空ならlow以上、他はnone。非noneは`attn_why`1行。
+## Decision record (`cvss-decisions.jsonl`; for human review; not included in the body, referenced from section 2)
+The primary source is the metric judgement text = `_reason` (section 6 of the report). This record holds only values, where the evidence is, rejected alternatives and attention level; it does not duplicate the reason text (`dev` holds metric names only; the reason is the "Deviation from baseline: " at the start of `_reason`). Do not write temporary IDs in free-text fields.
+Give every row (memo rows, final rows, rows of `cvss-raw-output.jsonl`) a `seq` (consecutive numbers starting at 1 with no gaps) and a `ts` (UTC, ISO 8601). Do not write times by hand; append with `python3 scripts/check_cvss_decisions.py --append <file>` (JSON Lines on stdin) or `--append-raw <file> --id <tmp> [--kind alt --of <metric>]` (the output of `calculate_cvss.py` on stdin), and they are added automatically. Do not call these in parallel (an exclusive lock prevents duplicate seq and backward ts, but row order becomes undefined. It cannot protect against the system clock being set back). The checker runs on Python 3.9 or later.
+Write in 2 stages. First, right after judgement, append a work-memo row (`st:"memo"`; `id,grp,band,sbs,attn,calc,raw` may be null) to the same output directory as `findings-log.jsonl`. If a value is changed in the consistency check, write a `rev+1` work-memo row (`rev_why` required). Next, after the consistency check → batch loop (both main vector and alternatives), append the final row (`st:"final"`; `rev` must be at least the maximum existing row (memo or final) of the same `tmp` + 1. At or below the maximum memo rev, the valid row remains the memo row; `--append` rejects it). The valid row is the one with the maximum rev for the same `tmp`.
+Keys: `tmp` (when merged, `I3+U1`: the 5b temporary IDs [the same IDs as the first column of the mapping-table TSV output by `make_idmap.py`] joined with `+` in ascending order, not the group's working ID. The same string as the keys of `--idmap`. `--mapping` matches by the set of constituent IDs), `cat` (the principles.md heading name; `handoff-files.md` 1.4), `cwe`[], `type` (row name in the baseline table; if none, `off-table`), `v3`, `v4` (full strings; on a computation error, `not-computed`), `m3`, `v4map` (`std` or one line of deviation), `dev`, `borderline`, `by` (arbiter/sub/post), `rev`, `st`. Final rows additionally have `id` (final number `5.N`; filled in later by `--fill-ids`), `unused` and `unused_why` (only for unused findings; see above), `rechk` (only for findings whose values were overridden. Example: `"rechk":["reason","body","sections","rank","flags"]`; previous section), `grp` (same name for same CWE and same impact), `band` (adopted severity. `Low` if v3.1 is None (0.0). The headings, the severity column of section 4 and HTML `cvssV3Severity` are the same. The score field stays "0.0 (None)" [see above]), `sbs`, `attn`, `calc` (`std` or the full command run), `raw` (filled in later). `v4diff` is required only when the band of the v3.1 base value (the base value even when environmental metrics are applied; None→Low) and the v4.0 `severity` (None→Low) differ: `{"cause":"spec","why":"name of the v4 metric that produced the difference (AT/SC/SI/SA/UI etc.) and a one-line reason"}`. `spec` = explainable by the difference in the versions' criteria (only when `v4map` is `std`); `judgment` = suspected misreading of the same facts. Do not write it for findings whose bands agree, or findings where v3.1 or v4.0 was not computed. Use `m4` only for v4-specific non-standard judgements. Both memo rows and final rows carry `prem` (checking preconditions; format in the "Checking preconditions" section. Required for new runs; old-format records without it can still be read).
+Write `m3` for all 8 metrics as `"AV":["N","routes/search.js:8","public GET","default"]` (value / evidence `file:line` (`a.js:9,10` allowed) or `grep:expression→count` / the fact that the line shows, within 40 characters / rule tag). The rule tag begins with one of `default`, `table:<row name>` (table), `principle:<name>` (principle), `unsure:` (in doubt), `exception:` (exception), `deviation:` (deviation). `unsure` = the "Rule when in doubt" was used, or the body says it can be read two ways. `exception` = the PR exception or the AC/AT rule. `deviation` = differs from the baseline table default. Put `deviation` into `dev`, and put all of `unsure`, `exception` and `deviation` into `borderline`; each metric in `borderline` must carry the rejected alternative as a 5th element `{"alt":"L","score":"6.5/Medium","why":"20 characters"}` (alternative vector = the main vector with only that one metric replaced. Compute it with the script; do not write it by guesswork. Do not use all single-metric alternatives, because about 11 of the 14 change the band). `sbs` = true if any alternative changes the v3.1 band. `attn` = high if sbs, high if `v4diff` is judgment, at least low if `borderline` is non-empty, otherwise none. If not none, one line of `attn_why`.
+The record values `off-table` and `not-computed` and the rule-tag prefixes `table:`, `principle:`, `unsure:`, `exception:`, `deviation:` are the canonical values `check_cvss_decisions.py` and `cvss_finalize.py` match; write them exactly as shown (the legacy values `表外`, `未算出`, `表:`, `原則:`, `迷:`, `例外:`, `逸脱:` of saved runs are still accepted).
 <!--split:end-->

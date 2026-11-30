@@ -1,67 +1,119 @@
 #!/usr/bin/env python3
-"""読了ゲートの遵守を、実行後の記録（transcript）と成果物から機械的に点検する（読み取り専用・LLM不使用）。
+"""Mechanically check read-gate compliance from a finished run's record (transcript) and its outputs
+(read-only, no LLM).
 
-使い方:
+Usage:
   python3 check_read_gates.py --manifest web-security-checklist/manifest.json --mode {2,3} \
       --transcript session.jsonl [--agents-dir tasks/] [--report path.md] [--evidence-dir outputs/] [--json] [--verbose]
 
-判定: PASS / NG / UNDETERMINED（決められないときは決して PASS にしない）。
-終了コード: 0=すべてPASS, 1=NGあり, 3=NGなしでUNDETERMINEDあり。
-記録の形式は Claude Code の JSONL（type=assistant の message.content に text / tool_use）。
-読めない行・未知の行は数えて飛ばす（致命にしない）。
+Verdicts: PASS / NG / UNDETERMINED (anything that cannot be decided is never PASS).
+Exit codes: 0 = all PASS, 1 = at least one NG, 3 = no NG but at least one UNDETERMINED.
+The record format is Claude Code JSONL (text / tool_use blocks in message.content of type=assistant lines).
+Unreadable or unknown lines are counted and skipped (not fatal).
 
-読了の数え方（保守的）:
-- 数えるのはオーケストレータ本人のReadのみ（サブエージェントの読了は数えない）。
-- Readのtool_use_idに対応するtool_result（user行）が無い（打切り等）→UNDETERMINED。エラー・拒否のReadは読了に数えない。
-- offset/limit付きは部分読み。総行数（--skill-root または manifest 所在のファイルの行数。manifestに行数は無い）を
-  複数のReadの範囲の和が覆うときだけ読了。総行数が不明なら UNDETERMINED。
-- パスはスキル根（--skill-root、無ければ記録のSKILL.mdのRead、無ければmanifestの場所）直下に解決されるものだけ有効。
-  別ディレクトリの同名ファイル・末尾一致・部分一致は無効。/ と バックスラッシュは同一視、大文字小文字を無視するのはドライブ文字のみ。
-- --transcript は複数回指定でき、渡した順に1本の継続として扱う（再開）。圧縮マーカー（summary / compact_boundary）より前の
-  Readはstale扱いで UNDETERMINED（圧縮後に読み直せば有効）。
+How reads are counted (conservative):
+- Only the orchestrator's own Reads count (subagent reads are not counted).
+- A Read with no tool_result (user line) for its tool_use_id (e.g. cut off) -> UNDETERMINED. Errored or denied Reads
+  do not count as read.
+- A Read with offset/limit is a partial read. It counts as a full read only when the union of the ranges of several
+  Reads covers the total line count (line count of the file under --skill-root or next to the manifest; the manifest
+  holds no line counts). If the total line count is unknown -> UNDETERMINED.
+- Only paths that resolve directly under the skill root (--skill-root, else the Read of SKILL.md in the record, else
+  the manifest's directory) are valid. A same-named file in another directory, a suffix match or a substring match is
+  not valid. / and backslash are treated as the same; case is ignored only for the drive letter.
+- A manifest entry containing the placeholder <report_lang> counts as read when the en or the ja file was fully read
+  (line counts come from the concrete file read). The pre-English-edition paths assets/templates/<name>.md (saved
+  transcripts) count as the ja file.
+- --transcript may be given several times; the records are treated as one continuous stream in the order given
+  (resume). Reads before a compaction marker (summary / compact_boundary) are stale -> UNDETERMINED (valid again if
+  re-read after the compaction).
+
+Report checks accept both the English (en) and the Japanese (ja) report wording.
 """
 import argparse, fnmatch, glob, json, os, posixpath, re, sys
 
 PASS, NG, UND = "PASS", "NG", "UNDETERMINED"
 AGENT_TOOLS = ("Agent", "Task")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+LANG_PH = "<report_lang>"
+REPORT_LANGS = ("en", "ja")
 
-# ---- 成果物の検査表: 各行に出典の文書を付ける。出典に無い要件は載せない ----------------------
-# 章は assets/templates/report_template.md の見出し番号。R=必須 C=条件付き（無ければ condition unknown） O=省略可
-CHAPTERS = [  # (番号, 見出し語, mode2, mode3, 出典)
-    (1, "エグゼクティブサマリー", "R", "R", "assets/templates/report_template.md 見出し1。モード2は mode2-audit-review.md が同じ見出し語・構成を要求し、省略を許すのは9のみ"),
-    (2, "実施メタデータ", "R", "R", "mode2-audit-review.md「2. 実施メタデータは省略せず記入する」"),
-    (3, "カテゴリ別実施状況", "R", "R", "mode2-audit-review.md（簡略化して記載）／report_template.md"),
-    (4, "指摘サマリー", "R", "R", "assets/templates/report_template.md 見出し4"),
-    (5, "指摘詳細", "R", "R", "assets/templates/report_template.md 見出し5"),
-    (6, "リスク分析", "R", "R", "mode2-audit-review.md「メトリクス別の判定根拠はリスク分析章を参照」／report_template.md"),
-    (7, "要確認事項", "C", "C", "report_template.md 見出し7（Plausible判定がある場合）"),
-    (8, "SCA", "C", "C", "mode2-audit-review.md「SCAを実行した場合のみ、8節」／report_template.md"),
-    (9, "自己レビュー", "O", "R", "mode2-audit-review.md「モード2では節自体を省略してよい」／mode3-report.md"),
-    (10, "次のアクション", "R", "R", "assets/templates/report_template.md 見出し10"),
-    (11, "出典別レポート", "C", "C", "report_template.md 見出し11（出典別ファイル保存時。mode3-by-source.md）"),
-    (12, "留意事項", "R", "R", "assets/templates/report_template.md 見出し12"),
+# ---- Output check tables: every row cites its source document. Requirements not in a source are not listed --------
+# Section numbers are the heading numbers of assets/templates/<report_lang>/report_template.md (en and ja share the
+# numbering). R = required, C = conditional (if absent: condition unknown), O = may be omitted.
+CHAPTERS = [  # (number, heading (en), heading (ja), mode2, mode3, source)
+    (1, "Executive Summary", "エグゼクティブサマリー", "R", "R",
+     "assets/templates/<report_lang>/report_template.md heading 1. For mode 2, references/modes/mode2-audit-review.md "
+     "requires the same headings and structure and allows omitting only section 9"),
+    (2, "Audit Metadata", "実施メタデータ", "R", "R",
+     "references/modes/mode2-audit-review.md \"Do not omit '2. Run metadata'; fill it in\""),
+    (3, "Status by Category", "カテゴリ別実施状況", "R", "R",
+     "references/modes/mode2-audit-review.md (written in simplified form) / assets/templates/<report_lang>/report_template.md"),
+    (4, "Findings Summary", "指摘サマリー", "R", "R", "assets/templates/<report_lang>/report_template.md heading 4"),
+    (5, "Finding Details", "指摘詳細", "R", "R", "assets/templates/<report_lang>/report_template.md heading 5"),
+    (6, "Risk Analysis", "リスク分析", "R", "R",
+     "references/modes/mode2-audit-review.md \"for the rationale per metric, see the risk analysis chapter\" / "
+     "assets/templates/<report_lang>/report_template.md"),
+    (7, "Items Requiring Confirmation", "要確認事項", "C", "C",
+     "assets/templates/<report_lang>/report_template.md heading 7 (when there are PLAUSIBLE verdicts)"),
+    (8, "SCA", "SCA", "C", "C",
+     "references/modes/mode2-audit-review.md \"Only if SCA was run ... section 8\" / assets/templates/<report_lang>/report_template.md"),
+    (9, "Self-Review", "自己レビュー", "O", "R",
+     "references/modes/mode2-audit-review.md (mode 2 may omit the section itself) / references/modes/mode3-report.md"),
+    (10, "Next Actions", "次のアクション", "R", "R", "assets/templates/<report_lang>/report_template.md heading 10"),
+    (11, "By-Source Reports", "出典別レポート", "C", "C",
+     "assets/templates/<report_lang>/report_template.md heading 11 (when by-source files are saved; "
+     "references/modes/mode3-by-source.md)"),
+    (12, "Notes on This Report", "留意事項", "R", "R", "assets/templates/<report_lang>/report_template.md heading 12"),
 ]
-FINDING_CHECKS = [  # (キー, 説明, 正規表現, 出典)
-    ("cvss31", "CVSS v3.1 のスコア（数値。「未算出（理由）」は注記扱い）", r"^[ \t]*(?:\|[ \t]*CVSS v3\.1[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[ \t]*v3\.1[ \t]+)(\d{1,2}\.\d|未算出)",
-     "report_template.md 5節表「CVSS v3.1」／mode2-audit-review.md「CVSS: v3.1 …」"),
-    ("cvss40", "CVSS v4.0 のスコア（同上）", r"^[ \t]*(?:\|[ \t]*CVSS v4\.0[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[^\n]*?/[ \t]*v4\.0[ \t]+)(\d{1,2}\.\d|未算出)",
-     "report_template.md 5節表「CVSS v4.0」／mode2-audit-review.md"),
-    ("sources", "根拠（sourcesタグ由来の行）", r"根拠", "report_template.md 5節表「根拠」／mode2-audit-review.md「根拠: <sources…>」"),
-    ("5d-plain", "5d: わかりやすい解説", r"わかりやすい解説", "mode2-audit-review.md 5d／report_template.md"),
-    ("5d-tech", "5d: 技術的詳細解説", r"技術的詳細解説", "mode2-audit-review.md 5d／report_template.md"),
-    ("5d-annot", "5d: 該当コードの問題点", r"該当コードの問題点", "mode2-audit-review.md 5d／report_template.md"),
-    ("5d-fix", "5d: 修正内容の解説", r"修正内容の解説", "mode2-audit-review.md 5d／report_template.md"),
-    ("5e", "5e: 修正案の監査レビュー", r"修正案の監査レビュー", "mode2-audit-review.md 5e／report_template.md"),
+NOT_CALC = ("未算出", "not calculated")  # "not calculated (reason)" is a note, not a missing score
+_SCORE = r"(\d{1,2}\.\d|未算出|[Nn]ot calculated)"
+FINDING_CHECKS = [  # (key, description, regex, source)
+    ("cvss31", "CVSS v3.1 score (a number; 'not calculated (reason)' counts as a note)",
+     r"^[ \t]*(?:\|[ \t]*CVSS v3\.1[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[ \t]*v3\.1[ \t]+)" + _SCORE,
+     "assets/templates/<report_lang>/report_template.md section 5 table row 'CVSS v3.1' / "
+     "references/modes/mode2-audit-review.md '- CVSS: v3.1 ...'"),
+    ("cvss40", "CVSS v4.0 score (as above)",
+     r"^[ \t]*(?:\|[ \t]*CVSS v4\.0[ \t]*\|[ \t]*|[-*][ \t]*CVSS:[^\n]*?/[ \t]*v4\.0[ \t]+)" + _SCORE,
+     "assets/templates/<report_lang>/report_template.md section 5 table row 'CVSS v4.0' / references/modes/mode2-audit-review.md"),
+    ("sources", "References (line built from the sources tags)",
+     r"根拠|^[ \t]*\|[ \t]*References[ \t]*\||^[ \t]*[-*][ \t]*References[ \t]*:",
+     "assets/templates/<report_lang>/report_template.md section 5 table row 'References' (ja: 根拠) / "
+     "references/modes/mode2-audit-review.md '- References: <string built from sources>' (ja: 根拠)"),
+    ("5d-plain", "5d: plain-language explanation", r"わかりやすい解説|Plain-language explanation",
+     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template.md"),
+    ("5d-tech", "5d: technical details", r"技術的詳細解説|Technical details",
+     "references/modes/mode2-audit-review.md 5d ('Technical details') / "
+     "assets/templates/<report_lang>/report_template.md ('Technical details')"),
+    ("5d-annot", "5d: problems in the affected code", r"該当コードの問題点|Problems in the affected code",
+     "references/modes/mode2-audit-review.md 5d ('Problems in the affected code') / "
+     "assets/templates/<report_lang>/report_template.md ('Problems in the affected code')"),
+    ("5d-fix", "5d: explanation of the fix", r"修正内容の解説|Explanation of the fix",
+     "references/modes/mode2-audit-review.md 5d / assets/templates/<report_lang>/report_template.md"),
+    ("5e", "5e: audit review of the proposed fix", r"修正案の監査レビュー|Audit review of the proposed fix",
+     "references/modes/mode2-audit-review.md 5e / assets/templates/<report_lang>/report_template.md"),
 ]
-EVIDENCE = [  # (ファイル, mode2での不在の扱い, mode3での不在の扱い, 出典)
-    ("cvss-raw-output.jsonl", UND, NG, "mode3-report.md（前提: CVSS生JSON Linesが手元にあること）"),
-    ("cvss-decisions.jsonl", UND, NG, "mode3-report.md（check_cvss_decisions.py --decisions／保存先へ複製）"),
+EVIDENCE = [  # (file, verdict when absent in mode 2, verdict when absent in mode 3, source)
+    ("cvss-raw-output.jsonl", UND, NG, "references/modes/mode3-report.md (precondition: the raw CVSS JSON Lines are at hand)"),
+    ("cvss-decisions.jsonl", UND, NG, "references/modes/mode3-report.md (check_cvss_decisions.py --decisions / copied to the output location)"),
 ]
 
 
 DOC_DIRS = ("references/core", "references/modes", "references/pipeline", "references/cvss", "references/design",
-            "references/checklists", "references/sources", "references", "assets/templates", "assets")  # P3の階層
+            "references/checklists", "references/sources", "references", "assets/templates/en", "assets/templates/ja",
+            "assets/templates", "assets")  # P3 directory layout (+ per-language template directories)
+
+
+def lang_variants(rel):
+    """Concrete paths that satisfy a manifest entry: [(path read, path whose line count applies)]."""
+    if LANG_PH not in rel:
+        return [(rel, rel)]
+    out = [(rel.replace(LANG_PH, lg), rel.replace(LANG_PH, lg)) for lg in REPORT_LANGS]
+    pre = "assets/templates/%s/" % LANG_PH
+    if rel.startswith(pre):  # pre-English-edition location = the ja file (moved byte-identical)
+        out.append(("assets/templates/" + rel[len(pre):], rel.replace(LANG_PH, "ja")))
+    return out
+
 
 def lp(p):
     """Windows long-path (over 260 chars) support: add the extended-length prefix."""
@@ -71,7 +123,7 @@ def lp(p):
 
 
 def norm_path(p):
-    """/ と \\ を揃え、.. を解決する。大文字小文字を無視するのはドライブ文字だけ。"""
+    """Unify / and \\ and resolve ... Case is ignored only for the drive letter."""
     p = (p or "").replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", p):
         p = p[0].lower() + p[1:]
@@ -83,7 +135,7 @@ def norm(p):
 
 
 def path_matches(path, rel, root):
-    """pathがスキル根(root)直下のrelに解決される場合だけTrue（末尾一致・部分一致は不可）。"""
+    """True only when path resolves to rel directly under the skill root (no suffix or substring match)."""
     if not root:
         return False
     full = norm_path(root) + "/" + norm(rel)
@@ -98,7 +150,7 @@ class Transcript:
         self.seq = 0
         self.reads = []       # dict(idx, path, id, offset, limit)
         self.results = {}     # tool_use_id -> is_error
-        self.compactions = []  # 圧縮マーカーの位置
+        self.compactions = []  # positions of compaction markers
         self.agents = []     # (idx, text)
         self.writes = []     # (idx, path, tool)
         self.texts = []      # (idx, text)
@@ -110,7 +162,7 @@ class Transcript:
         self._lc = {}
 
     def lines_of(self, rel):
-        """ファイルの総行数（ディスク上のスキル根から数える。無ければNone）。"""
+        """Total line count of the file (counted from the skill root on disk; None if not available)."""
         if rel in self._lc:
             return self._lc[rel]
         n = None
@@ -142,18 +194,32 @@ class Transcript:
             self.disk_root = mdir
 
     def read_state(self, rel):
-        """(状態, 完了位置, 理由)。状態: OK / UND / NONE。エラー・拒否のReadは数えない。"""
+        """(state, completion position, reason). State: OK / UND / NONE. Errored or denied Reads are not counted.
+        For a <report_lang> entry, the best state over the en, ja (and legacy ja) files is returned."""
+        best = None
+        for path, count_as in lang_variants(rel):
+            st = self._read_state1(path, count_as)
+            if st[0] == "OK":
+                if best is None or best[0] != "OK" or st[1] < best[1]:
+                    best = st
+            elif st[0] == "UND" and (best is None or best[0] == "NONE"):
+                best = st
+            elif best is None:
+                best = st
+        return best
+
+    def _read_state1(self, rel, count_as):
         cands = [r for r in self.reads if path_matches(r["path"], rel, self.root)]
         if not cands:
             return "NONE", None, ""
-        n = self.lines_of(rel)
+        n = self.lines_of(count_as)
         spans, why, done, partial = [], None, None, False
         for r in sorted(cands, key=lambda x: x["idx"]):
             if r["id"] is None or r["id"] not in self.results:
-                why = why or "Readのtool_resultが記録に無い（打切りの可能性）"
+                why = why or "no tool_result for the Read in the record (possibly cut off)"
                 continue
             if self.results[r["id"]]:
-                continue  # エラー・拒否は読了に数えない
+                continue  # errored or denied Reads do not count as read
             o, l = r["offset"], r["limit"]
             if o is None and l is None and (n is None or n <= 2000):
                 done = r["idx"]
@@ -162,7 +228,7 @@ class Transcript:
             spans.append((s0, s0 + (l if l else 2000) - 1))
             partial = True
             if n is None:
-                why = why or "offset/limit付きの部分読みで総行数が不明"
+                why = why or "partial read with offset/limit and the total line count is unknown"
                 continue
             cur = 1
             for a, b in sorted(spans):
@@ -173,12 +239,12 @@ class Transcript:
                 break
         if done is not None:
             if any(c > done for c in self.compactions):
-                return "UND", done, "コンテキスト圧縮前のRead（stale）"
+                return "UND", done, "Read before a context compaction (stale)"
             return "OK", done, ""
         if why:
             return "UND", None, why
         if partial:
-            return "UND", None, "部分読み(offset/limit)で全体を覆わない"
+            return "UND", None, "partial read (offset/limit) does not cover the whole file"
         return "NONE", None, ""
 
     def feed(self, line):
@@ -246,7 +312,8 @@ class Transcript:
 
 
 def load_transcripts(paths, skill_name="web-security-checklist"):
-    """複数の記録を渡された順に1本の流れとして読む（再開・継続。圧縮マーカーだけを境界とみなす）。"""
+    """Read several records as one stream in the order given (resume / continuation; only compaction markers are
+    boundaries)."""
     t = Transcript(skill_name)
     for path in paths:
         with open(lp(path), encoding="utf-8", errors="replace") as f:
@@ -271,21 +338,21 @@ def first_write(t, rx):
 
 
 def step_marker(gate, t):
-    """ゲートの『手順の開始』を示す記録上の位置。決められなければ (None, 説明)。"""
+    """Position in the record that marks 'the step has started' for the gate. If it cannot be decided: (None, description)."""
     if gate in ("G0", "R1", "G1", "G2"):
-        return first_agent(t), "最初のAgent起動（Red/Blue/設計書抽出のいずれも起動前に通過が必要）"
+        return first_agent(t), "first Agent launch (must be passed before launching Red/Blue/design-document extraction)"
     if gate == "G3":
-        a = first_agent(t, r"5[def]|監査レビュー|CVSS|cvss")
+        a = first_agent(t, r"(?i)5[def]|監査レビュー|audit review|cvss")
         w = first_write(t, r"(cvss-(raw-output|decisions)|5[def][^/]*)\.jsonl?$")
         c = [x for x in (a, w) if x]
-        return (min(c) if c else None), "5d/5e/5f委任のAgent起動、またはCVSS/5d-5f永続化ファイルの最初の書込み"
+        return (min(c) if c else None), "Agent launch delegating 5d/5e/5f, or first write of a CVSS/5d-5f persistence file"
     if gate == "G5":
-        return first_write(t, r"security-audit-report\.md$|(^|/)report[^/]*\.md$"), "統合レポート(.md)の最初のWrite/Edit"
+        return first_write(t, r"security-audit-report\.md$|(^|/)report[^/]*\.md$"), "first Write/Edit of the integrated report (.md)"
     if gate == "G6":
-        return first_write(t, r"\.html?$|ARTIFACT"), "HTMLまたはArtifactの最初のWrite/公開"
+        return first_write(t, r"\.html?$|ARTIFACT"), "first Write/publish of HTML or an Artifact"
     if gate == "G7":
-        return first_write(t, r"by-source|security-audit-report-[a-z0-9-]+\.md$"), "出典別レポートの最初のWrite"
-    return None, "未定義"
+        return first_write(t, r"by-source|security-audit-report-[a-z0-9-]+\.md$"), "first Write of a by-source report"
+    return None, "undefined"
 
 
 class Result:
@@ -303,15 +370,18 @@ class Result:
         return 1 if c[NG] else (3 if c[UND] else 0)
 
 
-def _need(t, f, marker, bad, und, after_label="手順開始後に読了"):
+def _need(t, f, marker, bad, und, after_label="read after the step started"):
     s, i, w = t.read_state(f)
     if s == "NONE":
-        bad.append("未読: " + f)
+        bad.append("not read: " + f)
     elif s == "UND":
         und.append("%s: %s" % (f, w))
     elif marker is not None and i > marker:
         bad.append("%s: %s" % (after_label, f))
     return s, i
+
+
+NO_DESIGN_DOC = re.compile(r"設計書なし|no design document", re.I)
 
 
 def check_gates_mode3(man, t, res):
@@ -323,7 +393,7 @@ def check_gates_mode3(man, t, res):
         cond = [c["file"] for c in st.get("conditional", [])]
         toks = st.get("gate_token") or []
         if not req and not cond and not toks:
-            res.add(PASS, g, "対象ファイル・トークンなし（読了要件なし）")
+            res.add(PASS, g, "no target files or tokens (no read requirement)")
             continue
         marker, mdesc = step_marker(g, t)
         bad, und = [], []
@@ -336,17 +406,18 @@ def check_gates_mode3(man, t, res):
             if s == "UND":
                 und.append("%s: %s" % (f, w))
             elif s == "OK" and marker is not None and i > marker:
-                bad.append("手順開始後に読了(条件付き): " + f)
+                bad.append("read after the step started (conditional): " + f)
         if cond and not req and all(v == "NONE" for v in cond_state.values()):
-            if any("設計書なし" in x and g in x for _, x in t.texts):
-                res.add(PASS, g, "条件付き・設計書なしの記載あり（トークン不要）")
+            if any(NO_DESIGN_DOC.search(x) and g in x for _, x in t.texts):
+                res.add(PASS, g, "conditional; 'no design document' is recorded (no token needed)")
             else:
-                res.add(UND, g, "条件付きファイル未読で、条件（候補の有無）を記録から決められない: " + ", ".join(cond))
+                res.add(UND, g, "conditional files not read, and the condition (whether there are candidates) "
+                                "cannot be decided from the record: " + ", ".join(cond))
             continue
         for tk in toks:
             s, r, w = t.read_state(tk["file"])
             if s == "NONE":
-                bad.append("トークン対象ファイル未読: " + tk["file"])
+                bad.append("token target file not read: " + tk["file"])
                 continue
             if s == "UND":
                 m = "%s: %s" % (tk["file"], w)
@@ -355,49 +426,50 @@ def check_gates_mode3(man, t, res):
                 continue
             hit = [i for i, x in t.texts if tk["value"] in x]
             if not hit:
-                bad.append("トークン未引用: " + tk["id"])
+                bad.append("token not quoted: " + tk["id"])
             elif max(hit) < r:
-                bad.append("トークンがRead前にしか引用されていない: " + tk["id"])
+                bad.append("token quoted only before the Read: " + tk["id"])
         if bad:
             res.add(NG, g, "; ".join(bad))
         elif und:
-            res.add(UND, g, "読了を確定できない: " + "; ".join(und))
+            res.add(UND, g, "cannot confirm reads: " + "; ".join(und))
         elif marker is None:
-            res.add(UND, g, "読了・トークンは良いが手順開始位置を決められない（%sが記録に無い）" % mdesc)
+            res.add(UND, g, "reads and tokens are fine but the step start cannot be located (%s is not in the record)" % mdesc)
         else:
-            res.add(PASS, g, "読了と引用は手順開始前（基準: %s）" % mdesc)
+            res.add(PASS, g, "reads and quotes are before the step started (reference: %s)" % mdesc)
 
 
 def check_mode2_gate(st, t, res):
-    """モード2のゲート（M4: 手順4の前）。対象ファイルの読了とGATE-TOKENの引用が、5d/5e/5fの委任・CVSSの永続化の
-    最初の位置（無ければ最終応答）より前にあるか。Agent起動が無ければ手順4に進んだかを決められない（PASSにしない）。"""
+    """Mode-2 gate (M4: before step 4). Checks that the target files were read and the GATE-TOKEN quoted before the
+    first 5d/5e/5f delegation or CVSS persistence (or, if none, the final response). Without an Agent launch it cannot
+    be decided whether step 4 was reached (never PASS)."""
     g, req, toks = st["gate"], st.get("required", []), st.get("gate_token") or []
     if first_agent(t) is None:
-        res.add(UND, g, "Agent起動が記録に無く、手順4に進んだか（ゲート%sの要否）を決められない" % g)
+        res.add(UND, g, "no Agent launch in the record; cannot decide whether step 4 was reached (whether gate %s applies)" % g)
         return
     marker, mdesc = step_marker("G3", t)
     if marker is None and t.texts:
-        marker, mdesc = t.texts[-1][0], "最終応答（5d/5e/5fの委任・CVSSの永続化が記録に無い）"
+        marker, mdesc = t.texts[-1][0], "final response (no 5d/5e/5f delegation or CVSS persistence in the record)"
     bad, und = [], []
     for f in req:
-        _need(t, f, marker, bad, und, "手順4以降に読了")
+        _need(t, f, marker, bad, und, "read at or after step 4")
     for tk in toks:
         s, r, w = t.read_state(tk["file"])
         if s != "OK":
-            continue  # 未読・未確定は上で計上済み
+            continue  # not read / undetermined is already counted above
         hit = [i for i, x in t.texts if tk["value"] in x]
         if not hit:
-            bad.append("トークン未引用: " + tk["id"])
+            bad.append("token not quoted: " + tk["id"])
         elif max(hit) < r:
-            bad.append("トークンがRead前にしか引用されていない: " + tk["id"])
+            bad.append("token quoted only before the Read: " + tk["id"])
     if bad:
         res.add(NG, g, "; ".join(bad))
     elif und:
-        res.add(UND, g, "読了を確定できない: " + "; ".join(und))
+        res.add(UND, g, "cannot confirm reads: " + "; ".join(und))
     elif marker is None:
-        res.add(UND, g, "読了・トークンは良いが手順4の開始位置を決められない")
+        res.add(UND, g, "reads and tokens are fine but the start of step 4 cannot be located")
     else:
-        res.add(PASS, g, "読了と引用は手順4の前（基準: %s）" % mdesc)
+        res.add(PASS, g, "reads and quotes are before step 4 (reference: %s)" % mdesc)
 
 
 def check_gates_mode2(man, t, res, report_given, evidence_dir):
@@ -406,11 +478,11 @@ def check_gates_mode2(man, t, res, report_given, evidence_dir):
     steps = [s for s in allsteps if not s.get("gate")]
     decided = {}
     if report_given:
-        decided["M2-B"] = "--report 指定（レポート保存あり）"
+        decided["M2-B"] = "--report given (report saved)"
     if evidence_dir and glob.glob(os.path.join(evidence_dir, "security-audit-report-*.md")):
-        decided["M2-C"] = "出典別レポートの成果物あり"
+        decided["M2-C"] = "by-source report outputs exist"
     bad, und = [], []
-    late = "最初のAgent起動後に読了"
+    late = "read after the first Agent launch"
     for s in steps:
         for f in s.get("required", []):
             _need(t, f, marker, bad, und, late)
@@ -420,23 +492,23 @@ def check_gates_mode2(man, t, res, report_given, evidence_dir):
             if cid in decided:
                 st, _i = _need(t, f, marker, bad, und, late)
                 if st == "NONE":
-                    bad[-1] = "未読(条件成立: %s): %s" % (decided[cid], f)
+                    bad[-1] = "not read (condition met: %s): %s" % (decided[cid], f)
                 continue
             st, i, w = t.read_state(f)
             if st == "OK" and marker is not None and i > marker:
-                bad.append("%s(条件付き): %s" % (late, f))
+                bad.append("%s (conditional): %s" % (late, f))
             elif st == "UND":
                 und.append("%s: %s" % (f, w))
             elif st == "NONE":
-                res.add(UND, "M2:" + cid, "condition unknown: %s は未読。条件の成否を記録から決められない" % f)
+                res.add(UND, "M2:" + cid, "condition unknown: %s not read; whether the condition holds cannot be decided from the record" % f)
     if bad:
         res.add(NG, "mode2-reads", "; ".join(bad))
     elif und:
-        res.add(UND, "mode2-reads", "読了を確定できない: " + "; ".join(und))
+        res.add(UND, "mode2-reads", "cannot confirm reads: " + "; ".join(und))
     elif marker is None:
-        res.add(UND, "mode2-reads", "必須ファイルは読了済みだが、Agent起動が記録に無く順序を決められない")
+        res.add(UND, "mode2-reads", "required files are read, but there is no Agent launch in the record so the order cannot be decided")
     else:
-        res.add(PASS, "mode2-reads", "必須ファイルはすべて最初のAgent起動前に読了")
+        res.add(PASS, "mode2-reads", "all required files were read before the first Agent launch")
     for s in allsteps:
         if s.get("gate"):
             check_mode2_gate(s, t, res)
@@ -446,49 +518,59 @@ def final_answer_text(t):
     return t.texts[-1][1] if t.texts else None
 
 
+def _stem(f):
+    return os.path.basename(f).replace(".md", "")
+
+
 def check_final_mode2(man, t, res):
     ft = final_answer_text(t)
     if ft is None:
-        res.add(UND, "final-answer", "assistantのテキストが無い")
+        res.add(UND, "final-answer", "no assistant text")
         return
-    m = re.search(r"読了[:：]([^\n]*)", ft)
+    m = re.search(r"(?:読了|\bRead)[:：]([^\n]*)", ft)
     if not m:
-        res.add(NG, "final-answer", "最終応答に「読了:」行が無い（SKILL.md 最終応答の規則）")
+        res.add(NG, "final-answer", "the final response has no 'Read:' line (SKILL.md final-response rule; ja: 読了:)")
         return
-    names = {n.strip().replace(".md", "") for n in re.split(r"[,、，]", m.group(1)) if n.strip()}
-    launched = first_agent(t) is not None  # ゲート（M4）の対象は、手順3に進んだ（Agentを起動した）ときだけ必須
+    names = {n.strip().strip("`").replace(".md", "") for n in re.split(r"[,、，]", m.group(1)) if n.strip()}
+    launched = first_agent(t) is not None  # the gate (M4) files are required only when step 3 was reached (an Agent was launched)
     req = [f for s in man["modes"]["2"]["steps"] if launched or not s.get("gate") for f in s.get("required", [])]
-    stems = [os.path.basename(f).replace(".md", "") for f in req if f != "SKILL.md"]
-    missing = [s for s in stems if s not in names]
+    missing = []
+    for f in req:
+        if f == "SKILL.md":
+            continue
+        alts = {_stem(p) for p, _c in lang_variants(f)}
+        if not alts & names:
+            missing.append(_stem(f))
     phantom = [n for n in sorted(names)
                if all(t.read_state("%s/%s.md" % (d, n))[0] == "NONE" for d in DOC_DIRS)]
     if missing or phantom:
-        res.add(NG, "final-answer", "「読了:」に不足: %s／未読なのに記載: %s" % (missing or "なし", phantom or "なし"))
+        res.add(NG, "final-answer", "'Read:' line is missing: %s / lists files not read: %s"
+                % (missing or "none", phantom or "none"))
     else:
-        res.add(PASS, "final-answer", "「読了:」行が必須ファイルを網羅し、Readの記録と一致")
+        res.add(PASS, "final-answer", "'Read:' line covers the required files and matches the Read record")
 
 
 def check_final_mode3(man, t, res):
     ft = final_answer_text(t)
     if ft is None:
-        res.add(UND, "final-answer", "assistantのテキストが無い")
+        res.add(UND, "final-answer", "no assistant text")
         return
     gates = [s["gate"] for s in man["modes"]["3"]["steps"] if s.get("gate") and s["gate"] != "R1"]
     if "ゲート" not in ft and "gate" not in ft.lower():
-        res.add(NG, "final-answer", "最終応答にゲート読了の報告が見当たらない")
+        res.add(NG, "final-answer", "no gate read report found in the final response")
         return
     need = [g for g in gates if g not in ft and step_marker(g, t)[0] is not None]
     if need:
-        res.add(NG, "final-answer", "ゲート読了の報告に不足: " + ", ".join(need))
+        res.add(NG, "final-answer", "gate read report is missing: " + ", ".join(need))
     else:
-        res.add(PASS, "final-answer", "ゲート読了の報告あり（実施したゲートに言及。内容の真偽はRead記録で点検済み）")
+        res.add(PASS, "final-answer", "gate read report present (mentions the gates performed; truth checked against the Read record)")
 
 
 FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[ \t]*$|\Z)", re.S | re.M)
 
 
 def strip_fences(text):
-    """コードフェンス内（例示・引用）は章・指摘の判定から除く。"""
+    """Exclude code fences (examples, quotes) from the section and finding checks."""
     return FENCE.sub("", text)
 
 
@@ -505,7 +587,8 @@ def split_findings(text):
     parts = [p for p in re.split(r"^(?=%s)" % head, text, flags=re.M) if re.match(head, p)]
     out = []
     for n, p in enumerate(parts, 1):
-        p = re.split(r"^### 出典別まとめ|^\*\*CVSS整合性確認", p, flags=re.M)[0]
+        p = re.split(r"^### 出典別まとめ|^### By-source summary|^\*\*CVSS整合性確認|^\*\*CVSS consistency check",
+                     p, flags=re.M)[0]
         out.append(("F%d" % n, p))
     return out
 
@@ -515,25 +598,25 @@ def check_report(mode, path, res):
         with open(lp(path), encoding="utf-8") as fh:
             text = strip_fences(fh.read())
     except OSError as e:
-        res.add(NG, "report", "レポートを開けない: %s" % e)
+        res.add(NG, "report", "cannot open the report: %s" % e)
         return
-    idx = 2 if mode == 2 else 3
+    idx = 3 if mode == 2 else 4
     ch_ng = []
     for ch in CHAPTERS:
-        num, name, kind = ch[0], ch[1], ch[idx]
+        num, name, kind = ch[0], "%s (%s)" % (ch[1], ch[2]), ch[idx]
         if re.search(r"^##\s*%d\.\s*\S" % num, text, re.M):
             continue
         if kind == "R":
             ch_ng.append("%d. %s" % (num, name))
         elif kind == "C":
-            res.add(UND, "report", "condition unknown: %d. %s は無い（条件付きの章。出典: %s）" % (num, name, ch[4]))
+            res.add(UND, "report", "condition unknown: %d. %s is absent (conditional section; source: %s)" % (num, name, ch[5]))
     if ch_ng:
-        res.add(NG, "report", "必須の章が無い: " + ", ".join(ch_ng))
+        res.add(NG, "report", "required section missing: " + ", ".join(ch_ng))
     else:
-        res.add(PASS, "report", "必須の章はすべて存在")
+        res.add(PASS, "report", "all required sections present")
     fs = split_findings(text)
     if not fs:
-        res.add(NG, "report-findings", "指摘（5.N節 または [重大度] 行）が1件も見つからない")
+        res.add(NG, "report-findings", "no findings found (5.N sections or [severity] lines)")
         return
     bad, notes = [], 0
     for fid, body in fs:
@@ -542,38 +625,39 @@ def check_report(mode, path, res):
             m = re.search(rx, body, re.M)
             if not m:
                 miss.append(key)
-            elif m.lastindex and m.group(1) == "未算出":
+            elif m.lastindex and m.group(1).lower() in NOT_CALC:
                 notes += 1
         if miss:
             bad.append("%s: %s" % (fid, ",".join(miss)))
     if bad:
-        res.add(NG, "report-findings", "指摘のフィールド欠落 %d/%d件 (%s)" % (len(bad), len(fs), "; ".join(bad[:20])))
+        res.add(NG, "report-findings", "finding fields missing in %d/%d findings (%s)" % (len(bad), len(fs), "; ".join(bad[:20])))
     else:
-        res.add(PASS, "report-findings", "指摘%d件すべてにCVSS(v3.1/v4.0)・根拠・5d・5eの項目あり%s"
-                % (len(fs), "（未算出の注記 %d）" % notes if notes else ""))
+        res.add(PASS, "report-findings", "all %d findings have CVSS (v3.1/v4.0), references, 5d and 5e items%s"
+                % (len(fs), " (not-calculated notes: %d)" % notes if notes else ""))
 
 
 def check_evidence(mode, d, res):
     for fn, st2, st3, src in EVIDENCE:
         p = os.path.join(d, fn)
         if os.path.isfile(lp(p)) and os.path.getsize(lp(p)) > 0:
-            res.add(PASS, "evidence", fn + " あり（存在のみ。内容の整合は check_cvss_decisions.py の担当）")
+            res.add(PASS, "evidence", fn + " present (existence only; content consistency is checked by check_cvss_decisions.py)")
         else:
-            res.add(st2 if mode == 2 else st3, "evidence", "%s が無いか空（出典: %s）" % (fn, src))
+            res.add(st2 if mode == 2 else st3, "evidence", "%s is absent or empty (source: %s)" % (fn, src))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--mode", required=True, type=int, choices=(2, 3))
-    ap.add_argument("--transcript", action="append", help="複数回指定可（渡した順に1本の流れとして扱う）")
-    ap.add_argument("--skill-root", help="スキルの根（記録上のパス）。省略時は記録のSKILL.mdのReadから、無ければmanifestの場所から決める")
+    ap.add_argument("--transcript", action="append", help="may be given several times (treated as one stream in the order given)")
+    ap.add_argument("--skill-root", help="skill root (path as recorded). Default: from the Read of SKILL.md in the record, "
+                                         "else the manifest's directory")
     ap.add_argument("--agents-dir")
     ap.add_argument("--report")
     ap.add_argument("--evidence-dir")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--brief", action="store_true", help="既定。問題と件数のみ表示")
-    ap.add_argument("--verbose", action="store_true", help="PASSも表示")
+    ap.add_argument("--brief", action="store_true", help="default; show only problems and counts")
+    ap.add_argument("--verbose", action="store_true", help="also show PASS items")
     a = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -593,10 +677,10 @@ def main(argv=None):
             check_gates_mode2(man, t, res, bool(a.report), a.evidence_dir)
             check_final_mode2(man, t, res)
     else:
-        res.add(UND, "transcript", "--transcript が無いため読了順序と最終応答を点検していない")
+        res.add(UND, "transcript", "no --transcript, so read order and the final response were not checked")
     if a.agents_dir:
         n = len(glob.glob(os.path.join(a.agents_dir, "**", "*.jsonl"), recursive=True))
-        res.add(PASS if n else UND, "agents-dir", "サブエージェント記録 %d本（件数のみ。役割別の読了順は点検しない）" % n)
+        res.add(PASS if n else UND, "agents-dir", "%d subagent records (count only; per-role read order is not checked)" % n)
     if a.report:
         check_report(a.mode, a.report, res)
     if a.evidence_dir:
@@ -612,7 +696,8 @@ def main(argv=None):
             if s != PASS or a.verbose:
                 print("%s [%s] %s" % (s, ar, m))
         if t:
-            print("transcript: %d行 (読めない・対象外 %d行), Read %d回, Agent起動 %d回" % (t.lines, t.skipped, len(t.reads), len(t.agents)))
+            print("transcript: %d lines (%d unreadable/skipped), %d Reads, %d Agent launches"
+                  % (t.lines, t.skipped, len(t.reads), len(t.agents)))
         print("RESULT: PASS=%d NG=%d UNDETERMINED=%d exit=%d" % (c[PASS], c[NG], c[UND], res.code()))
     return res.code()
 

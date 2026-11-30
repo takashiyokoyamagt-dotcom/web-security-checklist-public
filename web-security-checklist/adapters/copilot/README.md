@@ -1,45 +1,45 @@
-# Copilot Chat（VS Code、github.com）
+# Copilot Chat (VS Code, github.com)
 
-公式文書（確認日 2026-11-22。出典は`dev/p8/adapters-20261122.md`）によると、使える仕組みは環境ごとに違う。
+According to the official documentation (checked 2026-11-22; sources in `dev/p8/adapters-20261122.md`), the mechanisms available differ by environment.
 
-| 環境 | 使う仕組み | 置き場所（対象リポジトリ） | 提供範囲 |
+| Environment | Mechanism used | Location (target repository) | Scope provided |
 | --- | --- | --- | --- |
-| VS Code Copilot Chat | Agent Skills | `.github/skills/web-security-checklist/SKILL.md` | モード1と「簡易確認」。モード2は実機確認後 |
-| github.com Copilot Chat | リポジトリ全体のカスタム指示 | `.github/copilot-instructions.md` | 助言とコード生成時の確認のみ（「簡易確認」） |
+| VS Code Copilot Chat | Agent Skills | `.github/skills/web-security-checklist/SKILL.md` | Mode 1 and "quick check". Mode 2 after a live check |
+| github.com Copilot Chat | Repository-wide custom instructions | `.github/copilot-instructions.md` | Advice and checks during code generation only ("quick check") |
 
-github.com Copilot Chatは、公式の対応表でパス別の指示（`.github/instructions/*.instructions.md`）とAGENTS.mdに対応しておらず、Agent Skillsの対応先にも挙がっていない。プロンプトファイル（`.github/prompts/*.prompt.md`）はVS Codeの旧方式（Localハーネス）専用で2027年2月に廃止予定のため使わない。
+In the official support table, github.com Copilot Chat does not support path-specific instructions (`.github/instructions/*.instructions.md`) or AGENTS.md, and it is not listed among the environments that support Agent Skills. Prompt files (`.github/prompts/*.prompt.md`) are not used: they are only for VS Code's old method (Local harness) and are scheduled to be removed in February 2027.
 
-## VS Code Copilot Chatへの導入
+## Installing in VS Code Copilot Chat
 
-1. このSKILLのフォルダ（`web-security-checklist/`）を、対象リポジトリの`.github/skills/web-security-checklist/`に複製する。`adapters/`・`docs/`・`evals/`は複製しなくてよい。
-2. 複製先の`SKILL.md`を、`adapters/copilot/vscode/SKILL-copilot.md`の内容で置き換える（フォルダ名と`name`が一致している必要がある）。
-3. チャットで`/web-security-checklist`と入力するか、実装やレビューを依頼して自動で読み込まれることを確かめる。
+1. Copy this skill's folder (`web-security-checklist/`) to `.github/skills/web-security-checklist/` in the target repository. `adapters/`, `docs/` and `evals/` need not be copied.
+2. Replace `SKILL.md` in the copy with the contents of `adapters/copilot/vscode/SKILL-copilot.md` (the folder name and `name` must match).
+3. Type `/web-security-checklist` in the chat, or ask for an implementation or a review, and check that the skill is loaded automatically.
 
-注意:
+Notes:
 
-- 同じリポジトリの`.claude/skills/`にClaude Code版を置くと、VS Codeが同名のSKILLを二重に読む場合がある（未確認）。どちらか一方にする。
-- `scripts/detect_stack.py`はターミナルの実行承認が必要になる。承認しなければ、依存の宣言ファイルからの推定になる。
-- CVSSは算定しない。重大度は目安で示す。
+- If the Claude Code edition is also placed in `.claude/skills/` of the same repository, VS Code may load the skill of the same name twice (not confirmed). Use only one of them.
+- `scripts/detect_stack.py` needs approval to run in the terminal. If it is not approved, the stack is inferred from the dependency declaration files.
+- CVSS is not calculated. Severity is given as an indication.
 
-## github.com Copilot Chatへの導入
+## Installing in github.com Copilot Chat
 
-1. `adapters/copilot/github-com/instructions.md`の内容（コメントの「ここから」〜「ここまで」）を、対象リポジトリの`.github/copilot-instructions.md`の末尾に貼る（無ければ新規に作る）。
-2. 既定のブランチへ取り込み、github.comのChatでそのリポジトリを対象にして質問する。
+1. Paste the contents of `adapters/copilot/github-com/instructions.md` (from the "start" comment to the "end" comment) at the end of `.github/copilot-instructions.md` in the target repository (create the file if it does not exist).
+2. Merge it into the default branch, then ask questions in github.com Chat with that repository as the target.
 
-注意:
+Notes:
 
-- このファイルは、github.comのChatだけでなく、VS CodeのChat、Copilotのコードレビュー、クラウドエージェントにも読み込まれる。常に読み込まれるので、内容を増やすほど全ての会話の文脈を使う。
-- スクリプトは実行できない前提で書いている。既知脆弱性の判定とCVSSの算定は行わない。
-- 結果はマルチエージェントの監査と同等ではない。正式な確認はClaude Codeのモード2・3で行う。
+- This file is loaded not only by github.com Chat but also by VS Code Chat, Copilot code review and the cloud agent. Because it is always loaded, the more you add to it, the more context every conversation uses.
+- It is written on the assumption that scripts cannot be run. It does not judge known vulnerabilities or calculate CVSS.
+- The results are not equivalent to a multi-agent audit. Do the formal check with mode 2 or mode 3 in Claude Code.
 
-## 提供しないもの
+## Not provided
 
-- モード3（総合監査）: サブエージェントによるRed/Blueの分離を、どちらの環境でも確認していない。
-- github.comでのモード2: スクリプトを実行できず、CVSSの算定と修正案の監査ができない。
+- Mode 3 (full audit): the Red/Blue separation by subagents has not been confirmed in either environment.
+- Mode 2 on github.com: scripts cannot be run, so CVSS calculation and the audit of proposed fixes cannot be done.
 
-## 未確認（P8の実機評価で確かめる）
+## Not yet confirmed (to be checked in the P8 live evaluation)
 
-- VS Codeが`adapters/copilot/vscode/SKILL-copilot.md`由来のSKILLを期待どおりに読み込み、`references/`を必要な時だけ読むか。
-- VS Codeでのモード1の品質（Claude Codeの基準値は流用しない）。
-- VS Codeでのモード2の可否（Red/Blueを別のサブエージェントで動かせるか、`scripts/calculate_cvss.py`を実行できるか）。SKILL内の「モード2の実機評価」節を使う。
-- github.comのChatが`.github/copilot-instructions.md`の節を守るか（「簡易確認」の表示、CVSSを書かない）。
+- Whether VS Code loads the skill derived from `adapters/copilot/vscode/SKILL-copilot.md` as expected and reads `references/` only when needed.
+- The quality of mode 1 in VS Code (the Claude Code baselines are not reused).
+- Whether mode 2 is possible in VS Code (whether Red/Blue can run in separate subagents, and whether `scripts/calculate_cvss.py` can be run). Use the "Live evaluation of mode 2" section in the skill.
+- Whether github.com Chat follows the section in `.github/copilot-instructions.md` (showing "quick check", not writing CVSS).

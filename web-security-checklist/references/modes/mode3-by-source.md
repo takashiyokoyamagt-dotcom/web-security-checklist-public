@@ -1,52 +1,52 @@
 <!--split:add-->
-# モード3 手順7（出典別レポート）
-本ファイルはSKILL.mdから移設した部分。本文中の「モード2手順N」「5a〜5f」「モード3手順N」「〜節」等の参照先のファイルは、SKILL.mdのモード2・モード3の必読一覧とゲート一覧（ファイルごとの担当）で引く。
+# Mode 3 step 7 (by-source reports)
+This file is a part moved out of SKILL.md. For the files that references in the text such as "mode 2 step N", "5a-5f", "mode 3 step N" and "section ..." point to, look them up in the required-reading lists of mode 2 and mode 3 and in the gate list (which file is responsible for what) in SKILL.md.
 GATE-TOKEN:G7-c0eee4
-本ファイルはゲートG7で`Read`するファイル。ゲートを通らず手順7を進めていた場合は停止し、読み直して既存成果物を点検する（この停止文のみモード3に適用。本文規則はモード2でも有効）
+This file is the file to `Read` at gate G7. If you had gone ahead with step 7 without passing the gate, stop, read it again and inspect the existing deliverables (only this stop sentence applies to mode 3; the rules in the body are also valid in mode 2)
+Report language: the by-source reports are in `report_lang`, like the integrated report (`render_by_source.py --lang <report_lang>`; template `assets/templates/<report_lang>/report_template_by_source.md`). Which sources get a by-source report depends on the language: ja reports: IPA, OWASP Top 10, OWASP API Security Top 10, OWASP ASVS, OWASP Cheat Sheet, NIST SP 800-63B-4, CWE, ISM, SCA; en reports: the same without IPA (IPA citations stay in the checklist rows and in `sources`, but en reports show no IPA file, section or reference).
 <!--split:end-->
-7. **出典別Markdownレポートの作成**: 手順3で保存済みのデータファイルを`Read`ツールで読み直し
-   （手順5作成時点の会話コンテキストに頼らない。手順5実行からある程度ターンが経過しており、
-   ハーネス側の自動要約が挟まっている可能性があるため）、そこに付与した`sources`をもとに、
-   指摘が1件以上ある出典それぞれについて、`assets/templates/report_template_by_source.md`の構造で
-   個別のMarkdownファイルを手順5で合意した保存先に追加保存する（例: `security-audit-report-ipa.md`,
+7. **Creating the by-source Markdown reports**: Re-read the data files saved in step 3 with the `Read` tool
+   (do not rely on the conversation context at the time step 5 was created. Some turns have passed since step 5 was run, and
+   the harness may have inserted an automatic summary), and, based on the `sources` attached to them,
+   for each source that has one or more findings, save an additional individual Markdown file with the structure of `assets/templates/<report_lang>/report_template_by_source.md`
+   in the save location agreed in step 5 (e.g. `security-audit-report-owasp-top10.md`, `security-audit-report-owasp-api.md`, `security-audit-report-nist-800-63b.md`, `security-audit-report-ipa.md` (ja only),
    `security-audit-report-owasp-asvs.md`, `security-audit-report-owasp-cheatsheets.md`,
-   `security-audit-report-cwe-top25.md`, `security-audit-report-sca.md`。手順5のMarkdown保存自体が
-   拒否されテキスト応答のみで完了していた場合も、ユーザーと合意済みの保存先ディレクトリ自体は
-   変わらないため、そこに保存を試みる）。ファイル名の出典部分は`ipa` / `owasp-asvs` /
-   `owasp-cheatsheets` / `cwe-top25` / `ism` / `sca`のスラッグを使う。モード3は
-   `python3 scripts/render_by_source.py --work <保存先> --target <対象> --mask-file <追加の秘密値> --out-dir <保存先>
-   --repo-name <名称> --date <日付> --sca-raw <SCA出力>`で作り（スクリプトを書かない）、出力の行を統合レポート末尾に貼る。
+   `security-audit-report-cwe-top25.md`, `security-audit-report-sca.md`. Even when the Markdown save of step 5 itself was
+   refused and only a text response was given, the save directory agreed with the user itself does not
+   change, so try to save there). For the source part of the file name, use the slugs `ipa` / `owasp-top10` / `owasp-api` / `owasp-asvs` /
+   `owasp-cheatsheets` / `nist-800-63b` / `cwe-top25` / `ism` / `sca`. In mode 3,
+   create them with `python3 scripts/render_by_source.py --work <save location> --target <target> --mask-file <additional secret values> --out-dir <save location>
+   --repo-name <name> --date <date> --sca-raw <SCA output> --lang <report_lang>` (do not write a script), and paste the output lines at the end of the integrated report.
 
-   **`{{unified_report_finding_number}}`欄の埋め方**: `assets/templates/report_template_by_source.md`の
-   `{{unified_report_finding_number}}`欄（統合レポート上の該当指摘番号）は、モード3手順1で
-   作成した一時ID↔最終報告書番号の対応表を参照し、その対応表の値のみを根拠に機械的に転記する。
-   手順3で用いた一時ID（`F`番号等）をそのまま統合レポートの節番号とみなして転記しないこと。また、
-   IPA/OWASP ASVS/OWASP Cheat Sheet等の出典・章番号（`citation`）は、5aで既に確定した`sources`
-   タグの値をそのまま使用し、この手順7の時点で独自に出典・章番号を再判定しない
-   （例えばOWASP ASVSの章番号を5aと異なる値に再解釈するなど）。
-   各出典内の並びは統合レポートに合わせる（同じ重大度の帯では未使用の指摘を末尾に置き、判定欄に「（未使用・実質問題なし）」を付ける。`references/pipeline/finding-final.md` 5f「並び順」）。
-   各出典内でのグルーピング方法は出典ごとに異なる（`assets/templates/report_template_by_source.md`参照）:
-   IPAは`references/sources/ipa-secure-website.md`**1章**の脆弱性名別（3章ではない。3章は失敗例集であり
-   本SKILLの根拠引用には使わない。2章を引用した指摘は1章の後ろの2章のグループに置く）、OWASP ASVSは章番号別、OWASP Cheat Sheetはシート名別、
-   CWE Top25はCWE番号別、SCAは2節を使わず3節の3.1個別指摘・3.2生出力（付録）に分ける。指摘の詳細
-   （該当コード・該当コードの問題点・わかりやすい解説・技術的詳細解説・攻撃シナリオ・修正案・
-   修正内容の解説・修正後に残るリスクと別経路（あれば）・修正案の監査レビュー）は統合レポートと同じ粒度を保ち、出典別だからといって
-   情報を削らない（SCAも例外ではなく、Red/Blue Teamが検証した個々の依存関係脆弱性の指摘を
-   スキャンツールの生出力とあわせて記載する）。該当指摘が0件の出典（手順6（`references/modes/mode3-html.md`）と同じ判定基準）は
-   ファイルを作らず、統合レポートの末尾（後述）にその旨を一言記録する。各出典別レポートの
-   サマリー表も、手順5と同様にその出典に該当する指摘一覧を実際に数え直して件数を算出する
-   （統合レポートの全体件数をそのまま流用しない。出典ごとに該当件数が異なるため。
-   `assets/templates/report_template_by_source.md`の指摘見出しは`#### {{グループ内通し番号}} [{{severity}}]`
-   （例: `#### 2.1.1 [Critical]`、見出しレベル4）であり、手順5の統合レポート側
-   `### 5.{{n}} [{{severity}}]`（見出しレベル3）とは番号体系・見出しレベルの両方が異なるため、
-   数え直す際はこの出典別レポート自身の見出しレベル4（`grep -c '^#### '`等）で数える。統合
-   レポート側の件数をそのまま流用しない）。
+   **How to fill the `{{unified_report_finding_number}}` field**: The `{{unified_report_finding_number}}` field
+   (the finding number in the integrated report) of `assets/templates/<report_lang>/report_template_by_source.md` is copied mechanically,
+   based only on the values of the mapping table between temporary IDs and final report numbers created in mode 3 step 1, by referring to that table.
+   Do not copy the temporary IDs used in step 3 (`F` numbers etc.) as they are, treating them as section numbers of the integrated report. Also,
+   for the sources and chapter numbers (`citation`) of IPA/OWASP ASVS/OWASP Cheat Sheet etc., use the values of the `sources`
+   tags already fixed in 5a as they are, and do not re-judge sources or chapter numbers independently at this step 7
+   (for example, by reinterpreting an OWASP ASVS chapter number as a value different from 5a). The OWASP Top 10 categories are not judged by anyone: the script assigns them from each finding's CWEs with `references/sources/owasp-top10-2025.md`. The same holds for the OWASP API Security Top 10:2023 risks (`references/sources/owasp-api-top10-2023.md`; only when the target exposes an HTTP API, which the script takes to be the case when at least one finding is in the Business Logic & API category; otherwise no OWASP API file is made) and for the NIST SP 800-63B-4 sections (`references/sources/nist-sp800-63b-4.md`; only findings of the Authentication and Session Management categories).
+   The order within each source follows the integrated report (within the same severity band, put unused findings last and add " (unused; no practical impact)" (ja: 「（未使用・実質問題なし）」) to the verdict field; `references/pipeline/finding-final.md` 5f "Ordering (unused findings)").
+   The grouping method within each source differs by source (see `assets/templates/<report_lang>/report_template_by_source.md`):
+   IPA (ja reports only) by the vulnerability names of **chapter 1** of `references/sources/ipa-secure-website.md` (not chapter 3. Chapter 3 is a collection of failure examples and
+   is not used for citing the basis in this SKILL. Findings that cite chapter 2 go in the chapter 2 group after chapter 1), OWASP Top 10 by category A01-A10 of 2025 (findings whose CWEs map to no category are listed as unmapped at the end of section 2), OWASP API Security Top 10 by risk API1-API10 of 2023 (unmapped findings listed the same way), OWASP ASVS by chapter number, OWASP Cheat Sheet by sheet name, NIST SP 800-63B-4 by section (unmapped Authentication / Session Management findings listed the same way),
+   CWE Top25 by CWE number, and SCA does not use section 2 and is split into 3.1 individual findings and 3.2 raw output (appendix) of section 3. Keep the details of the findings
+   (affected code, problems in the affected code, plain-language explanation, technical details, attack scenario, proposed fix,
+   explanation of the fix, residual risk and other paths after the fix (if any), audit review of the proposed fix) at the same granularity as the integrated report, and do not cut
+   information just because it is by source (SCA is no exception; list the individual dependency vulnerability findings verified by the Red/Blue Teams
+   together with the raw output of the scan tool). For a source with 0 findings (the same criterion as step 6 (`references/modes/mode3-html.md`)),
+   do not create a file, and record that briefly at the end of the integrated report (described below). Also for the summary table of each by-source
+   report, calculate the counts by actually recounting the list of findings that apply to that source, as in step 5
+   (do not reuse the overall counts of the integrated report as they are, because the number of applicable findings differs per source.
+   The finding headings of `assets/templates/<report_lang>/report_template_by_source.md` are `#### {{sequential number within the group}} [{{severity}}]`
+   (e.g. `#### 2.1.1 [Critical]`, heading level 4), which differ in both the numbering scheme and the heading level from
+   `### 5.{{n}} [{{severity}}]` (heading level 3) of the integrated report in step 5,
+   so when recounting, count with heading level 4 of this by-source report itself (`grep -c '^#### '` etc.). Do not reuse the count of the integrated
+   report as it is).
 
-   **設計方針の新項目**: 各指摘に、統合レポート5.Nの「互換性の区分」「設計方針との整合」の行と「元の処理の意図と、修正による挙動の変化」のブロックを、内容を変えずに転記する（`design_conflict`が有り、または`alternatives`が書かれた指摘は、「利用者判断事項」を含む代替案のブロックも）。省かない。サマリー表（1節）には足さない（区分別の件数等は統合レポート4節を参照）。「修正後に残るリスクと別経路」のブロックも、統合レポート5.Nと同じ内容で「修正内容の解説」の直後に転記する（統合レポートで省いた指摘は省く）。
+   **New design-intent items**: For each finding, copy without changing the content the rows "Compatibility class" and "Consistency with design intent" and the block "Intent of the original code and behavior change caused by the fix" of 5.N of the integrated report (for findings where `design_conflict` is yes or `alternatives` are written, also the alternatives block including "items for the client's decision"). Do not omit them. Do not add them to the summary table (section 1) (for counts by class etc., see section 4 of the integrated report). Also copy the block "Residual risk and other paths after the fix" with the same content as 5.N of the integrated report right after "Explanation of the fix" (omit it for findings where the integrated report omitted it).
 
-   Markdown保存が拒否された場合は、手順5と異なり**指摘全文をテキスト応答に再掲しない**（統合
-   レポート側で既に提示済みのため、同じ内容を出典の数だけ繰り返すとテキスト応答が過大になる）。
-   代わりに「出典別レポート（<出典名>）の保存は拒否されたため省略。該当指摘は統合レポートの
-   file:line一覧を参照: <file:lineの一覧>」のように、統合レポートへのポインタと該当箇所の
-   一覧だけを示す。最後に、手順5で保存した統合レポートの末尾に「出典別レポート」節を追記し、
-   実際に生成できた出典別ファイルへのパスを一覧で示す。出典別レポートを保存した後（手順7の後）、`references/modes/mode3-report.md`「秘密値の漏れの検査」のとおり`scripts/check_secret_leak.py`を実行し、`RESULT: OK`を確かめる。
+   If the Markdown save is refused, unlike step 5, **do not repeat the full text of the findings in the text response** (they have already been presented on the
+   integrated report side, and repeating the same content once per source would make the text response excessive).
+   Instead, show only a pointer to the integrated report and a list of the affected locations, such as "The save of the by-source report (<source name>) was refused and is omitted. For the affected findings, see the
+   file:line list of the integrated report: <list of file:line>". Finally, append a "By-source reports" section at the end of the integrated report saved in step 5,
+   and list the paths of the by-source files that could actually be generated. After saving the by-source reports (after step 7), run `scripts/check_secret_leak.py` as in `references/modes/mode3-report.md` "Check for leaked secret values" and confirm `RESULT: OK`.

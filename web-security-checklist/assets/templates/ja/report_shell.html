@@ -126,7 +126,7 @@ function diffHTML(text){
   }).join('');
 }
 const SEVS = ['Critical','High','Medium','Low'];
-const TABS = [['all','統合'],['IPA','IPA'],['OWASP_ASVS','OWASP ASVS'],['OWASP_CheatSheet','OWASP Cheat Sheet'],['CWE','CWE'],['ISM','ISM'],['SCA','SCA']];
+const TABS = [['all','統合'],['IPA','IPA'],['OWASP_TOP10','OWASP Top 10'],['OWASP_API','OWASP API'],['OWASP_ASVS','OWASP ASVS'],['OWASP_CheatSheet','OWASP Cheat Sheet'],['NIST_800_63B','NIST SP 800-63B'],['CWE','CWE'],['ISM','ISM'],['SCA','SCA']];
 for (const k of Object.keys(STATIC)) { const el = document.getElementById('st'+k); if (el) el.innerHTML = STATIC[k]; }
 const counts = document.getElementById('counts');
 counts.innerHTML = SEVS.map(s=>`<tr><td><span class="badge sev-${s}">${s}</span></td><td>${FINDINGS.filter(f=>f.cvssV3Severity===s).length}</td></tr>`).join('')

@@ -8,7 +8,9 @@ Sources compared with the manifest, in both directions:
   (GATE_FILES, G0_FILES, G0_BUDGET, MODE2_FILES, MODE2_GATE_FILES, CONDITIONAL_GATES, TOKEN_FILES),
   references/core/agent-roles.md (role table).
 Bytes are raw file bytes with CRLF normalised to LF. A glob entry (references/lang/*.md)
-is a class: the largest matching file is counted.
+is a class: the largest matching file is counted. So is a `<report_lang>` entry
+(assets/templates/<report_lang>/report_template.md): its en and ja files must both exist and the larger
+is counted.
 """
 import argparse
 import glob
@@ -18,7 +20,9 @@ import os
 import re
 import sys
 
-PATH_RE = re.compile(r"`((?:references|assets)/[A-Za-z0-9_./*-]+\.md)`")
+PATH_RE = re.compile(r"`((?:references|assets)/[A-Za-z0-9_./*<>-]+\.md)`")
+LANG_KEY = "<report_lang>"
+LANGS = ("en", "ja")
 MARKER_RE = re.compile(r"<!--gate:(\w+)(.*?)-->")
 TOKEN_RE = re.compile(r"GATE-TOKEN:((G\d[A-Z]?)-[0-9a-f]{6})")
 MARGIN = 16  # bytes a budget may sit above the measured value without a raised_reason
@@ -38,7 +42,16 @@ def read_text(root, rel):
 
 
 def size_of(root, rel):
-    """(bytes, note). A glob counts its largest match."""
+    """(bytes, note). A glob counts its largest match; a <report_lang> entry the larger language."""
+    if LANG_KEY in rel:
+        sizes = []
+        for lg in LANGS:
+            n, _ = size_of(root, rel.replace(LANG_KEY, lg))
+            if n is None:
+                return None, ""
+            sizes.append((n, lg))
+        n, lg = max(sizes)
+        return n, "larger of %s: %s" % ("/".join(LANGS), lg)
     if "*" in rel:
         ms = sorted(glob.glob(os.path.join(root, rel)))
         if not ms:
@@ -72,6 +85,19 @@ def numbered_list(lines, header):
         elif out:
             break
     return out
+
+
+def drop_parens(s):
+    """Remove parenthesised asides (innermost first), as the old full-width （…） removal did."""
+    while True:
+        t = re.sub(r"\([^()]*\)", "", s)
+        if t == s:
+            return t
+        s = t
+
+
+def first_sentence(s):
+    return re.split(r"\.(?:\s|$)", s, 1)[0]
 
 
 def count_unverified(o):
@@ -166,7 +192,7 @@ def check(root, m):
 
     # mode 1 and 2
     s2 = step("2", "required6")
-    diff("mode2-list", s2["required"] if s2 else [], numbered_list(skill, "必読ファイル（モード2"))
+    diff("mode2-list", s2["required"] if s2 else [], numbered_list(skill, "Required files (mode 2"))
     diff("mode2-list-checker", s2["required"] if s2 else [], cdi.MODE2_FILES)
     m4 = step("2", "M4")
     m4doc = [PATH_RE.findall(ln) for ln in skill if ln.startswith("**" + cdi.MODE2_GATE_KEY)]
@@ -185,14 +211,14 @@ def check(root, m):
         sk, pr = step(mode, "skill"), step(mode, "principles")
         if not sk or sk["required"] != ["SKILL.md"] or not pr or pr["required"] != ["references/checklists/principles.md"]:
             ng.append("[mode%s-core] steps skill/principles must be SKILL.md and references/checklists/principles.md" % mode)
-    if not any("モード1・2" in ln and "principles.md" in ln for ln in skill):
+    if not any("modes 1 and 2" in ln and "principles.md" in ln for ln in skill):
         ng.append("[mode12-principles] SKILL.md no longer says modes 1 and 2 read principles.md")
     doc_c = []
     for ln in skill:
-        if "条件付き必読（モード2のみ）" in ln or re.match(r"^\([a-d]\) ", ln):
-            t = re.sub(r"（[^）]*）", "", ln)
+        if "Conditional required reading (mode 2 only)" in ln or re.match(r"^\([a-d]\) ", ln):
+            t = drop_parens(ln)
             t = t.split("→", 1)[1] if "→" in t else ""
-            t = t.split("。", 1)[0]
+            t = first_sentence(t)
             t = re.sub(r"`(mode\d)", r"`references/\1", t)
             doc_c += PATH_RE.findall(t)
     c2 = step("2", "conditional")
@@ -200,7 +226,7 @@ def check(root, m):
 
     # G0
     g0 = step("3", "G0")
-    diff("g0-list-skill", g0["required"][1:] if g0 else [], numbered_list(skill, "必読ファイル（G0"))
+    diff("g0-list-skill", g0["required"][1:] if g0 else [], numbered_list(skill, "Required files (G0"))
     diff("g0-files", g0["required"] if g0 else [], cdi.G0_FILES)
     got = m["budgets"]["orchestrator"].get("mode3:G0", {}).get("bytes")
     if got != cdi.G0_BUDGET:
@@ -213,9 +239,9 @@ def check(root, m):
         ng.append("[gate-order] manifest %s vs GATE_ORDER %s" % (gids, list(cdi.GATE_ORDER)))
     gdoc = {}
     for ln in skill:
-        mm = re.match(r"^- (G\d)（[^）]*）[:：]\s*(.*)$", ln)
+        mm = re.match(r"^- (G\d) \((?:[^()]|\([^()]*\))*\):\s*(.*)$", ln)
         if mm:
-            t = re.sub(r"（[^）]*）", "", mm.group(2)).split("。")[0]
+            t = first_sentence(drop_parens(mm.group(2)))
             gdoc[mm.group(1)] = PATH_RE.findall(re.sub(r"`(mode\d)", r"`references/\1", t))
     marks = []
     for ln in read_text(root, "references/modes/mode3-full-audit.md").split("\n"):
