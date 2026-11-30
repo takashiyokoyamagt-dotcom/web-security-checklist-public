@@ -56,6 +56,9 @@ _add("val.needs-re-review", "要再検討", "needs-re-review")
 _add("val.needs-decision", "要検討", "needs-decision")
 _add("val.pass", "合格", "pass")
 _add("val.fail", "不合格", "fail")
+_add("val.unknown/not performed", "不明・未実施", "unknown/not performed")
+_add("val.not performed", "未実施", "not performed")
+_add("val.unknown", "不明", "unknown")
 # fix_audit_method names given in fix-audit-strictness.md / finding-final.md (quoted there in English)
 _add("method.blue", "Blue Teamによる強化検証", "Enhanced verification by Blue Team")
 _add("method.self", "Arbiterによるセルフチェック（5c合成diff）", "Self-check by the Arbiter (5c composite diff)")
@@ -683,6 +686,41 @@ def report_lang(work_dir=None, cli_value=None):
 # Machine fields stay canonical (enums.py); these turn them into the report language's words at render time.
 DISPLAY_VALUES = ("verified", "needs-re-review", "needs-decision")  # audit verdict, start of fix_suggestion
 PROSE_VALUES = ("needs-re-review", "needs-decision")  # hyphenated values that never occur as ja prose words
+# plain English check values that agents (WRITER's audit evidence and notes) also write into ja prose
+# ("node --check が pass で", "結果は unknown/not performed である"); replaced only next to Japanese text, outside code
+PROSE_WORDS = ("unknown/not performed", "not performed", "unknown", "verified", "pass", "fail")
+_WORD_EDGE = r"A-Za-z0-9_/.`'\"-"
+
+
+def _prose_words(text):
+    """ja: PROSE_WORDS next to Japanese text (after at most one space) become their words; fenced code blocks and
+    inline code spans are left unchanged ("（例: unknown host）" stays, "が pass で" -> "が合格で")."""
+    def words(seg):
+        for v in PROSE_WORDS:
+            w = T("val." + v, "ja")
+            # an English gloss after Japanese text goes ("未実施(unknown/not performed)" -> "未実施")
+            seg = re.sub(r"(?<=%s) ?[（(]\s*`?%s`?\s*[）)]" % (JP_CHARS.pattern, re.escape(v)), "", seg)
+            pat = r"( ?)(?<![%s])%s(?![%s])( ?)" % (_WORD_EDGE, re.escape(v), _WORD_EDGE)
+
+            def sub(m, w=w):
+                before, after = m.string[m.start() - 1:m.start()], m.string[m.end():m.end() + 1]
+                jb, ja = bool(JP_CHARS.match(before or "x")), bool(JP_CHARS.match(after or "x"))
+                cell = m.group(1) and m.group(2) and before == "|" and after == "|"  # a cell holding only the value
+                if not (cell or jb or ja):
+                    return m.group(0)
+                # a space that only separated the value from Japanese text goes too
+                return ("" if jb else m.group(1)) + w + ("" if ja else m.group(2))
+            seg = re.sub(pat, sub, seg)
+        return seg
+    if text.strip() in PROSE_WORDS:  # a whole value on its own (an HTML table cell of the alternatives)
+        return T("val." + text.strip(), "ja")
+    out = []
+    for i, block in enumerate(re.split(r"(^```[^\n]*\n.*?^```[^\n]*$)", text, flags=re.M | re.S)):
+        if i % 2:
+            out.append(block)
+            continue
+        out.append("".join(p if j % 2 else words(p) for j, p in enumerate(re.split(r"(`[^`\n]*`)", block))))
+    return "".join(out)
 
 
 def _lead_re():
@@ -735,6 +773,7 @@ def localize_text(text, lang):
             # a space that only separated the value from Japanese text goes too ("が needs-decision で" -> "が要検討で")
             text = re.sub(r"(?:(?<=%s) )?(?<![A-Za-z0-9_-])%s(?![A-Za-z0-9_-])(?: (?=%s))?"
                           % (JP_CHARS.pattern, re.escape(v), JP_CHARS.pattern), w, text)
+        text = _prose_words(text)
     return text
 
 
@@ -882,6 +921,17 @@ def self_test():
     assert localize_text("本指摘は needs-decision である。`needs-decision` / F1 needs-decision 1", "ja") == \
         "本指摘は要検討である。`要検討` / F1 要検討 1"
     assert localize_text("needs-decision and <masked>", "en") == "needs-decision and <masked>"
+    assert localize_text("node --check が pass で、当初 fail（x）。結果は unknown/not performed である", "ja") == \
+        "node --check が合格で、当初不合格（x）。結果は不明・未実施である"
+    assert localize_text("（例: unknown host）、`pass` と pass_rate、意図は unknown。", "ja") == \
+        "（例: unknown host）、`pass` と pass_rate、意図は不明。"
+    assert localize_text("説明\n```diff\n+ // 検証 pass する\n```\n検査は fail", "ja") == \
+        "説明\n```diff\n+ // 検証 pass する\n```\n検査は不合格"
+    assert localize_text("| 案A | unknown/not performed | 中 |\n| x | unknown host |", "ja") == \
+        "| 案A | 不明・未実施 | 中 |\n| x | unknown host |"
+    assert localize_text("確認は未実施(unknown/not performed)。判定は合格（pass）", "ja") == "確認は未実施。判定は合格"
+    assert localize_text("unknown/not performed", "ja") == "不明・未実施" and localize_text("unknown", "en") == "unknown"
+    assert localize_text("node --check が pass で", "en") == "node --check が pass で"
     # EPSS/KEV status line in the other language (run_sca_scan.sh without SCA_REPORT_LANG) is made again
     ek = {"entries": [{"status": "ok", "error": None, "items": [
         {"cve": "CVE-1", "epss_status": "ok", "epss_error": None, "kev": False}]}],
