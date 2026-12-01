@@ -548,8 +548,8 @@ def selftest(src: str) -> bool:
             "Cheat Sheet names differ from the references table (added to references)",
             sub(
                 "references/sources/owasp-cheatsheets.md",
-                "File Upload |",
-                "File Upload, New Sheet |",
+                "Media Rendering |",
+                "Media Rendering, New Sheet |",
             ),
             "ver-sheets",
         ),

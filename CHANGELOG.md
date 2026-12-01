@@ -18,6 +18,10 @@
 - **5bの統合**: CWE-94（コードインジェクション）とCWE-330（弱い乱数）だけを共有する、別のファイルの指摘を統合しないようにした。
 - **読込予算の撤廃とファイルの分割**: 読み手ごとの読込予算をやめ、エージェントが読むファイルは1本 20,000 B までとした。超えていた次のファイルを話題ごとに分けた: `finding-arbiter.md`（5cを`finding-5c.md`へ）、`finding-final.md`（5d補足を`finding-5d-notes.md`へ）、`cvss-scoring.md`（前提の確認から判定記録までを`cvss-checks.md`へ）、`mode3-report.md`（保存後の検査を`mode3-report-checks.md`へ）、報告書テンプレート（5〜6節を`report_template_details.md`、7〜12節を`report_template_appendix.md`へ）。移した本文は変えていない。`check_read_budget.py`は`check_manifest.py`に改名した。
 - **日本語の報告書の文章**: エージェントが日本語の文章の中に書いた英語の判定値（pass、fail、unknown、not performed、verified）を、組み立てのときに日本語にする（コードの中と、日本語に接しない引用は変えない）。
+- **5bの統合（パスワード再設定）**: CWE-640（パスワード再設定の弱さ）だけを共有する指摘は、行が重なるか隣接するときだけ統合する。同じ再設定の流れにある別の欠陥（有効期限なし等）が、予測できるトークンの指摘と統合されないようにした。
+- **書き直しの依頼**: 検査のNG行は、1回の依頼ですべてそのまま渡す（`tail`等で切らない）と`handoff-files.md`に明記した。
+- **OWASP Cheat Sheetの一覧**: 新しい3件（React Security、Secure Application Development、Server Side Document and Media Rendering）を記録した（142件）。Server Side Document and Media Renderingは「ファイルの扱い」の出典に加えた。
+- **ソースコードの秘密値**: `check_secret_leak.py`が、設定ファイルに加えてソースコードからも、秘密値らしい鍵名に書かれた文字列を集める（例: `server.js`のexpress-sessionの`secret`）。マスクと漏えいの検査の両方に効く。`.min.*`と1,000文字を超える行は読まない。
 
 ## v2.0.0（2026-11-23）
 

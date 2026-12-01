@@ -154,7 +154,7 @@
     },
     "owasp_cheatsheets": {
       "title": "OWASP Cheat Sheet Series",
-      "adopted": "sheet list (as of 2026-11-23)",
+      "adopted": "sheet list (as of 2026-12-01)",
       "adopted_in": "references/sources/owasp-cheatsheets.md",
       "adopted_detail": {
         "referenced": [
@@ -249,6 +249,10 @@
           {
             "name": "File Upload",
             "file": "File_Upload_Cheat_Sheet"
+          },
+          {
+            "name": "Server Side Document and Media Rendering",
+            "file": "Server_Side_Document_and_Media_Rendering_Cheat_Sheet"
           },
           {
             "name": "Vulnerable Dependency Management",
@@ -360,16 +364,19 @@
           "RAG_Security_Cheat_Sheet",
           "REST_Assessment_Cheat_Sheet",
           "REST_Security_Cheat_Sheet",
+          "React_Security_Cheat_Sheet",
           "Ruby_on_Rails_Cheat_Sheet",
           "SAML_Security_Cheat_Sheet",
           "SQL_Injection_Prevention_Cheat_Sheet",
           "Secrets_Management_Cheat_Sheet",
           "Secure_AI_Model_Ops_Cheat_Sheet",
+          "Secure_Application_Development_Cheat_Sheet",
           "Secure_Cloud_Architecture_Cheat_Sheet",
           "Secure_Code_Review_Cheat_Sheet",
           "Secure_Coding_with_AI_Cheat_Sheet",
           "Secure_Product_Design_Cheat_Sheet",
           "Security_Terminology_Cheat_Sheet",
+          "Server_Side_Document_and_Media_Rendering_Cheat_Sheet",
           "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
           "Server_Side_Template_Injection_Prevention_Cheat_Sheet",
           "Serverless_FaaS_Security_Cheat_Sheet",

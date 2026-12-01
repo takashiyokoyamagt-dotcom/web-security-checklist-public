@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check artifacts for leaked secret values (standard library only, Python 3.9+).
-Collects secret-value candidates from the configuration/secret files of the audited target repository
-(--source) and checks whether any candidate appears as a substring, as is (or in its JSON/HTML escaped
+Collects secret-value candidates from the configuration/secret files and the source code of the audited
+target repository (--source) and checks whether any candidate appears as a substring, as is (or in its JSON/HTML escaped
 form), in the text files of the artifact locations (--outputs; scanned recursively; may be given several
 times to scan both the working directory and the save location).
 Secret values must not appear anywhere in the report, the by-source reports, the HTML, the files passed
@@ -14,6 +14,10 @@ longer) of "key: value" / "key = value" where the key name is secret / key / tok
 passwd / pwd / credential / private / auth / jwt / salt / cert / signing. A key name qualifies only when
 one of its words split at word boundaries (camelCase, snake_case, kebab-case, dot boundaries) matches a
 key word (or its plural etc.) (author, passport_strategy, keyboard_layout do not).
+Source-code files (CODE_EXT: .js, .ts, .py, .rb, .php, .java, .go etc.; not .min.*; lines over MAX_CODE_LINE
+characters skipped) are read too, with the same key rule and quoted values only (e.g. express-session
+`secret: '...'` in server.js); string arguments of require( / import( are not values. They are not counted
+as configuration files.
 In JS / JSON / Python and other code only quoted strings are values (the default-value string after a
 reference expression is taken too; arguments of environment/config references -- environment variable
 names, key paths such as config.get('a.b') -- are not); in .env / YAML / ini etc. unquoted values (to the
@@ -21,9 +25,9 @@ end of the line) are taken too. A quoted value runs to the closing quote even if
 "word:". Passwords embedded in URLs as "://user:password@" are taken too.
 Excluded are only reference expressions (process.env.X, os.environ etc.), placeholders (<...>, ${...},
 {{...}}, changeme, values of only x or *, your-...-here etc.) and values like true/false/null (sample
-values such as in .env.example are candidates if they look real). The configuration files the candidates
-came from (realpath) are not scanned (even when --outputs and --source are the same or contain each
-other, the configuration files themselves are not hits).
+values such as in .env.example are candidates if they look real). The configuration files read and the code
+files the candidates came from (realpath) are not scanned (even when --outputs and --source are the same
+or contain each other, those files themselves are not hits).
 --extra-file holds additional secret values, one literal per line (keep it outside the artifact
 locations; if it is inside, it is not scanned).
 Values are never printed or logged (a hit shows only "file:line" and "***(length)", not a single
@@ -73,6 +77,12 @@ KEY_TOKENS = {
 # formats whose unquoted values are taken too (extensions; .env files and no extension too)
 PLAIN_EXT = {".env", ".yml", ".yaml", ".ini", ".cfg", ".conf", ".properties", ".toml", ""}
 MAX_SOURCE_BYTES = 2 * 1024 * 1024
+# source-code files: quoted literals assigned to a secret key name are candidates too (e.g. express-session
+# `secret: '...'` in server.js). Added after DVNA run 6, where a hard-coded session secret outside any config file
+# reached the reports because nobody listed it in the extra file (dev/p9/dvna-run6-20261201.md)
+CODE_EXT = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".py", ".rb", ".php", ".java", ".kt", ".kts",
+            ".go", ".cs", ".scala", ".groovy", ".rs", ".ex", ".exs", ".swift", ".dart"}
+MAX_CODE_LINE = 1000
 
 KEY_RE = re.compile(
     r"""(?:^|(?<=[\s{,(\[;]))(?:export\s+)?["']?([A-Za-z_$][\w$.\-]*)["']?\s*(?::(?!//)|=(?![=>~]))"""
@@ -82,7 +92,7 @@ URL_CRED_RE = re.compile(r"""[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@'"`]+:([^\s@/'"`]
 # what directly precedes the argument of an environment/config reference (variable name, key path)
 ENV_CALL_RE = re.compile(
     r"(?:environ(?:\.get)?|getenv|process\.env|\benv|\bENV(?:\.fetch)?|\bconfig|\bConfig\.get|"
-    r"\.(?:get\w*|fetch|require|has|value))\s*[\(\[]\s*$"
+    r"\.(?:get\w*|fetch|require|has|value)|\brequire|\bimport)\s*[\(\[]\s*$"
 )
 REF_RE = re.compile(
     r"^(?:process\.env|os\.environ|os\.getenv|getenv\s*\(|System\.getenv|ENV\[|ENV\.fetch|env\s*\(|"
@@ -130,7 +140,7 @@ def work_exempt(rel: str) -> bool:
 
 
 def mask_values(target: str | None, extra_file: str | None = None, min_len: int = 8) -> list[str]:
-    """Secret values to mask: the candidates of the target's configuration files and every non-empty line of
+    """Secret values to mask: the candidates of the target's configuration files and source code and every non-empty line of
     extra_file (the same values as make_packets.Masker), longest first"""
     vals = set(collect(target, min_len)[0]) if target and os.path.isdir(target) else set()
     if extra_file:
@@ -258,16 +268,19 @@ def _real(p: str) -> str:
 
 
 def collect(source: str, min_len: int, exclude_dirs: set[str] | None = None):
-    """Candidates {value: [(relative path, line, key name)]}, number of config files, set of realpaths of the config files read"""
+    """Candidates {value: [(relative path, line, key name)]}, number of config files, set of realpaths of the source
+    files (config files read, and code files that gave a candidate); those are not scanned for hits"""
     cands: dict[str, list[tuple[str, int, str]]] = {}
     files: set[str] = set()
+    srcs: set[str] = set()
     excl = exclude_dirs or set()
     for dp, dns, fns in os.walk(source):
         dns[:] = sorted(d for d in dns if d not in SKIP_DIRS and _real(os.path.join(dp, d)) not in excl)
         for fn in sorted(fns):
             p = os.path.join(dp, fn)
             rel = os.path.relpath(p, source)
-            if not is_config_file(rel):
+            config = is_config_file(rel)
+            if not config and (os.path.splitext(fn.lower())[1] not in CODE_EXT or ".min." in fn.lower()):
                 continue
             try:
                 if os.path.getsize(p) > MAX_SOURCE_BYTES:
@@ -278,12 +291,17 @@ def collect(source: str, min_len: int, exclude_dirs: set[str] | None = None):
                 continue
             if b"\0" in raw[:8192]:
                 continue
-            files.add(_real(p))
-            plain = plain_style(fn)
+            if config:
+                files.add(_real(p))
+                srcs.add(_real(p))
+            plain = config and plain_style(fn)
             for ln, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+                if not config and len(line) > MAX_CODE_LINE:
+                    continue  # minified or generated code (the line scan is quadratic in the line length)
                 for key, val in extract_line(line, plain, min_len):
                     cands.setdefault(val, []).append((rel, ln, key))
-    return cands, len(files), files
+                    srcs.add(_real(p))
+    return cands, len(files), srcs
 
 
 def variants(val: str) -> list[bytes]:
@@ -399,7 +417,7 @@ def run(argv: list[str]) -> int:
             cands.setdefault(v, []).append(("--extra-file", i, "-"))
         else:
             print(f"WARN: --extra-file line {i} is not used (shorter than {a.min_len} characters)")
-    # the config files the candidates came from and --extra-file are not scanned (when locations coincide or contain each other)
+    # the source files the candidates came from and --extra-file are not scanned (when locations coincide or contain each other)
     skip = set(conf_files)
     if a.extra_file:
         skip.add(_real(a.extra_file))
@@ -459,10 +477,11 @@ def self_test() -> int:
     s_sp, s_dir, s_dc, s_jwt, s_salt = (
         "Zw7 rJ def:Gh4-pL9", "Kv9cX2bN6m", "Yq8hT5jW3", "Jx6sD9fG2k", "Xq5vB8nM1",
     )
+    s_code = "Hk4-cW8xR2qe"  # source code (not a config file): express-session `secret: '...'`
     noise = ["NOT_A_SECRET_ENVNAME", "SECRET_KEY_NAME"]
     fp = ["Wz4tauthorx-91", "Vq3pport-x8", "Zk2kblay-US7", "auth.jwtSecret"]
     all_secrets = [s_js, s_fb, s_env, s_envq, s_json, s_yml, s_py, s_url, s_extra,
-                   s_sp, s_dir, s_dc, s_jwt, s_salt]
+                   s_sp, s_dir, s_dc, s_jwt, s_salt, s_code]
     fails: list[str] = []
 
     def check(name: str, cond: bool) -> None:
@@ -535,17 +554,26 @@ def self_test() -> int:
         ))
         _write(os.path.join(src, "node_modules", "pkg", "config.js"), "secret: 'nodeModulesSecret99'\n")
         _write(os.path.join(src, "package-lock.json"), '{"integrity": "lockfileSecretToken1"}\n')
-        _write(os.path.join(src, "server.js"), "const apiKey = 'notConfigFile-12345';\n")
+        _write(os.path.join(src, "server.js"), (
+            "const authHandler = require('../core/authHandler');\n"
+            "import authKeys from './auth-keys-module';\n"
+            f"app.use(session({{ secret: '{s_code}', resave: true }}));\n"
+        ))
+        _write(os.path.join(src, "public", "vendor.min.js"), "var a={secret:'minifiedSecret-123'};\n")
+        _write(os.path.join(src, "gen.js"), "var b={token:'longLineSecret-456'};" + " " * 1000 + "\n")
 
         cands, nconf, _ = collect(src, 8)
-        expect = {s_js, s_fb, s_env, s_envq, s_json, s_yml, s_py, s_url, s_sp, s_dir, s_dc, s_jwt, s_salt}
+        expect = {s_js, s_fb, s_env, s_envq, s_json, s_yml, s_py, s_url, s_sp, s_dir, s_dc, s_jwt, s_salt, s_code}
         check("candidate extraction (JS, .env, JSON, YAML, Python, URL, under config/env, docker-compose, jwtKey, salt)",
               set(cands) == expect)
         check("reference expressions, placeholders, true/false/null and env variable names are excluded", not (set(cands) - expect))
         check("key-name word split (author, passport_strategy, keyboard_layout) and config.get('...') key paths are excluded",
               not any(f in cands for f in fp))
         check("spaces and colons inside a value ('... def:...') are one value up to the closing quote", s_sp in cands)
-        check("node_modules, lockfiles and non-config file names are excluded", nconf == 7)
+        check("node_modules and lockfiles are excluded; code files add candidates but are not counted as config", nconf == 7)
+        check("source code: quoted secret literal taken; require/import paths, .min.* and long lines skipped",
+              s_code in cands and not {"minifiedSecret-123", "longLineSecret-456", "../core/authHandler",
+                                       "./auth-keys-module"} & set(cands))
 
         extra = os.path.join(td, "extra.txt")
         _write(extra, f"{s_extra}\nshort\n")
@@ -590,14 +618,14 @@ def self_test() -> int:
         rc, o = _call(["--source", src, "--outputs", inner])
         check("--outputs inside --source is scanned but not used for candidates (rc=1, 1 hit)",
               rc == 1 and o.rstrip().endswith("RESULT: NG (1)") and "config-summary.md:1" in o
-              and "candidates 13" in o)
+              and "candidates 14" in o)
         rc, o = _call(["--source", src, "--outputs", src, "--outputs", inner])
         check("same/containing locations given together are scanned once (rc=1, 1 hit)",
               rc == 1 and o.rstrip().endswith("RESULT: NG (1)"))
         check("no part of a value in the output in the same/containing cases", not leaked(o))
 
         empty = os.path.join(td, "empty")
-        _write(os.path.join(empty, "main.js"), "const apiKey = 'notConfigFile-12345';\n")
+        _write(os.path.join(empty, "main.js"), "const port = 3000;\n")
         rc, o = _call(["--source", empty, "--outputs", out2])
         check("0 candidates is WARN with rc=0", rc == 0 and "WARN: 0 candidates" in o and o.rstrip().endswith("RESULT: OK"))
 

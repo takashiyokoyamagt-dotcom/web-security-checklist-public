@@ -89,8 +89,10 @@ SIM_ANY = 0.5
 # 14 -> 10 pairs and detection +1; for the sample app the search SQLi splits into /search and /search/sorted.
 # dev/p4/sqli-same-file-20261122.md). 94 and 330 were added after DVNA run 4 merged code injection in different
 # libraries and weak randomness of a reset token and a session key into one group each; the sample app and DB sets are
-# unchanged. dev/p9/red-model-5b-20261130.md)
-LOCAL = {89, 94, 269, 330, 400, 770, 943}
+# unchanged. dev/p9/red-model-5b-20261130.md. 640 was added after DVNA run 5 merged a reset link with no expiry
+# (forgotPw) with the md5 reset token, which left the CWE-330 finding on the same token as a separate item; no other
+# archived run changes. dev/p9/remaining-20261201.md)
+LOCAL = {89, 94, 269, 330, 400, 640, 770, 943}
 ADOPT = ("CONFIRMED", "PLAUSIBLE")
 OUTPUTS = ("findings-log.jsonl", "5b-pair-table.md", "members.json", "5c-components.txt")
 
@@ -495,6 +497,8 @@ def self_test():
         assert pair_judgement(P([89], "inv.js:21"), P([89], "inv.js:21-22"))[1] is True
         assert pair_judgement(P([943], "c.js:49-54"), P([943], "c.js:55"))[1] is True  # adjacent
         assert pair_judgement(P([330], "auth.js:40-44"), P([330], "server.js:20"))[1] is False  # weak randomness in different files
+        assert pair_judgement(P([640], "auth.js:41-53"), P([640], "auth.js:19-39"))[1] is False  # reset token vs. link expiry
+        assert pair_judgement(P([640], "auth.js:41-53"), P([640], "auth.js:45-50"))[1] is True  # same reset-token lines
         assert pair_judgement(P([94], "calc.js:10"), P([94], "deser.js:5"))[1] is False  # code injection in different files
         assert pair_judgement(P([89], "s.js:8-18,db.js:24-26"), P([89], "db.js:25"))[1] is True  # common function
         assert pair_judgement(P([89], "c.js:13-15,32-37"), P([89], "c.js:26-30"))[1] is False  # the gap between ranges does not overlap

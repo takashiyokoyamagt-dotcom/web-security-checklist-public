@@ -104,7 +104,7 @@ References: IPA §2 (HTTPS adoption, security misconfiguration), OWASP ASVS v5.0
 ## 9. File Handling
 References: IPA §1 (file upload vulnerabilities), OWASP ASVS v5.0 chapter 5 (V5: File Handling; covers upload validation,
 storage location, path handling, handling of files passed to and from users, etc.; a reorganized and new chapter replacing V12: Files and Resources of the v4.0 series),
-OWASP Cheat Sheet "File Upload", CWE-434/22
+OWASP Cheat Sheet "File Upload" and "Server Side Document and Media Rendering", CWE-434/22
 
 - [ ] The extension, MIME type and size of uploaded files are validated (High)
 - [ ] Uploaded files are not stored in an executable location, or the web server is configured so they are not executed as scripts (Critical)

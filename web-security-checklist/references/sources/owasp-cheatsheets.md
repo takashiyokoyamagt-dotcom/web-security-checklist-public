@@ -15,7 +15,7 @@ The main Cheat Sheets for each category of `principles.md`. When unsure how to i
 | Cryptography & Secrets Management | Cryptographic Storage, Secrets Management, Key Management |
 | Error Handling & Logging | Logging, Error Handling |
 | Transport & Configuration | HTTP Headers, Transport Layer Security, Cross-Site Request Forgery Prevention, CORS Security |
-| File Handling | File Upload |
+| File Handling | File Upload, Server Side Document and Media Rendering |
 | Dependency / SCA | Vulnerable Dependency Management |
 | Business Logic & API | REST Security, Mass Assignment |
 
