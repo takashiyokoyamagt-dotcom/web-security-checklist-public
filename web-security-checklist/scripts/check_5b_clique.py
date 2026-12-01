@@ -3,6 +3,8 @@
 chains, mismatches and missing entries as NG.
 Among maximum cliques of equal size that share a node, merge one at a time starting from the set whose
 ascending list of member IDs is lexicographically smallest.
+5b supplement 9: an "attach" row (note with "summary closeness X", X >= ATTACH_MIN) adds a single of that
+derivation to the group of the other side; the attached finding is exempt from the every-pair-merge check.
 When a temp-ID -> final-number mapping (TSV: temp_id, final_number, work_id) is given as the 2nd argument,
 also checks that the judgement table agrees with the final numbers.
 With --report REPORT.md, additionally checks, for each chain-cut pair between different final findings,
@@ -34,20 +36,20 @@ diff context line " ```" does not close it; inside ```, " ```" closes it).
 Limitation: fences inside lists or quotes (4+ leading spaces, "> " prefix) are not counted as fences.
 5b supplement 4 (cross-references between findings at the same location): reference-table rows
 | I3-U5 | routes/users.js:20-34 | same-location | are not used to derive groups (no merge). Checks: the 2nd
-column contains "file:line", no duplicate pair, and the pair was not judged merge / no-merge / chain-cut in
+column contains "file:line", no duplicate pair, and the pair was not judged merge / no-merge / chain-cut / attach in
 the pair table (all NG). With the mapping TSV the two must have different final numbers (NG); with --report,
 as for chain-cut, both "修正内容の解説" blocks must contain the other final number (missing = NG). Tables
 without same-location rows behave as before (with same-location rows, zero pair rows is not an empty table).
 --findings findings-log.jsonl (requires the mapping TSV): from each row's temp ID (tmp_id / tmp / temp_id,
 matching a mapping ID as is, with hyphens removed, or with hyphens replaced by ".") and file_line (or
 file/line), lists the pairs that satisfy the 5b-supplement overlap (closed integer ranges, shared lines at
-least half of the longer range), are not in the pair table (none of merge / no-merge / chain-cut) and do not
+least half of the longer range), are not in the pair table (none of merge / no-merge / chain-cut / attach) and do not
 share a final number. NG if such a pair is not in the reference table (missed same-location pair); WARN if
 a reference-table pair does not overlap. WARN with a hint on how to condense when more than 20 pairs of
 final numbers result. --emit-same prints the reference-table rows.
 Limitation: a finding's file/line may differ from the location settled in the report (it is RED's text).
 Non-numeric lines and the "a.js,b.js / 43 / 12" positional format are treated as having no range.
-Pair row | I3-U3 | 79 | merge |  (judgement = merge / no-merge / chain-cut; the legacy Japanese values
+Pair row | I3-U3 | 79 | merge |  (judgement = merge / no-merge / chain-cut / attach; the legacy Japanese values
 統合 / 非統合 / 連鎖切断 / 同一箇所 are also accepted)   Group row | F6 | I3+U1 |
 The table header is not parsed (e.g. | Pair | Shared CWE | Decision |, | Pair | Overlapping location | Decision |
 or | ペア | 共有CWE | 判定 |; a row whose first cell is Pair or ペア is skipped).
@@ -67,7 +69,13 @@ from enums import canon  # noqa: E402
 
 DASH = "-‐‑–—－ー―"
 NOTAIL = r"(?![0-9A-Za-z]|\.\d)"  # 5.1 is not part of 5.12, 5.1a or 5.1.2
-JUDGE = ("merge", "no-merge", "chain-cut")  # canonical pair-table judgements (enums.py)
+JUDGE = ("merge", "no-merge", "chain-cut", "attach")  # canonical pair-table judgements (enums.py)
+# 5b supplement 9: a finding the clique rule leaves single is attached to a group when it qualifies with a member and
+# their summary closeness is at least this (the "attach" row of the pair table; its note gives the closeness).
+# Chosen on 22 saved runs: all 17 attachments at >= 0.6 were one defect split in two except one borderline pair
+# (DVNA run 6 left the md5 reset token as 5.1 and 5.2; dev/p9/chain-attach-20261201.md)
+ATTACH_MIN = 0.6
+ATTACH_RE = re.compile(r"summary closeness ([01]\.\d+)")
 # Report-format patterns: Japanese and English report text (English labels from scripts/report_i18n.py s5.*).
 # End of the fix-explanation block (5.N sub-headings of assets/templates/ja/report_template_details.md and
 # assets/templates/en/report_template_details.md; not every bold-only line ends it)
@@ -427,7 +435,7 @@ def main(
     except (OSError, UnicodeDecodeError) as e:
         print("ERROR:", e)
         return 2
-    pairs, groups, bad, warn, sloc = {}, {}, [], [], {}
+    pairs, groups, bad, warn, sloc, att = {}, {}, [], [], {}, []
     for i, l in enumerate(lines, 1):
         if not l.strip().startswith("|"):
             continue
@@ -441,6 +449,8 @@ def main(
             if k in pairs:
                 bad.append(f"L{i}: duplicate pair {c[0]}")
             pairs[k] = j
+            if j == "attach":
+                att.append((k, c[0], c[3] if len(c) >= 4 else ""))
         elif len(c) >= 3 and m and j == "same-location":  # 5b supplement 4 reference table
             k = frozenset(m.groups())
             if k in sloc:
@@ -463,22 +473,42 @@ def main(
             warn.append(f"L{i}: ignored a row that could not be parsed: {l.strip()[:50]}")
     if not pairs and not sloc:
         bad.append("0 pair rows (empty table or format mismatch)")
-    ok = lambda a, b: pairs.get(frozenset((a, b))) in ("merge", "chain-cut")
+    ok = lambda a, b: pairs.get(frozenset((a, b))) in ("merge", "chain-cut", "attach")
     nodes = {x for p in pairs for x in p} | {x for g in groups.values() for x in g}
     want, have = set(derive(nodes, ok)), set(groups.values())
+    # 5b supplement 9: each "attach" row adds a single of the clique derivation to the group of the other side
+    attached = {}
+    for p, raw, note in att:
+        a, b = sorted(p)
+        ga = [g for g in want if a in g]
+        gb = [g for g in want if b in g]
+        if bool(ga) == bool(gb):
+            bad.append(f"{raw}: attach needs one side single and the other in a group of the clique rule")
+            continue
+        s, g = (b, ga[0]) if ga else (a, gb[0])
+        mm = ATTACH_RE.search(note)
+        if not mm or float(mm.group(1)) < ATTACH_MIN:
+            bad.append(f"{raw}: attach needs \"summary closeness X\" with X >= {ATTACH_MIN} in the note")
+        if s in attached:
+            bad.append(f"{raw}: {s} is attached more than once")
+            continue
+        attached[s] = g
+    for s, g in attached.items():
+        want = {(x | {s}) if x == g else x for x in want}
+    att_nodes = set(attached)
     for n, g in groups.items():
         miss = [
             tuple(sorted(p))
-            for p in itertools.combinations(sorted(g), 2)
+            for p in itertools.combinations(sorted(g - att_nodes), 2)
             if pairs.get(frozenset(p)) != "merge"
         ]
         if miss:
             bad.append(f"{n}: not every pair is \"merge\" (chain): {miss}")
     for p, v in pairs.items():
         same = any(p <= g for g in have)
-        if v == "merge" and not same:
-            bad.append(f"{sorted(p)}: merge but in different groups")
-        if v == "chain-cut" and same:
+        if v in ("merge", "attach") and not same:
+            bad.append(f"{sorted(p)}: {v} but in different groups")
+        if v == "chain-cut" and same and not (p & att_nodes):
             bad.append(f"{sorted(p)}: chain-cut but in the same group")
     for p, raw in sloc.items():
         if p in pairs:
@@ -529,10 +559,11 @@ def main(
                 else:
                     warn.append(f"{a}-{b}: temp ID not in the mapping")
                 continue
-            if v == "merge" and not (fa & fb):
-                bad.append(f"{a}-{b}: merge but different final numbers")
-            if v != "merge" and (fa & fb):
-                bad.append(f"{a}-{b}: {v} but merged into the same final number")
+            if v in ("merge", "attach") and not (fa & fb):
+                bad.append(f"{a}-{b}: {v} but different final numbers")
+            if v not in ("merge", "attach") and (fa & fb):
+                if not (v == "chain-cut" and p & att_nodes):  # a pair of an attached single (5b supplement 9)
+                    bad.append(f"{a}-{b}: {v} but merged into the same final number")
             elif v == "chain-cut" and len(fa) == len(fb) == 1:  # between different final numbers
                 k = tuple(sorted(fa | fb, key=numkey))
                 cuts.setdefault(k, []).append(f"{a}-{b}")
@@ -719,6 +750,31 @@ def self_test():
             0,
         ),
         ("same_only_ok", "| A-C | a.js:1-3, b.js:4 | 同一箇所 |\n", 0),
+        # 5b supplement 9: a single of the clique rule attached to a group (attach row, closeness >= ATTACH_MIN)
+        (
+            "attach_ok",
+            "| A-B | 640 | merge | x |\n| A-C | 330 | attach | y; attached to F1 (summary closeness 0.61) |\n"
+            "| F1 | A+B+C |\n",
+            0,
+        ),
+        (
+            "attach_low",
+            "| A-B | 640 | merge | x |\n| A-C | 330 | attach | y (summary closeness 0.55) |\n| F1 | A+B+C |\n",
+            1,
+        ),
+        ("attach_no_note", "| A-B | 640 | merge | x |\n| A-C | 330 | attach |\n| F1 | A+B+C |\n", 1),
+        (
+            "attach_not_applied",
+            "| A-B | 640 | merge | x |\n| A-C | 330 | attach | summary closeness 0.7 |\n| F1 | A+B |\n",
+            1,
+        ),
+        (
+            "attach_cut_member_ok",
+            "| A-B | 640 | merge | x |\n| A-D | 640 | merge | x |\n| B-D | 640 | merge | x |\n"
+            "| A-S | 330 | attach | summary closeness 0.7 |\n| B-S | 330 | chain-cut | z |\n| F1 | A+B+D+S |\n",
+            0,
+        ),
+        ("attach_both_grouped", "| A-B | 640 | attach | summary closeness 0.7 |\n| F1 | A+B |\n", 1),
         ("same_dup", "| A-C | a.js:1 | 同一箇所 |\n| C-A | a.js:1 | 同一箇所 |\n", 1),
         ("same_no_location", "| A-C | 全体 | 同一箇所 |\n", 1),
         (

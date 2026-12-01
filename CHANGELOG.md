@@ -22,6 +22,7 @@
 - **書き直しの依頼**: 検査のNG行は、1回の依頼ですべてそのまま渡す（`tail`等で切らない）と`handoff-files.md`に明記した。
 - **OWASP Cheat Sheetの一覧**: 新しい3件（React Security、Secure Application Development、Server Side Document and Media Rendering）を記録した（142件）。Server Side Document and Media Renderingは「ファイルの扱い」の出典に加えた。
 - **ソースコードの秘密値**: `check_secret_leak.py`が、設定ファイルに加えてソースコードからも、秘密値らしい鍵名に書かれた文字列を集める（例: `server.js`のexpress-sessionの`secret`）。マスクと漏えいの検査の両方に効く。`.min.*`と1,000文字を超える行は読まない。
+- **5bの統合（単独で残った指摘）**: すべての組が条件を満たす集合だけを群にする規則で単独に残った指摘は、ある群の誰かと条件を満たし、要約の近さが0.6以上ならその群に加える（5b補足9、組の表の判定`attach`）。別のCWEで書かれた同じ欠陥（例: 同じリセットトークンのCWE-640とCWE-330）が2項目に分かれないようにした。
 
 ## v2.0.0（2026-11-23）
 

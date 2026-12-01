@@ -31,7 +31,7 @@ and `target-snapshot.json`; references/core/handoff-files.md). Steps, in order:
    range with close summaries [5b supplement 6]. Even with no CWE relation, a pair qualifies when at least half of the
    longer range overlaps and the summaries are very close [5b supplement 7]), and make groups only of sets in which every
    pair qualifies (the same derivation as `check_5b_clique.py`). Write `5b-pair-table.md` (pair table and group table;
-   the decision column holds the canonical values `merge`/`no-merge`/`chain-cut`) and `members.json` (group or single
+   the decision column holds the canonical values `merge`/`no-merge`/`chain-cut`/`attach`) and `members.json` (group or single
    item -> temporary IDs; keys `F1`..., groups first, in ascending order of member IDs), and cross-check with
    `check_5b_clique.py`.
 4. 5c: compute the connected components of nearby hunks with `check_5c_components.py` and save them to
@@ -316,6 +316,21 @@ def build_5b(rows):
             pairs[(x, y)] = j
     ok = lambda x, y: bool(pairs.get(tuple(sorted((x, y))), (0, False))[1])  # noqa: E731
     groups = sorted((sorted(g) for g in c5b.derive(by, ok)), key=lambda g: g)
+    core = {t: i for i, g in enumerate(groups) for t in g}
+    # 5b supplement 9: a single left by the clique rule joins the group of the member it qualifies with at the highest
+    # summary closeness, when that closeness is >= ATTACH_MIN (ties: the lower member ID). One pass; no chaining.
+    attach = {}
+    for s in sorted(set(by) - set(core)):
+        best = None
+        for t in sorted(core):
+            if not ok(s, t):
+                continue
+            sim = summary_sim(by[s].get("summary"), by[t].get("summary"))
+            if sim >= c5b.ATTACH_MIN and (best is None or sim > best[0]):
+                best = (sim, t)
+        if best:
+            attach[s] = best
+            groups[core[best[1]]] = sorted(groups[core[best[1]]] + [s])
     members, gid = {}, {}
     grouped = set()
     for g in groups:
@@ -329,9 +344,16 @@ def build_5b(rows):
         members[k] = [t]
         gid[t] = k
     lines = ["| Pair | Shared CWE | Decision | Note |", "| --- | --- | --- | --- |"]
-    cnt = {"merge": 0, "no-merge": 0, "chain-cut": 0}
+    cnt = {"merge": 0, "no-merge": 0, "chain-cut": 0, "attach": 0}
     for (x, y), (sh, good, note) in sorted(pairs.items()):
         j = "no-merge" if not good else ("merge" if gid[x] == gid[y] else "chain-cut")
+        if j == "merge" and (x in attach or y in attach):
+            s, t = (x, y) if x in attach else (y, x)
+            if attach[s][1] == t:
+                j = "attach"
+                note += "; 5b supplement 9: attached to %s (summary closeness %.2f)" % (gid[t], attach[s][0])
+            else:
+                j = "chain-cut"  # another member of the group the single joined; not a merge of its own
         cnt[j] += 1
         lines.append("| %s-%s | %s | %s | %s |" % (x, y, ",".join("CWE-%d" % c for c in sorted(sh)), j, note))
     lines += ["", "| Group | Members |", "| --- | --- |"]
@@ -391,8 +413,8 @@ def run(work, target, force=False, rows_path=None, mask_file=None, legacy=False)
         nsrc = sum(1 for r in rows if r["verdict"] in ADOPT and r["diff_source"] == "red")
         print("handoff: OK (red/blue %d pair(s), target unchanged)" % len(cats))
         print("findings-log.jsonl: %s; adopted without BLUE diff: %d" % (counts, nsrc))
-    print("5b: %d pair(s) (merge %d / no-merge %d / chain-cut %d); %d group(s) + %d single(s) = %d item(s)"
-          % (sum(cnt.values()), cnt["merge"], cnt["no-merge"], cnt["chain-cut"],
+    print("5b: %d pair(s) (merge %d / no-merge %d / chain-cut %d / attach %d); %d group(s) + %d single(s) = %d item(s)"
+          % (sum(cnt.values()), cnt["merge"], cnt["no-merge"], cnt["chain-cut"], cnt["attach"],
              sum(1 for m in members.values() if len(m) > 1), sum(1 for m in members.values() if len(m) == 1),
              len(members)))
     last = (chk.stdout.strip().splitlines() or ["(no output)"])[-1]
@@ -499,6 +521,27 @@ def self_test():
         assert pair_judgement(P([330], "auth.js:40-44"), P([330], "server.js:20"))[1] is False  # weak randomness in different files
         assert pair_judgement(P([640], "auth.js:41-53"), P([640], "auth.js:19-39"))[1] is False  # reset token vs. link expiry
         assert pair_judgement(P([640], "auth.js:41-53"), P([640], "auth.js:45-50"))[1] is True  # same reset-token lines
+        # 5b supplement 9 (DVNA run 6): the clique rule groups R0201+R0213+R1108 (CWE-640) and leaves R0601 (CWE-330,
+        # the same md5 reset token) single; it qualifies only with R0201, at summary closeness 0.61, and is attached
+        R = lambda t, c, fl, s: {"tmp_id": t, "verdict": "CONFIRMED", "cwe": c, "file_line": fl, "summary": s}  # noqa: E731
+        rows6 = [
+            R("R0201", [640], "core/authHandler.js:41-92",
+              "パスワードリセットトークンが md5(login) という公開情報から決定的に計算できるため、任意ユーザーのパスワードを認証なしで再設定できる。"),
+            R("R0213", [640], "core/authHandler.js:69-92",
+              "パスワードリセット完了時に本人への通知も既存セッションの無効化も行わないため、不正リセットが気付かれず、攻撃者が維持するセッションも残る（要検証）。"),
+            R("R1108", [640], "core/authHandler.js:19-92",
+              "パスワードリセットのワークフローが forgotpw の要求状態を一切保持せず、token=md5(login) の決定的な値を照合するだけのため、任意ユーザーのパスワードを手順を飛ばして直接リセットできる（ワークフローバイパス）。"),
+            R("R0601", [330], "core/authHandler.js:41-92",
+              "パスワードリセットトークンが md5(ログイン名) という決定的な値であり、ログイン名を知る攻撃者は誰でも任意ユーザーのパスワードを再設定できる（有効期限・使い捨て性もない）。"),
+        ]
+        m6, t6, c6, _ = build_5b(rows6)
+        assert list(m6.values()) == [["R0201", "R0213", "R0601", "R1108"]] and c6["attach"] == 1, (m6, c6)
+        assert "| R0201-R0601 | CWE-330,CWE-640 | attach |" in t6 and "summary closeness 0.61)" in t6, t6
+        # below ATTACH_MIN the single stays single (the pair remains chain-cut)
+        rows6[3] = R("R0601", [330], "core/authHandler.js:41-92",
+                     "パスワードリセットトークンが md5(ログイン名) であり、有効期限・使い捨て性もなく、総当たりの回数制限もない。")
+        m6b, t6b, c6b, _ = build_5b(rows6)
+        assert c6b["attach"] == 0 and ["R0601"] in m6b.values(), (m6b, c6b)
         assert pair_judgement(P([94], "calc.js:10"), P([94], "deser.js:5"))[1] is False  # code injection in different files
         assert pair_judgement(P([89], "s.js:8-18,db.js:24-26"), P([89], "db.js:25"))[1] is True  # common function
         assert pair_judgement(P([89], "c.js:13-15,32-37"), P([89], "c.js:26-30"))[1] is False  # the gap between ranges does not overlap
