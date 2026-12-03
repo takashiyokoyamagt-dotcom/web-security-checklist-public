@@ -19,7 +19,7 @@ Attach the execution constraints of `agent-roles.md` with the "read-only" item r
 - Write all prose values in {report_lang}; keep code, identifiers and quoted evidence unchanged.
 ````
 
-Give BLUE the path of the corresponding RED output file as input (do not paste RED's return value into the instructions).
+Give BLUE the path of the corresponding RED output file as input (do not paste RED's return value into the instructions). Give CVSS-JUDGE and WRITER the path of their packet view `judge-in/batch-K.md` / `writer-in/batch-K.md` (made by `make_packets.py`: the items of `batch-K.jsonl` laid out for the Read tool), not the `.jsonl`.
 
 ## 3. Checks after receipt (every time)
 

@@ -10,7 +10,9 @@ Input (WORK): `out/red-NN.jsonl`, `out/blue-NN.jsonl`, `members.json`, `findings
 `aggregate_findings.py`). writer also reads `cvss-raw-output.jsonl`, `5b-pair-table.md` and `--idmap`
 (`make_idmap.py --out-json`; member temporary IDs joined with + in ascending order -> 5.N).
 Output: `WORK/<role>-in/batch-K.jsonl` (one item = one JSON line, `--batch` items per file; writer in final-number order,
-judge in `members.json` order).
+judge in `members.json` order) and `WORK/<role>-in/batch-K.md`, the same items laid out for the Read tool (one key per
+line, string values with their real line breaks, lines over VIEW_WIDTH characters continued after "↩"). The agents
+read the view, so they need no shell to look into their packet.
 Keys of an item:
 - common: `id` (working ID), `tmp` (member temporary IDs in ascending order joined with +; the `tmp` of
   `cvss-decisions.jsonl`), `members` (RED's `file_line`, `category`, `summary`, `vulnerable_code`, `root_cause`,
@@ -303,6 +305,57 @@ def build(work, target, role, mask_file, idmap=None, batch=10, lang=None):
     return [mask(b) for b in batches], []
 
 
+VIEW_WIDTH = 1500
+
+
+def _short(x):
+    return not isinstance(x, (dict, list)) and "\n" not in str(x) and len(str(x)) <= 200
+
+
+def _scalar(x):
+    return x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
+
+
+def _view_lines(v, ind):
+    """Read-friendly lines of a JSON value (short scalars inline; strings keep their real line breaks)"""
+    pad = " " * ind
+    out = []
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if _short(x):
+                out.append("%s%s: %s" % (pad, k, _scalar(x)))
+            else:
+                out.append("%s%s:" % (pad, k))
+                out += _view_lines(x, ind + 2)
+    elif isinstance(v, list):
+        if not v:
+            out.append(pad + "[]")
+        for i, x in enumerate(v):
+            if _short(x):
+                out.append("%s- %s" % (pad, _scalar(x)))
+            else:
+                out.append("%s- [%d]" % (pad, i))
+                out += _view_lines(x, ind + 2)
+    elif isinstance(v, str):
+        for ln in v.split("\n"):
+            while len(ln) > VIEW_WIDTH:
+                out.append(pad + ln[:VIEW_WIDTH] + "↩")
+                ln = ln[VIEW_WIDTH:]
+            out.append(pad + ln)
+    else:
+        out.append(pad + _scalar(v))
+    return out
+
+
+def view(items, name):
+    """batch-K.md: the items of batch-K.jsonl laid out for the Read tool"""
+    out = ["# %s: Read-friendly view of %s.jsonl (the same items; string values are shown with their real line breaks;"
+           " a line over %d characters continues on the next line after ↩)" % (name, name, VIEW_WIDTH), ""]
+    for x in items:
+        out += ["## item %s" % x["id"], ""] + _view_lines(x, 0) + [""]
+    return "\n".join(out) + "\n"
+
+
 def run(work, target, role, mask_file, idmap=None, batch=10, force=False, lang=None):
     outdir = os.path.join(work, "%s-in" % role)
     if os.path.exists(outdir) and os.listdir(outdir) and not force:
@@ -315,11 +368,13 @@ def run(work, target, role, mask_file, idmap=None, batch=10, force=False, lang=N
         print("RESULT: NG (nothing written)")
         return 1
     os.makedirs(outdir, exist_ok=True)
-    for old in glob.glob(os.path.join(outdir, "batch-*.jsonl")):
+    for old in glob.glob(os.path.join(outdir, "batch-*.jsonl")) + glob.glob(os.path.join(outdir, "batch-*.md")):
         os.remove(old)
     for k, b in enumerate(batches, 1):
         with open(os.path.join(outdir, "batch-%d.jsonl" % k), "w", encoding="utf-8", newline="\n") as f:
             f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in b))
+        with open(os.path.join(outdir, "batch-%d.md" % k), "w", encoding="utf-8", newline="\n") as f:
+            f.write(view(b, "batch-%d" % k))
         print("%s-in/batch-%d.jsonl: %s" % (role, k, ",".join(x["id"] for x in b)))
     if role == "writer":
         um = sum(1 for b in batches for x in b for c in x["code"] if c.get("matched") is False)
@@ -381,6 +436,12 @@ def self_test():
         j = load_jsonl(os.path.join(work, "judge-in", "batch-2.jsonl"))
         assert j[0]["id"] == "F2" and j[0]["tmp"] == "R0102" and "<masked>" in j[0]["members"][0]["summary"], j
         w = load_jsonl(os.path.join(work, "writer-in", "batch-1.jsonl"))
+        # the Read-friendly view: every item, every key, code with its real line breaks, no line over VIEW_WIDTH + 1
+        v = open(os.path.join(work, "writer-in", "batch-1.md"), encoding="utf-8").read()
+        assert all("## item %s" % x["id"] in v for x in w) and "representative_diff:" in v, v[:300]
+        assert all(len(ln) <= VIEW_WIDTH + 1 for ln in v.splitlines())
+        long = view([{"id": "W9", "code": "x" * (VIEW_WIDTH * 2 + 5) + "\nnext", "n": 3, "l": []}], "batch-9")
+        assert "↩" in long and "\n  next" in long and "n: 3" in long and "l:\n  []" in long, long[-200:]
         assert [x["final"] for x in w] == ["5.1", "5.2"], w
         x = w[1]
         assert x["chain"] == [{"n": "5.1", "summary": "secret <masked>"}] and x["representative"] == "R0101", x

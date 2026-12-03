@@ -23,6 +23,10 @@
 - **OWASP Cheat Sheetの一覧**: 新しい3件（React Security、Secure Application Development、Server Side Document and Media Rendering）を記録した（142件）。Server Side Document and Media Renderingは「ファイルの扱い」の出典に加えた。
 - **ソースコードの秘密値**: `check_secret_leak.py`が、設定ファイルに加えてソースコードからも、秘密値らしい鍵名に書かれた文字列を集める（例: `server.js`のexpress-sessionの`secret`）。マスクと漏えいの検査の両方に効く。`.min.*`と1,000文字を超える行は読まない。
 - **5bの統合（単独で残った指摘）**: すべての組が条件を満たす集合だけを群にする規則で単独に残った指摘は、ある群の誰かと条件を満たし、要約の近さが0.6以上ならその群に加える（5b補足9、組の表の判定`attach`）。別のCWEで書かれた同じ欠陥（例: 同じリセットトークンのCWE-640とCWE-330）が2項目に分かれないようにした。
+- **役割エージェント（Claude Code）**: `scripts/install_role_agents.py`で、モード3のRED・BLUE・CVSS-JUDGE・WRITER用のサブエージェント定義（`wsc-red`等）を書き出せるようにした。ツールを役割に必要なものだけに絞り、PreToolUseフック（`scripts/role_guard.py`）で表示だけのコマンド以外、自分の出力ファイル以外への書き込み、正解表・`~/.ssh`・`.env`の読み込みを止める。定義があれば使い、なければ従来どおり`general-purpose`を使う。DVNAで品質は変わらず、この4役割の消費トークンは約半分になった。
+- **パケットの見やすい版**: `make_packets.py`が`batch-K.jsonl`の隣にReadツールで読める`batch-K.md`を作り、CVSS-JUDGEとWRITERにはこちらを渡す。
+- **実行後の検査**: `scripts/check_run_compliance.py`で、`run-config.json`、起動記録と`out/`の出力の対応、役割エージェントの使い分け、パケットの見やすい版、EPSS/KEVのJSONの保存先を確かめる（`mode3-report-checks.md`の最後の検査）。
+- **許可する読み取りコマンド**: エージェントが実際に使う表示用のコマンド（`cat -n`、`sed -n`、`head`等）と読み取りだけの`git`を許可の一覧に足した。書き込み、ネットワーク、対象のコードの実行は引き続き禁止。
 
 ## v2.0.0（2026-11-23）
 
